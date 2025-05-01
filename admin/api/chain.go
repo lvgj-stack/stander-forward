@@ -57,10 +57,34 @@ func (ch *chain[T]) Handle(c *gin.Context) {
 			return
 		}
 		Resp.Succ(c, chains)
+	case "EditChain":
+		var req stander_req.EditChainReq
+		if err := c.Bind(&req); err != nil {
+			Resp.Err(c, 20001, err.Error())
+			return
+		}
+		_, err := (&chain[stander_resp.EditChainResp]{}).Do(c, action, req)
+		if err != nil {
+			Resp.Err(c, 20001, err.Error())
+			return
+		}
+		Resp.Succ(c, nil)
+	case "GetChainPermissions":
+		var req stander_req.EmptyReq
+		if err := c.Bind(&req); err != nil {
+			Resp.Err(c, 20001, err.Error())
+			return
+		}
+		res, err := (&chain[[]int64]{}).Do(c, action, req)
+		if err != nil {
+			Resp.Err(c, 20001, err.Error())
+			return
+		}
+		Resp.Succ(c, res)
 	}
 }
 func (ch *chain[T]) Do(c *gin.Context, action string, req any) (*T, error) {
-	resp, err := client.DoRequest[T](c.Request.Context(), http.MethodPost, "chain", action, req)
+	resp, err := client.DoRequest[T](c, http.MethodPost, "chain", action, req)
 	if err != nil {
 		return nil, err
 	}
