@@ -336,7 +336,7 @@ func (s *RelayServer) handleRelay(conn *bufConn) {
 		relayUDP(conn, target)
 		return
 	}
-	pipe(conn, target, nil)
+	pipe(conn, target, nil, nil)
 }
 
 // handleLegacy 处理旧版原生实现的明文中转协议：首行目标地址，之后是原始数据。
@@ -354,7 +354,7 @@ func (s *RelayServer) handleLegacy(conn *bufConn, br *bufio.Reader) {
 		return
 	}
 	hlog.Debugf("[forward] relay %s (legacy): %s <-> %s", s.ln.Addr(), conn.RemoteAddr(), address)
-	pipe(conn, target, nil)
+	pipe(conn, target, nil, nil)
 }
 
 // relayUDP 在隧道（分帧）与目标 UDP 之间转发数据报，任一方向结束即关闭两端。

@@ -31,17 +31,17 @@ var copyBufPool = sync.Pool{
 
 // pipe 在两个连接之间双向转发（参考 gost internal/net.Pipe）：
 // 一个方向读到 EOF 后对目标做半关闭（CloseWrite），另一个方向继续转发，最多再等 halfCloseTimeout；
-// 两个方向都结束后关闭两端。count 非空时统计双向字节数。
-func pipe(a, b net.Conn, count func(int64)) {
+// 两个方向都结束后关闭两端。aToB / bToA 非空时分别统计 a→b、b→a 方向的字节数。
+func pipe(a, b net.Conn, aToB, bToA func(int64)) {
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		copyHalf(a, b, count)
+		copyHalf(a, b, bToA)
 	}()
 	go func() {
 		defer wg.Done()
-		copyHalf(b, a, count)
+		copyHalf(b, a, aToB)
 	}()
 	wg.Wait()
 	_ = a.Close()

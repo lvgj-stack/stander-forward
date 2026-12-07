@@ -6,10 +6,10 @@ import {
   NTooltip, NSpin, NAlert, NResult, useMessage, type DataTableColumns, type FormInst, type FormRules, type SelectOption,
 } from 'naive-ui'
 import { Plus, Search, Refresh, Pencil, Trash, Bolt, Route } from '@vicons/tabler'
-import { nodeApi, ruleApi } from '@/api'
-import type { Chain, Rule, StanderNode, TestRuleResult } from '@/api/types'
+import { nodeApi, ruleApi, statsApi } from '@/api'
+import type { Chain, Rule, RuleStats, StanderNode, TestRuleResult } from '@/api/types'
 import { useTable } from '@/composables/useTable'
-import { formatBytes, formatTime, fromNow, nodeAddress } from '@/utils/format'
+import { failRate, formatBytes, formatRate, formatTime, fromNow, nodeAddress } from '@/utils/format'
 import RoutePath from '@/components/RoutePath.vue'
 import PingResult from '@/components/PingResult.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -23,6 +23,21 @@ const sort = ref<{ OrderBy?: string; Asc?: boolean }>({})
 const { rows, loading, pagination, load, search } = useTable<Rule>((PageNo, PageSize) =>
   ruleApi.list({ PageNo, PageSize, RuleName: keyword.value || undefined, ...sort.value }),
 )
+
+// 规则最近 24 小时汇总与实时状态（spec 0011）：表格数据刷新时一起刷新；接口不可用时这两列显示「—」
+const ruleStats = ref(new Map<number, RuleStats>())
+async function loadStats() {
+  try {
+    ruleStats.value = new Map((await statsApi.rules(24)).map((s) => [s.RuleId, s]))
+  } catch {
+    ruleStats.value = new Map()
+  }
+}
+watch(rows, loadStats)
+
+function statsLine(k: string, v: string) {
+  return h('div', { style: 'display:flex;justify-content:space-between;gap:16px' }, [h('span', k), h('b', v)])
+}
 
 function onSorter(s: { columnKey: string; order: 'ascend' | 'descend' | false } | null) {
   if (!s || !s.order) sort.value = {}
@@ -211,6 +226,61 @@ const columns: DataTableColumns<Rule> = [
     render: (r) => h('span', { class: 'mono', style: 'font-weight:600' }, formatBytes(r.traffic)),
   },
   {
+    title: '近 24 小时',
+    key: 'day',
+    width: 150,
+    render: (r) => {
+      const s = ruleStats.value.get(r.id)
+      if (!s || (!s.Raw && !s.Conns)) return h('span', { class: 'muted' }, '—')
+      const fail = failRate(s.DialFails, s.Conns)
+      return h(NTooltip, null, {
+        trigger: () =>
+          h('div', { class: 'mono', style: 'font-size:12px;line-height:1.5' }, [
+            s.Up || s.Down
+              ? [h('div', `↑ ${formatBytes(s.Up)}`), h('div', `↓ ${formatBytes(s.Down)}`)]
+              : h('div', formatBytes(s.Raw)),
+            fail !== null && fail >= 5 ? h('div', { style: 'color:var(--alert)' }, `失败 ${fail.toFixed(1)}%`) : null,
+          ]),
+        default: () =>
+          h('div', { style: 'min-width:180px' }, [
+            statsLine('上行', formatBytes(s.Up)),
+            statsLine('下行', formatBytes(s.Down)),
+            s.Raw > s.Up + s.Down ? statsLine('未拆分（旧版 agent）', formatBytes(s.Raw - s.Up - s.Down)) : null,
+            statsLine('计费', formatBytes(s.Billed)),
+            statsLine('新建连接', String(s.Conns)),
+            statsLine('峰值并发', String(s.PeakConns)),
+            statsLine('建连失败', fail === null ? '—' : `${s.DialFails}（${fail.toFixed(1)}%）`),
+            statsLine('平均建连', s.AvgDialMs ? `${s.AvgDialMs} ms` : '—'),
+          ]),
+      })
+    },
+  },
+  {
+    title: '实时',
+    key: 'live',
+    width: 130,
+    render: (r) => {
+      const s = ruleStats.value.get(r.id)
+      if (!s?.UpdatedAt) return h('span', { class: 'muted' }, '—')
+      const conns = s.ActiveConns + s.UDPSessions
+      return h(NTooltip, null, {
+        trigger: () =>
+          h('div', { class: 'mono', style: 'font-size:12px;line-height:1.5' }, [
+            h('div', { style: conns ? 'font-weight:600' : '' }, `${conns} 连接`),
+            h('div', { class: 'muted' }, `${formatRate(s.UpRate + s.DownRate)}`),
+          ]),
+        default: () =>
+          h('div', { style: 'min-width:160px' }, [
+            statsLine('TCP 连接', String(s.ActiveConns)),
+            statsLine('UDP 会话', String(s.UDPSessions)),
+            statsLine('上行速率', formatRate(s.UpRate)),
+            statsLine('下行速率', formatRate(s.DownRate)),
+            statsLine('更新于', fromNow(s.UpdatedAt)),
+          ]),
+      })
+    },
+  },
+  {
     title: '创建',
     key: 'createdAt',
     width: 110,
@@ -268,7 +338,7 @@ onMounted(() => {
         :pagination="pagination"
         :row-key="(r: Rule) => r.id"
         :bordered="false"
-        :scroll-x="1100"
+        :scroll-x="1380"
         @update:sorter="onSorter"
       >
         <template #empty>

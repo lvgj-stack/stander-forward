@@ -76,6 +76,8 @@ body { background: var(--bg); color: var(--text-1); font-family: var(--font-ui);
 .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
 .status-dot.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent), 0 0 10px var(--ok); }
 .status-dot.off { background: var(--text-3); box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-3) 18%, transparent); }
+/* 已接入但状态未知：旧版 agent 不上报运行指标（spec 0011） */
+.status-dot.unknown { background: transparent; border: 1.5px dashed var(--text-3); box-sizing: border-box; }
 
 /* 站点小标：入口 / 出口 */
 .stop-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); white-space: nowrap; }

@@ -5,12 +5,13 @@ import { NButton, NIcon, NSkeleton, NTag, NTooltip } from 'naive-ui'
 import { Route, Server, Plus, Calendar, Refresh, ChartArea } from '@vicons/tabler'
 import RelayMap, { type MapRoute } from '@/components/RelayMap.vue'
 import TrafficChart from '@/components/TrafficChart.vue'
+import HourlyChart from '@/components/HourlyChart.vue'
 import UsageRing from '@/components/UsageRing.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import { chainApi, nodeApi, ruleApi, standerUserApi } from '@/api'
-import type { PlanInfo, Rule, StanderNode } from '@/api/types'
+import { chainApi, nodeApi, ruleApi, standerUserApi, statsApi } from '@/api'
+import type { NodeOnline, NodeStatus, PlanInfo, Rule, StanderNode, TrafficPoint } from '@/api/types'
 import { useUserStore } from '@/stores/user'
-import { formatBytes, formatTime, fromNow, isValidTime, nodeAddress } from '@/utils/format'
+import { failRate, formatBytes, formatRate, formatTime, fromNow, isValidTime, nodeAddress } from '@/utils/format'
 import dayjs from 'dayjs'
 
 const user = useUserStore()
@@ -24,6 +25,11 @@ const totalTraffic = ref(0)
 const nodes = ref<StanderNode[]>([])
 const plan = ref<PlanInfo | null>(null)
 const planLoading = ref(true)
+const GB = 1024 ** 3
+// 近 24 小时逐小时统计与节点运行状态（spec 0011）；控制面是旧版本时为 null，退回按地址判断接入
+const hourly = ref<TrafficPoint[]>([])
+const hourlyLoading = ref(true)
+const nodeStatus = ref<Map<number, NodeStatus> | null>(null)
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -36,7 +42,7 @@ const greeting = computed(() => {
 
 const daily = computed(() => {
   if (!plan.value?.DailyTraffics?.length) return []
-  const map = new Map(plan.value.DailyTraffics.map((d) => [dayjs(d.Date).format('MM-DD'), d.Traffic]))
+  const map = new Map(plan.value.DailyTraffics.map((d) => [dayjs(d.Date).format('MM-DD'), d.Bytes ?? d.Traffic * GB]))
   const out: { date: string; value: number }[] = []
   for (let i = 29; i >= 0; i--) {
     const k = dayjs().subtract(i, 'day').format('MM-DD')
@@ -46,7 +52,36 @@ const daily = computed(() => {
 })
 
 const maxRuleTraffic = computed(() => Math.max(1, ...topRules.value.map((r) => r.traffic || 0)))
-const onlineNodes = computed(() => nodes.value.filter((n) => !!nodeAddress(n)).length)
+// 节点状态：有运行指标的按最近上报判断；旧版 agent（unknown）或旧控制面退回「有地址即已接入」
+function nodeState(n: StanderNode): NodeOnline {
+  const s = nodeStatus.value?.get(n.id)
+  if (s && s.Status !== 'unknown') return s.Status
+  return nodeAddress(n) ? 'unknown' : 'offline'
+}
+const onlineNodes = computed(() => nodes.value.filter((n) => nodeState(n) !== 'offline').length)
+function nodeSub(n: StanderNode) {
+  const s = nodeStatus.value?.get(n.id)
+  if (s && s.Status === 'online') {
+    const parts = [`CPU ${s.CPUPercent.toFixed(0)}%`]
+    if (s.MemTotal) parts.push(`内存 ${Math.round((s.MemUsed / s.MemTotal) * 100)}%`)
+    parts.push(`↓${formatRate(s.RxRate)} ↑${formatRate(s.TxRate)}`)
+    return parts.join(' · ')
+  }
+  if (s && s.Status === 'offline') return `离线，最近上报 ${fromNow(s.LastReportAt)}`
+  return nodeAddress(n) || '等待 agent 接入'
+}
+const usedBytes = computed(() => plan.value?.UsedBytes ?? (plan.value?.UsedTraffic ?? 0) * GB)
+const planBytes = computed(() => plan.value?.PlanBytes ?? (plan.value?.PlanTraffic ?? 0) * GB)
+const day = computed(() => {
+  const sum = (k: keyof TrafficPoint) => hourly.value.reduce((s, p) => s + (p[k] as number), 0)
+  const conns = sum('Conns')
+  const fails = sum('DialFails')
+  return {
+    up: sum('Up'), down: sum('Down'), raw: sum('Raw'), billed: sum('Billed'), conns, fails,
+    failPct: failRate(fails, conns),
+    active: nodeStatus.value ? [...nodeStatus.value.values()].reduce((s, n) => s + (n.ActiveConns || 0) + (n.UDPSessions || 0), 0) : null,
+  }
+})
 const daysLeft = computed(() => {
   if (!plan.value || !isValidTime(plan.value.ExpirationTime)) return null
   return dayjs(plan.value.ExpirationTime).diff(dayjs(), 'day')
@@ -94,7 +129,13 @@ async function load() {
       counts.value.nodes = nodes.value.length
     }),
     chainApi.list({ PageNo: 1, PageSize: 1 }).then((r) => (counts.value.chains = Number(r.total))),
+    statsApi.nodes().then((l) => (nodeStatus.value = new Map(l.map((s) => [s.NodeId, s])))).catch(() => (nodeStatus.value = null)),
   ]
+  hourlyLoading.value = true
+  statsApi.series({ Hours: 24 })
+    .then((p) => (hourly.value = p))
+    .catch(() => (hourly.value = []))
+    .finally(() => (hourlyLoading.value = false))
   Promise.allSettled(tasks).finally(() => (loading.value = false))
   if (user.detail) {
     standerUserApi
@@ -158,16 +199,43 @@ onMounted(load)
       </dl>
     </section>
 
+    <section class="panel card day">
+      <div class="card-head">
+        <div>
+          <h3>近 24 小时</h3>
+          <span class="muted">逐小时上下行流量与新建连接</span>
+        </div>
+      </div>
+      <div class="day-body">
+        <div class="day-chart">
+          <NSkeleton v-if="hourlyLoading" height="260px" :sharp="false" />
+          <HourlyChart v-else-if="day.raw > 0 || day.conns > 0" :points="hourly" />
+          <EmptyState v-else :icon="ChartArea" title="近 24 小时没有流量" desc="规则产生流量后，agent 每分钟上报一次" />
+        </div>
+        <dl class="day-sum">
+          <div><dt>上行</dt><dd class="num">{{ formatBytes(day.up) }}</dd></div>
+          <div><dt>下行</dt><dd class="num">{{ formatBytes(day.down) }}</dd></div>
+          <div><dt>计费流量</dt><dd class="num">{{ formatBytes(day.billed) }}</dd></div>
+          <div><dt>新建连接</dt><dd class="num">{{ day.conns.toLocaleString() }}</dd></div>
+          <div>
+            <dt>建连失败率</dt>
+            <dd class="num" :class="{ warn: (day.failPct ?? 0) >= 5 }">{{ day.failPct === null ? '—' : day.failPct.toFixed(1) + '%' }}</dd>
+          </div>
+          <div><dt>当前连接</dt><dd class="num">{{ day.active ?? '—' }}</dd></div>
+        </dl>
+      </div>
+    </section>
+
     <div class="grid-2">
       <section class="panel card">
         <div class="card-head">
           <div>
             <h3>近 30 天流量</h3>
-            <span class="muted">每日计费流量，单位 GB</span>
+            <span class="muted">每日计费流量</span>
           </div>
         </div>
         <NSkeleton v-if="planLoading" height="260px" :sharp="false" />
-        <TrafficChart v-else-if="daily.length" :data="daily" unit="GB" />
+        <TrafficChart v-else-if="daily.length" :data="daily" :format="(v: number) => formatBytes(v, 1)" />
         <EmptyState v-else :icon="ChartArea" title="暂无流量数据" desc="账号尚未绑定套餐，或近 30 天没有产生流量" />
       </section>
 
@@ -182,11 +250,11 @@ onMounted(load)
         <NSkeleton v-if="planLoading" height="200px" :sharp="false" />
         <template v-else-if="plan">
           <div class="plan-body">
-            <UsageRing :used="plan.UsedTraffic" :total="plan.PlanTraffic" />
+            <UsageRing :used="usedBytes" :total="planBytes" />
             <div class="plan-meta">
-              <div class="kv"><span>本期已用</span><b class="num">{{ plan.UsedTraffic }}<small>GB</small></b></div>
-              <div class="kv"><span>套餐总量</span><b class="num">{{ plan.PlanTraffic }}<small>GB</small></b></div>
-              <div class="kv"><span>剩余</span><b class="num">{{ Math.max(plan.PlanTraffic - plan.UsedTraffic, 0) }}<small>GB</small></b></div>
+              <div class="kv"><span>本期已用</span><b class="num">{{ formatBytes(usedBytes) }}</b></div>
+              <div class="kv"><span>套餐总量</span><b class="num">{{ formatBytes(planBytes) }}</b></div>
+              <div class="kv"><span>剩余</span><b class="num">{{ formatBytes(Math.max(planBytes - usedBytes, 0)) }}</b></div>
             </div>
           </div>
           <div class="plan-foot">
@@ -240,17 +308,17 @@ onMounted(load)
         <div class="card-head">
           <div>
             <h3>节点状态</h3>
-            <span class="muted">{{ onlineNodes }}/{{ nodes.length }} 已接入</span>
+            <span class="muted">{{ onlineNodes }}/{{ nodes.length }} 在线</span>
           </div>
           <NButton text type="primary" @click="router.push({ name: 'nodes' })">管理节点</NButton>
         </div>
         <NSkeleton v-if="loading" text :repeat="5" />
         <ul v-else-if="nodes.length" class="node-list">
           <li v-for="n in nodes.slice(0, 7)" :key="n.id" class="node-row">
-            <span class="status-dot" :class="nodeAddress(n) ? 'on' : 'off'" />
+            <span class="status-dot" :class="{ on: nodeState(n) === 'online', off: nodeState(n) === 'offline', unknown: nodeState(n) === 'unknown' }" />
             <div class="node-name">
               <div class="cell-title">{{ n.nodeName }}</div>
-              <div class="cell-sub mono">{{ nodeAddress(n) || '等待 agent 接入' }}</div>
+              <div class="cell-sub mono">{{ nodeSub(n) }}</div>
             </div>
             <span class="stop-tag" :class="n.nodeType">{{ n.nodeType === 'inbound' ? '入口' : '出口' }}</span>
             <span class="muted rate mono">×{{ n.rate }}</span>
@@ -284,6 +352,15 @@ onMounted(load)
 .readouts .lead dt { color: var(--signal-text); }
 .readouts .lead dd { font-size: 34px; color: var(--text-1); }
 
+.day { margin-bottom: 16px; }
+.day-body { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 24px; align-items: stretch; }
+.day-chart { min-width: 0; }
+.day-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 0; align-content: start; border-left: 1px solid var(--line); padding-left: 20px; }
+.day-sum > div { padding: 10px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.day-sum > div:nth-last-child(-n + 2) { border-bottom: none; }
+.day-sum dt { font-size: 12px; color: var(--text-3); }
+.day-sum dd { margin: 4px 0 0; font-size: 17px; font-weight: 600; white-space: nowrap; }
+.day-sum dd.warn { color: var(--alert); }
 .grid-2 { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
 .card { padding: 22px 24px; }
 .card-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
@@ -316,6 +393,11 @@ onMounted(load)
 .when { font-size: 12px; width: 72px; text-align: right; }
 @media (max-width: 1200px) {
   .grid-2 { grid-template-columns: 1fr; }
+}
+@media (max-width: 900px) {
+  .day-body { grid-template-columns: 1fr; }
+  .day-sum { border-left: none; padding-left: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .day-sum > div:nth-last-child(-n + 3) { border-bottom: none; }
 }
 @media (max-width: 760px) {
   .hero { padding: 20px 16px 0; }

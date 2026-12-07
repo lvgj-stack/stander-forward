@@ -8,7 +8,7 @@ import { Plus, Search, Refresh, Trash, Key, Calendar, Users as UsersIcon } from 
 import { planApi, roleApi, standerUserApi, userApi } from '@/api'
 import type { AdminUser, Role, StanderUser, TrafficPlan } from '@/api/types'
 import { useTable } from '@/composables/useTable'
-import { formatTime, isValidTime, PERIOD_LABEL } from '@/utils/format'
+import { formatBytes, formatTime, isValidTime, PERIOD_LABEL } from '@/utils/format'
 import { useUserStore } from '@/stores/user'
 import EmptyState from '@/components/EmptyState.vue'
 import dayjs from 'dayjs'
@@ -161,13 +161,13 @@ const columns: DataTableColumns<AdminUser> = [
     minWidth: 200,
     render: (u) => {
       const su = planUsers.value.get(u.id)
-      const total = su?.traffic_plan?.totalTraffic ? su.traffic_plan.totalTraffic / GB : 0
+      const total = su?.traffic_plan?.totalTraffic || 0
       if (!su || !total) return h('span', { class: 'muted' }, '—')
-      const used = su.UsedTraffic || 0
+      const used = su.UsedBytes ?? (su.UsedTraffic || 0) * GB
       const pct = Math.min((used / total) * 100, 100)
       return h('div', { style: 'min-width:160px' }, [
         h('div', { style: 'display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px' }, [
-          h('span', { class: 'mono' }, `${used} / ${Math.round(total)} GB`),
+          h('span', { class: 'mono' }, `${formatBytes(used, 1)} / ${Math.round(total / GB)} GB`),
           h('span', { class: 'muted' }, `${pct.toFixed(0)}%`),
         ]),
         h(NProgress, { type: 'line', percentage: pct, showIndicator: false, height: 6, status: pct >= 90 ? 'error' : pct >= 70 ? 'warning' : 'success' }),

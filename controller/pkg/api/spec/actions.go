@@ -99,7 +99,20 @@ var Actions = []Action{
 
 	// ---- data ----
 	{Group: "data", Name: "ReportNetworkTraffic", From: Agent, Req: req.ReportNetworkTrafficReq{}, Resp: resp.ReportNetworkTrafficResp{},
-		Doc: "agent 上报某个监听端口的流量（字节），按入口与中转节点倍率计入规则与用户每日流量。"},
+		Doc: "agent 上报某个监听端口的流量（字节），按入口与中转节点倍率计入规则与用户每日流量。旧版 agent 使用；新版 agent 用 ReportStats，控制面不支持时退回本接口。"},
+	{Group: "data", Name: "ReportStats", From: Agent, Req: req.ReportStatsReq{}, Resp: resp.EmptyResp{},
+		Doc: "agent 每个周期批量上报本节点各规则端口的流量（分 TCP / UDP 上下行）、连接与建连统计和节点运行指标；按 BatchID 去重。"},
+
+	// ---- stats ----
+	{Group: "stats", Name: "GetTrafficSeries", From: Web, Req: req.GetTrafficSeriesReq{}, Resp: resp.GetTrafficSeriesResp{},
+		View: Field("Points"),
+		Doc:  "最近 N 小时（默认 24）逐小时的上下行 / 计费流量与连接统计，缺失的小时补 0；可按规则或入口节点过滤，普通用户只含本人规则。"},
+	{Group: "stats", Name: "ListRuleStats", From: Web, Req: req.ListRuleStatsReq{}, Resp: resp.ListRuleStatsResp{},
+		View: Field("Rules"),
+		Doc:  "可见规则最近 N 小时（默认 24）的流量 / 连接汇总，以及活跃连接、UDP 会话与实时速率。"},
+	{Group: "stats", Name: "ListNodeStatus", From: Web, Req: req.EmptyReq{}, Resp: resp.ListNodeStatusResp{},
+		View: Field("Nodes"),
+		Doc:  "可见节点的在线状态（最近一次完整上报在 180 秒内为 online）与 CPU / 负载 / 内存 / 网卡速率 / 连接数。"},
 
 	// ---- system ----
 	{Group: "system", Name: "GetVersion", From: Web, Req: req.EmptyReq{}, Resp: resp.GetVersionResp{},

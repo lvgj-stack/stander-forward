@@ -9,8 +9,8 @@ import { useAppStore } from '@/stores/app'
 
 use([BarChart, GridComponent, TooltipComponent, CanvasRenderer])
 
-/** 每日计费流量柱状图；最后一根（今天）用钠灯色点亮，历史日为冷色 */
-const props = defineProps<{ data: { date: string; value: number }[]; unit?: string }>()
+/** 每日计费流量柱状图；最后一根（今天）用钠灯色点亮，历史日为冷色。传 format 时按它格式化数值（如字节），否则显示「数值 unit」 */
+const props = defineProps<{ data: { date: string; value: number }[]; unit?: string; format?: (v: number) => string }>()
 const app = useAppStore()
 
 const option = computed(() => {
@@ -20,6 +20,7 @@ const option = computed(() => {
   const axis = dark ? '#5D6C90' : '#7D89A6'
   const grid = dark ? 'rgba(147,161,194,0.12)' : 'rgba(12,22,48,0.07)'
   const unit = props.unit ?? 'GB'
+  const fmt = props.format ?? ((v: number) => `${v} ${unit}`)
   const last = props.data.length - 1
   return {
     grid: { left: 4, right: 8, top: 12, bottom: 4, containLabel: true },
@@ -31,7 +32,7 @@ const option = computed(() => {
       textStyle: { color: dark ? '#E9EEFA' : '#0C1630', fontSize: 12 },
       formatter: (ps: any[]) => {
         const p = ps[0]
-        return `<div style="font-size:12px;opacity:.7">${p.axisValue}</div><div style="font-weight:600;margin-top:2px">${p.value} ${unit}</div>`
+        return `<div style="font-size:12px;opacity:.7">${p.axisValue}</div><div style="font-weight:600;margin-top:2px">${fmt(p.value)}</div>`
       },
     },
     xAxis: {
@@ -45,7 +46,7 @@ const option = computed(() => {
       type: 'value',
       min: 0,
       splitLine: { lineStyle: { color: grid } },
-      axisLabel: { color: axis, fontSize: 11, formatter: `{value} ${unit}` },
+      axisLabel: { color: axis, fontSize: 11, formatter: (v: number) => fmt(v) },
     },
     series: [
       {

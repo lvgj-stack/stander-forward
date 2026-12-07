@@ -49,7 +49,11 @@
 | user | [EditUser](#edituser-controller) | web → controller | `null` | 修改用户到期时间。 |
 | plan | [ListPlans](#listplans-controller) | web → controller | `Result` | 列出全部流量套餐。 |
 | plan | [AssociatePlan](#associateplan-controller) | internal → controller | — | 给用户绑定套餐，并把到期时间 / 流量重置时间设为一个周期之后（控制台新建用户时在进程内调用）。 |
-| data | [ReportNetworkTraffic](#reportnetworktraffic-controller) | agent → controller | — | agent 上报某个监听端口的流量（字节），按入口与中转节点倍率计入规则与用户每日流量。 |
+| data | [ReportNetworkTraffic](#reportnetworktraffic-controller) | agent → controller | — | agent 上报某个监听端口的流量（字节），按入口与中转节点倍率计入规则与用户每日流量。旧版 agent 使用；新版 agent 用 ReportStats，控制面不支持时退回本接口。 |
+| data | [ReportStats](#reportstats-controller) | agent → controller | — | agent 每个周期批量上报本节点各规则端口的流量（分 TCP / UDP 上下行）、连接与建连统计和节点运行指标；按 BatchID 去重。 |
+| stats | [GetTrafficSeries](#gettrafficseries-controller) | web → controller | `Result.Points` | 最近 N 小时（默认 24）逐小时的上下行 / 计费流量与连接统计，缺失的小时补 0；可按规则或入口节点过滤，普通用户只含本人规则。 |
+| stats | [ListRuleStats](#listrulestats-controller) | web → controller | `Result.Rules` | 可见规则最近 N 小时（默认 24）的流量 / 连接汇总，以及活跃连接、UDP 会话与实时速率。 |
+| stats | [ListNodeStatus](#listnodestatus-controller) | web → controller | `Result.Nodes` | 可见节点的在线状态（最近一次完整上报在 180 秒内为 online）与 CPU / 负载 / 内存 / 网卡速率 / 连接数。 |
 | system | [GetVersion](#getversion-controller) | web → controller | `Result` | 返回控制面构建版本（release 为 tag，镜像为 sha-xxx，本地构建为 dev）。 |
 
 ## node
@@ -654,6 +658,8 @@ agent：对 Destination 做一次 TCP ping，返回 ping（毫秒）。
 | `ResetTrafficTime` | `time.Time` |  |
 | `PlanTraffic` | `int32` |  |
 | `UsedTraffic` | `int32` |  |
+| `PlanBytes` | `int64` |  |
+| `UsedBytes` | `int64` |  |
 | `PlanName` | `string` |  |
 | `DailyTraffics` | `[]resp.DailyTraffic` |  |
 
@@ -746,7 +752,7 @@ agent：对 Destination 做一次 TCP ping，返回 ping（毫秒）。
 
 `POST /api/v1/data?Action=ReportNetworkTraffic` · agent → controller
 
-agent 上报某个监听端口的流量（字节），按入口与中转节点倍率计入规则与用户每日流量。
+agent 上报某个监听端口的流量（字节），按入口与中转节点倍率计入规则与用户每日流量。旧版 agent 使用；新版 agent 用 ReportStats，控制面不支持时退回本接口。
 
 **请求** `req.ReportNetworkTrafficReq`
 
@@ -757,6 +763,86 @@ agent 上报某个监听端口的流量（字节），按入口与中转节点�
 
 **响应 Result** `resp.ReportNetworkTrafficResp`
 
+
+### ReportStats (controller)
+
+`POST /api/v1/data?Action=ReportStats` · agent → controller
+
+agent 每个周期批量上报本节点各规则端口的流量（分 TCP / UDP 上下行）、连接与建连统计和节点运行指标；按 BatchID 去重。
+
+**请求** `req.ReportStatsReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `BatchID` | `string` | 必填 |
+| `Age` | `int64` |  |
+| `Period` | `int64` |  |
+| `Rules` | `[]req.RulePortStats` |  |
+| `Node` | `*req.NodeSysStats` |  |
+
+**响应 Result** `resp.EmptyResp`
+
+
+## stats
+
+### GetTrafficSeries (controller)
+
+`POST /api/v1/stats?Action=GetTrafficSeries` · web → controller
+
+最近 N 小时（默认 24）逐小时的上下行 / 计费流量与连接统计，缺失的小时补 0；可按规则或入口节点过滤，普通用户只含本人规则。
+
+前端返回：`Result.Points`
+
+**请求** `req.GetTrafficSeriesReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `RuleId` | `int64` |  |
+| `NodeId` | `int64` |  |
+| `Hours` | `int` |  |
+
+**响应 Result** `resp.GetTrafficSeriesResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Points` | `[]resp.TrafficPoint` |  |
+
+### ListRuleStats (controller)
+
+`POST /api/v1/stats?Action=ListRuleStats` · web → controller
+
+可见规则最近 N 小时（默认 24）的流量 / 连接汇总，以及活跃连接、UDP 会话与实时速率。
+
+前端返回：`Result.Rules`
+
+**请求** `req.ListRuleStatsReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Hours` | `int` |  |
+
+**响应 Result** `resp.ListRuleStatsResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Rules` | `[]resp.RuleStatsVO` |  |
+
+### ListNodeStatus (controller)
+
+`POST /api/v1/stats?Action=ListNodeStatus` · web → controller
+
+可见节点的在线状态（最近一次完整上报在 180 秒内为 online）与 CPU / 负载 / 内存 / 网卡速率 / 连接数。
+
+前端返回：`Result.Nodes`
+
+**请求** `req.EmptyReq`
+
+
+**响应 Result** `resp.ListNodeStatusResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Nodes` | `[]resp.NodeStatusVO` |  |
 
 ## system
 

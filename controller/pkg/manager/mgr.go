@@ -219,13 +219,13 @@ func AddRule(src, chain, raddr string, typ common.ConnectorType) error {
 			}
 		}()
 	}
-	tcp, err := forward.ListenTCP(src, up, raddr, forward.TrafficCounter(port))
+	tcp, err := forward.ListenTCP(src, up, raddr, forward.StatsOf(port))
 	if err != nil {
 		return err
 	}
 	services := []io.Closer{tcp}
 	if config.GetAgentConfig().EnableUdp {
-		udp, err := forward.ListenUDP(src, up, raddr)
+		udp, err := forward.ListenUDP(src, up, raddr, forward.StatsOf(port))
 		if err != nil {
 			// UDP 起不来时回滚 TCP，避免留下半个规则（与 gost 模式一致）
 			_ = tcp.Close()

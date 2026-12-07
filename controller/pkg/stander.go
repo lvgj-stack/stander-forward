@@ -3,6 +3,8 @@ package pkg
 import (
 	"context"
 	"fmt"
+	"runtime"
+	"strings"
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/common/hlog"
@@ -15,9 +17,11 @@ import (
 	"github.com/Mr-LvGJ/stander/pkg/manager"
 	"github.com/Mr-LvGJ/stander/pkg/model"
 	"github.com/Mr-LvGJ/stander/pkg/relaytls"
+	"github.com/Mr-LvGJ/stander/pkg/rpc"
 	"github.com/Mr-LvGJ/stander/pkg/server"
 	"github.com/Mr-LvGJ/stander/pkg/service/req"
 	"github.com/Mr-LvGJ/stander/pkg/service/resp"
+	"github.com/Mr-LvGJ/stander/pkg/sysinfo"
 	"github.com/Mr-LvGJ/stander/pkg/utils"
 )
 
@@ -26,6 +30,10 @@ func RunController(c *config.Config) {
 	if err := model.Migrate(model.GetDb()); err != nil {
 		// 缺列只影响节点版本展示：查询用 SELECT *，注册时写版本失败会被忽略
 		hlog.Errorf("[model] migrate failed, agent version will not be recorded: %v", err)
+	}
+	if err := model.EnsureStatsTables(model.GetDb()); err != nil {
+		// 统计表不可用只影响统计落库：ReportStats 会失败，agent 会保留批次重试
+		hlog.Errorf("[model] %v, traffic stats will not be recorded", err)
 	}
 	if err := relaytls.Init(context.Background(), c.RelayTLS, model.GetDb()); err != nil {
 		// 隧道证书不可用不影响控制面其它功能：不下发证书，agent 会退回使用本地证书文件
@@ -89,16 +97,48 @@ func RunAgent(c *config.Config) {
 	if err := applyRelayTLS(c.Agent, initInfo.RelayTLS); err != nil {
 		panic(err)
 	}
-	// 原生转发（pkg/forward）的流量上报；gost 模式下的 gost 服务由 gost 的 observer 上报
-	forward.StartTrafficReporter(trafficReportPeriod, reportTraffic(c.Agent))
+	// 原生转发与内置 gost 的统计都汇入 forward 的端口统计，由同一个上报器每周期批量上报（spec 0011）
+	forward.StartStatsReporter(statsReportPeriod, reportStats(c.Agent), reportTraffic(c.Agent))
 	manager.InitAgent(initInfo)
 	server.InitAgent(c)
 }
 
-// 流量上报周期，与内置 gost 的 observer 周期一致
-const trafficReportPeriod = 60 * time.Second
+// 统计上报周期，也是控制面判断节点在线的心跳周期
+const statsReportPeriod = 60 * time.Second
 
-func reportTraffic(a *config.Agent) func(port int32, traffic int64) error {
+var agentStartedAt = time.Now()
+
+// reportStats 把一个批次连同节点运行指标上报给控制面；控制面没有 ReportStats（旧版本）时返回 ErrStatsUnsupported。
+func reportStats(a *config.Agent) forward.StatsReportFunc {
+	var sys sysinfo.Collector
+	return func(b *forward.StatsBatch, age time.Duration) error {
+		r := &req.ReportStatsReq{
+			BatchID: b.ID,
+			Age:     int64(age / time.Second),
+			Period:  int64(statsReportPeriod / time.Second),
+			Rules:   make([]req.RulePortStats, 0, len(b.Ports)),
+		}
+		for _, p := range b.Ports {
+			r.Rules = append(r.Rules, req.RulePortStats{
+				Port: p.Port, TCPUp: p.TCPUp, TCPDown: p.TCPDown, UDPUp: p.UDPUp, UDPDown: p.UDPDown,
+				Conns: p.Conns, DialOK: p.DialOK, DialFails: p.DialFails, DialMillis: p.DialMillis,
+				ActiveConns: p.ActiveConns, UDPSessions: p.UDPSessions,
+			})
+		}
+		s := sys.Collect()
+		r.Node = &req.NodeSysStats{
+			Uptime: int64(time.Since(agentStartedAt) / time.Second), CPUs: s.CPUs, CPUPercent: s.CPUPercent, Load1: s.Load1,
+			MemTotal: s.MemTotal, MemUsed: s.MemUsed, NetRx: s.NetRx, NetTx: s.NetTx, Goroutines: runtime.NumGoroutine(),
+		}
+		_, err := client.Call[resp.EmptyResp](a.ControllerAddr, "data", "ReportStats", a.NodeKey, r)
+		if err != nil && strings.Contains(err.Error(), rpc.ErrActionNotFound.Error()) {
+			return fmt.Errorf("%w: %v", forward.ErrStatsUnsupported, err)
+		}
+		return err
+	}
+}
+
+func reportTraffic(a *config.Agent) forward.LegacyReportFunc {
 	return func(port int32, traffic int64) error {
 		_, err := client.Call[resp.ReportNetworkTrafficResp](a.ControllerAddr, "data", "ReportNetworkTraffic", a.NodeKey,
 			&req.ReportNetworkTrafficReq{Port: port, Traffic: traffic})
@@ -106,11 +146,11 @@ func reportTraffic(a *config.Agent) func(port int32, traffic int64) error {
 	}
 }
 
-// initGost 初始化内置 gost 引擎，流量统计直接上报到控制面。
+// initGost 初始化内置 gost 引擎，gost 服务的统计汇入 forward 的端口统计，随批次一起上报。
 func initGost(a *config.Agent) error {
 	return gost.Init(gost.Options{
 		LogLevel: a.GostLogLevel,
-		Reporter: reportTraffic(a),
+		Stats:    func(port int32) gost.PortStats { return forward.StatsOf(port) },
 	})
 }
 

@@ -51,6 +51,7 @@ type UDPService struct {
 	upstream Upstream
 	target   string
 	idle     time.Duration
+	stats    *PortStats
 	ctx      context.Context
 	cancel   context.CancelFunc
 
@@ -60,11 +61,12 @@ type UDPService struct {
 }
 
 // ListenUDP 在 addr 上启动 UDP 转发，监听失败时同步返回错误。
-func ListenUDP(addr string, upstream Upstream, target string) (*UDPService, error) {
-	return listenUDP(addr, upstream, target, udpIdleTimeout)
+// stats 非空时统计上 / 下行字节、当前会话数与会话连接上游的结果和耗时。
+func ListenUDP(addr string, upstream Upstream, target string, stats *PortStats) (*UDPService, error) {
+	return listenUDP(addr, upstream, target, udpIdleTimeout, stats)
 }
 
-func listenUDP(addr string, upstream Upstream, target string, idle time.Duration) (*UDPService, error) {
+func listenUDP(addr string, upstream Upstream, target string, idle time.Duration, stats *PortStats) (*UDPService, error) {
 	ua, err := net.ResolveUDPAddr("udp", addr)
 	if err != nil {
 		return nil, err
@@ -81,6 +83,7 @@ func listenUDP(addr string, upstream Upstream, target string, idle time.Duration
 		upstream: upstream,
 		target:   target,
 		idle:     idle,
+		stats:    stats,
 		ctx:      ctx,
 		cancel:   cancel,
 		sessions: map[netip.AddrPort]*udpSession{},
@@ -134,7 +137,9 @@ func (s *UDPService) readLoop() {
 		}
 		sess.touch()
 		if up := sess.fast.Load(); up != nil {
-			_, _ = up.Write(buf[:n])
+			if _, err := up.Write(buf[:n]); err == nil {
+				s.stats.AddUDP(int64(n), 0)
+			}
 			continue
 		}
 		var p packet
@@ -171,6 +176,7 @@ func (s *UDPService) session(client netip.AddrPort) *udpSession {
 	}
 	sess.touch()
 	s.sessions[client] = sess
+	s.stats.AddUDPSessions(1)
 	go sess.run()
 	return sess
 }
@@ -231,7 +237,9 @@ func (sess *udpSession) run() {
 	defer sess.close()
 	defer sess.drop()
 	s := sess.svc
+	start := time.Now()
 	up, err := s.upstream.Dial(s.ctx, "udp", s.target)
+	s.stats.Dialed(time.Since(start), err)
 	if err != nil {
 		hlog.Warnf("[forward] udp %s: connect %s via %v for %s failed: %v", s.pc.LocalAddr(), s.target, upstreamName(s.upstream), sess.client, err)
 		return
@@ -242,9 +250,13 @@ func (sess *udpSession) run() {
 	go sess.readUpstream(up)
 
 	write := func(p packet) bool {
-		_, err := up.Write(p.data)
+		n, err := up.Write(p.data)
 		p.free()
-		return err == nil
+		if err != nil {
+			return false
+		}
+		s.stats.AddUDP(int64(n), 0)
+		return true
 	}
 	if uc, ok := up.(*net.UDPConn); ok {
 		// 先写完拨号期间排队的包，再切到读循环直写，尽量保持会话开头的包序
@@ -296,6 +308,7 @@ func (sess *udpSession) readUpstream(up net.Conn) {
 		if _, err := sess.svc.pc.WriteToUDPAddrPort(buf[:n], sess.client); err != nil {
 			return
 		}
+		sess.svc.stats.AddUDP(0, int64(n))
 	}
 }
 
@@ -320,6 +333,7 @@ func (sess *udpSession) close() {
 		up := sess.up
 		sess.mu.Unlock()
 		sess.svc.removeSession(sess)
+		sess.svc.stats.AddUDPSessions(-1)
 		if up != nil {
 			_ = up.Close()
 		}

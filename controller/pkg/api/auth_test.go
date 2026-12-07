@@ -55,11 +55,12 @@ func TestInternalAuthDisabled(t *testing.T) {
 	}
 }
 
-// 免令牌的只能是 spec 中 agent 调用的两个接口，新增 agent 接口时这里需要同步确认。
+// 免令牌的只能是 spec 中 agent 调用的接口（均用 X-Key 节点 key 鉴权），新增 agent 接口时这里需要同步确认。
+// ReportStats：spec 0011，handler 通过 nodeByKey 校验 X-Key。
 func TestAgentActionsFromSpec(t *testing.T) {
 	want := map[string]map[string]bool{
 		"/api/v1/node": {"RegisterNode": true},
-		"/api/v1/data": {"ReportNetworkTraffic": true},
+		"/api/v1/data": {"ReportNetworkTraffic": true, "ReportStats": true},
 	}
 	if len(agentActions) != len(want) {
 		t.Fatalf("agentActions = %v, want %v", agentActions, want)

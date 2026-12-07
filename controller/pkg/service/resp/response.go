@@ -101,15 +101,18 @@ type GetUserPlanInfoResp struct {
 	Username         string
 	ExpirationTime   time.Time
 	ResetTrafficTime time.Time
-	PlanTraffic      int32
-	UsedTraffic      int32
+	PlanTraffic      int32 // GB（取整），保留兼容；新代码用 PlanBytes
+	UsedTraffic      int32 // GB（取整），保留兼容；新代码用 UsedBytes
+	PlanBytes        int64
+	UsedBytes        int64
 	PlanName         string
 	DailyTraffics    []DailyTraffic
 }
 
 type DailyTraffic struct {
 	Date    time.Time
-	Traffic int32
+	Traffic int32 // GB（取整），保留兼容；新代码用 Bytes
+	Bytes   int64 // 当天计费流量（字节）
 }
 
 type EditChainResp struct {
@@ -137,7 +140,8 @@ type PlanTo struct {
 
 type UserTo struct {
 	*entity.User
-	UsedTraffic int64
+	UsedTraffic int64 // GB（取整），保留兼容；新代码用 UsedBytes
+	UsedBytes   int64
 }
 
 type EmptyResp struct {
@@ -168,4 +172,64 @@ type ChainGroupVO struct {
 	ChainGroupID   string
 	ChainGroupName string
 	Chains         []*ChainEntityForChainGroup
+}
+
+// TrafficPoint 是一个小时的流量 / 连接汇总（spec 0011）。Raw 为上下行合计；旧 agent 上报的数据只有 Raw 没有 Up / Down。
+type TrafficPoint struct {
+	Time      time.Time
+	Up        int64
+	Down      int64
+	Raw       int64
+	Billed    int64
+	Conns     int64
+	DialFails int64
+	AvgDialMs float64
+}
+
+type GetTrafficSeriesResp struct {
+	Points []TrafficPoint
+}
+
+// RuleStatsVO 是规则最近 N 小时的汇总与实时状态。
+type RuleStatsVO struct {
+	RuleId      int64
+	Up          int64
+	Down        int64
+	Raw         int64
+	Billed      int64
+	Conns       int64
+	DialFails   int64
+	AvgDialMs   float64
+	PeakConns   int64
+	ActiveConns int64
+	UDPSessions int64
+	UpRate      int64 // 最近一个周期的上行速率（B/s）
+	DownRate    int64
+	UpdatedAt   *time.Time // 实时状态的更新时间，从未上报为 null
+}
+
+type ListRuleStatsResp struct {
+	Rules []RuleStatsVO
+}
+
+// NodeStatusVO 是节点的在线状态与运行指标。
+type NodeStatusVO struct {
+	NodeId       int64
+	Status       string // online / offline / unknown（旧版 agent 未上报运行指标）
+	LastReportAt *time.Time
+	AgentUptime  int64
+	CPUs         int
+	CPUPercent   float64
+	Load1        float64
+	MemTotal     int64
+	MemUsed      int64
+	RxRate       int64 // 网卡接收速率（B/s）
+	TxRate       int64
+	ActiveConns  int64
+	UDPSessions  int64
+	Goroutines   int
+}
+
+type ListNodeStatusResp struct {
+	Nodes []NodeStatusVO
 }

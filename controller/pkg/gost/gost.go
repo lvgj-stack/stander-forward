@@ -37,8 +37,8 @@ const (
 type Options struct {
 	// gost 内部日志级别：trace / debug / info / warn / error
 	LogLevel string
-	// 流量上报，参数为规则监听端口和本周期内的流量（字节）
-	Reporter TrafficReporter
+	// 规则端口的统计（agent 注入 forward.StatsOf），gost 服务的统计事件汇入这里，由 agent 统一上报
+	Stats StatsFunc
 }
 
 // TLSFiles 是 relay+tls 隧道使用的证书文件。
@@ -57,8 +57,10 @@ var (
 	tlsMu    sync.RWMutex
 	tlsFiles = TLSFiles{CertFile: DefaultCertFile, KeyFile: DefaultKeyFile, ServerName: DefaultServerName}
 
-	// 流量统计上报周期
-	observerPeriod = 60 * time.Second
+	// gost 服务把统计事件交给 observer 的周期；只是汇入进程内统计，真正上报由 agent 的上报器按 60 秒进行
+	observerPeriod = 5 * time.Second
+
+	observerInst *trafficObserver
 )
 
 // Init 初始化内置 gost 引擎，进程内只需调用一次。
@@ -88,7 +90,8 @@ func doInit(o Options) error {
 	}
 	parsing.SetDefaultTLSConfig(tlsCfg)
 
-	if err := registry.ObserverRegistry().Register(observerName, &trafficObserver{reporter: o.Reporter}); err != nil {
+	observerInst = newTrafficObserver(o.Stats)
+	if err := registry.ObserverRegistry().Register(observerName, observerInst); err != nil {
 		return fmt.Errorf("register observer: %w", err)
 	}
 	return nil
@@ -186,6 +189,9 @@ func DeleteService(name string) error {
 	registry.ServiceRegistry().Unregister(name)
 	// 与 gost API 一致忽略 Close 的返回值：关闭监听时总会带出 use of closed network connection
 	_ = svc.Close()
+	if observerInst != nil {
+		observerInst.forget(name)
+	}
 	return nil
 }
 
