@@ -30,6 +30,8 @@ spec:
             - { name: http, containerPort: 8123 }
           volumeMounts:
             - { name: config, mountPath: /etc/stander, readOnly: true }
+            # 可选：stander.yaml 的 RelayTLS 指定隧道证书时使用（升级期间下发旧节点的 sf.byte.gs 证书），见根目录 README「隧道证书」
+            - { name: relay-tls, mountPath: /etc/stander-relay, readOnly: true }
           readinessProbe:
             tcpSocket: { port: http }
             periodSeconds: 10
@@ -46,6 +48,10 @@ spec:
             secretName: stander-secrets
             items:
               - { key: stander.yaml, path: stander.yaml }
+        - name: relay-tls
+          secret:
+            secretName: stander-relay-tls
+            optional: true      # 不存在时照常启动（控制面改用数据库里自动生成的证书）
 ---
 apiVersion: v1
 kind: Service

@@ -117,3 +117,13 @@ INSERT INTO `role` VALUES (1,'SUPER_ADMIN','超级管理员',1),(2,'ROLE_QA','�
 INSERT INTO `role_permissions_permission` VALUES (2,1),(2,2),(2,3),(2,4),(2,5),(2,9),(2,10),(2,11),(2,12),(2,14),(2,15),(4,8),(4,21),(4,22),(4,23);
 INSERT INTO `user` VALUES (1,'admin','53d3c4c5c5f07891133f49250f6f13d9',1,'2023-11-18 16:18:59.150632','2024-10-12 08:07:01.652188'),(3,'user01','53d3c4c5c5f07891133f49250f6f13d9',1,'2024-10-13 22:55:16.601588','2024-10-13 22:55:16.601588');
 INSERT INTO `user_roles_role` VALUES (1,1),(1,2),(1,4),(3,4);
+-- 控制面通用键值配置。目前只有 relay_tls：节点间 relay+tls 隧道证书（见 pkg/relaytls）。
+-- 控制面启动时也会 CREATE TABLE IF NOT EXISTS，此处 DDL 须与 relaytls.createTableSQL 保持一致。
+create table if not exists system_settings
+(
+    name       varchar(64) not null
+        primary key,
+    value      mediumtext  not null,
+    created_at datetime(3) null,
+    updated_at datetime(3) null
+) default charset = utf8mb4;

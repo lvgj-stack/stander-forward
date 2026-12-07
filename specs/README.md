@@ -16,7 +16,7 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 
 - 验收标准写成可检验的句子：「当 … 时，系统应 …」，避免「优化」「更好」这类不可验证的词。
 - 接口变更直接写成 `spec.Actions` 的条目（Group / Name / From / Req / Resp / View），实现时原样落到 `controller/pkg/api/spec/actions.go`。
-- 涉及 `From: agent / controller / gost` 的协议必须说明对已部署 agent（v1.0.3）的兼容方式。
+- 涉及 `From: agent / controller` 的协议必须说明对已部署 agent（v1.0.3）的兼容方式。
 - 任务按「可独立验证」切分，每项写明验证方式（哪个测试 / 哪条命令 / 哪个页面操作）。
 
 ## 索引
@@ -24,3 +24,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | 编号 | 标题 | 状态 |
 | --- | --- | --- |
 | [0001](0001-api-spec-refactor.md) | 以 API spec 为单一事实来源重构控制面接口层 | 已完成 |
+| [0002](0002-embedded-gost.md) | agent 内置 gost 引擎，隧道证书由控制面下发 | 已完成 |

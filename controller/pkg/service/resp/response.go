@@ -44,6 +44,16 @@ type DelNodeResp struct {
 type RegisterNodeResp struct {
 	Chains []*ChainVO
 	Rules  []*RuleVO
+	// relay+tls 隧道证书，旧版控制面没有该字段
+	RelayTLS *RelayTLSVO `json:",omitempty"`
+}
+
+// RelayTLSVO 节点间 relay+tls 隧道证书（PEM）。CA 为空时用系统根证书校验对端，不开启 mTLS。
+type RelayTLSVO struct {
+	CA         string `json:",omitempty"`
+	Cert       string
+	Key        string
+	ServerName string
 }
 
 type ChainVO struct {

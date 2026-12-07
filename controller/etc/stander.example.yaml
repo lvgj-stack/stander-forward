@@ -10,3 +10,11 @@ Database:
   Password: "change-me"
   DBName: stander
   Addr: 127.0.0.1:3306
+# 节点间 relay+tls 隧道证书，节点注册时由控制面下发给 agent。
+# 不配置：首次启动自动生成自签证书并保存在数据库表 system_settings（需要 CREATE 权限），隧道两端互相校验证书（mTLS）。
+# 配置：下发指定的证书，例如升级期间继续使用旧节点 /etc/gost 下的证书，保证新旧节点互通。
+#RelayTLS:
+#  CertFile: /etc/stander-relay/certFile.pem
+#  KeyFile: /etc/stander-relay/key.pem
+#  CAFile: ""          # 留空：用系统根证书校验，不开启 mTLS
+#  ServerName: sf.byte.gs

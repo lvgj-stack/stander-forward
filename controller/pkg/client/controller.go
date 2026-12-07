@@ -63,6 +63,11 @@ func do(addr, group, action, key string, req any) ([]byte, error) {
 		return nil, fmt.Errorf("status not equal 200 failed, addr: %s, group: %s, action: %s, response: %s",
 			addr, group, action, string(bs))
 	}
-	hlog.Debug(string(bs))
+	if action == "RegisterNode" {
+		// 注册响应包含下发给节点的隧道证书私钥，不能写日志
+		hlog.Debugf("%s/%s ok, response %d bytes", group, action, len(bs))
+	} else {
+		hlog.Debug(string(bs))
+	}
 	return bs, nil
 }

@@ -2,7 +2,6 @@ package service
 
 import (
 	"github.com/Mr-LvGJ/stander/pkg/rpc"
-	"github.com/Mr-LvGJ/stander/pkg/service/req"
 )
 
 // ControllerHandlers 是控制面的 action 实现表，必须与 spec.For(spec.OnController) 一一对应
@@ -55,7 +54,5 @@ func AgentHandlers() rpc.Handlers {
 		"rule/ModifyRule": rpc.H(agentModifyRule),
 		"rule/DeleteRule": rpc.H(agentDelRule),
 		"rule/TestRule":   rpc.H(agentTestRule),
-
-		"data/ObserverNetworkTraffic": rpc.Raw[req.ObserverNetworkTrafficReq, map[string]bool](agentObserveTraffic),
 	}
 }

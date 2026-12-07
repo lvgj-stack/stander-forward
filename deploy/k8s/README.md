@@ -75,6 +75,61 @@ location / {
   systemd 服务 `k8s-api-allowlist`）。新增来源 IP：编辑脚本里的 `ALLOW4`，然后 `systemctl restart k8s-api-allowlist`；
   临时也可以用 `ssh -L 6443:10.200.0.1:6443 root@142.91.101.212` 走隧道。
 
+## 升级到内置 gost（一次性）
+
+背景与设计见 [`specs/0002-embedded-gost.md`](../../specs/0002-embedded-gost.md)。原则：**先让控制面下发旧节点正在用的证书，
+再逐台升级 agent，最后（可选）统一切到自动生成的证书**，任何时刻新旧节点之间的隧道都能互通。
+
+### 阶段 0：准备
+
+1. 发布版本：代码合并到 main，CI 产出 `sha-xxxxxxx` 镜像并在测试环境验证；构建 agent 二进制发新 GitHub release，
+   并把 `controller/scripts/install.sh` 里固定的 `v1.0.3` 下载地址改成新版本。
+2. 盘点节点：哪些在跑独立 gost / 带 `--enable-gost`：
+   `systemctl is-active gost; grep -o -- '--enable-gost' /etc/systemd/system/stander-agent.service`
+3. 从任意一台 gost 节点取出 `/etc/gost/certFile.pem`、`key.pem`，检查有效期：
+   `openssl x509 -in /etc/gost/certFile.pem -noout -subject -enddate -ext subjectAltName`。
+   **已过期**说明现有 TLS 隧道本就不通，跳过阶段 1 的证书配置，直接用自动生成的证书、所有节点一起升级。
+4. 确认生产库账号有 CREATE 权限（阶段 3 自动建 `system_settings` 表）；没有就按 `controller/scripts/db_init.sql` 末尾的 DDL 手工建表。
+
+### 阶段 1：控制面下发旧证书
+
+```bash
+kubectl -n stander-forward create secret generic stander-relay-tls --from-file=certFile.pem --from-file=key.pem
+# 在 stander-secrets 的 stander.yaml 末尾追加（不要配 CAFile）：
+#   RelayTLS:
+#     CertFile: /etc/stander-relay/certFile.pem
+#     KeyFile: /etc/stander-relay/key.pem
+#     ServerName: sf.byte.gs
+# kustomization.yaml 改成验证过的 sha 标签后：
+kubectl apply -k deploy/k8s
+kubectl -n stander-forward logs deploy/stander-controller | grep relaytls
+#   期望：using certificate from /etc/stander-relay/certFile.pem, serverName: sf.byte.gs, mTLS: false
+```
+
+旧 agent 忽略注册响应里新增的 `RelayTLS` 字段，不受影响。
+
+### 阶段 2：逐台升级 agent
+
+```bash
+cp /usr/local/bin/stander-agent /usr/local/bin/stander-agent.bak
+systemctl stop stander-agent
+systemctl disable --now gost 2>/dev/null          # 必须先停，否则端口被旧 gost 占用
+curl -fL -o /usr/local/bin/stander-agent <新 release 地址> && chmod +x /usr/local/bin/stander-agent
+# 原来用 gost 的节点：确认 ExecStart 带 --enable-gost
+systemctl daemon-reload && systemctl start stander-agent
+journalctl -u stander-agent -n 50 | grep -E "register node|relay tls|panic"
+#   期望：relay tls provided: true … serverName sf.byte.gs, mTLS false，无 panic
+```
+
+用该节点上的规则实际访问一次；全部通过后删除 `/etc/systemd/system/gost.service`、`/usr/local/bin/gost`。
+回滚：拷回 `.bak`，`systemctl enable --now gost`，重启 `stander-agent`。升级顺序无要求；未用 gost 的节点只需换二进制。
+
+### 阶段 3（可选，全部升级后）：切换到自动生成的证书 + mTLS
+
+1. 删掉 `stander.yaml` 里的 `RelayTLS` 段，重启控制面，日志应为 `using auto-generated certificate, serverName: stander-relay`。
+2. **尽快重启所有 agent**（agent 只在启动时获取证书，重启窗口内新旧证书的节点之间 TLS 隧道不通，建议低峰期并行重启）。
+3. 验证后 `kubectl -n stander-forward delete secret stander-relay-tls`。
+
 ## 数据库备份
 
 见 [`../mysql`](../mysql)：每天在 k8s-02 上逐库导出，保留 14 天。

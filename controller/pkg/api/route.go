@@ -31,12 +31,9 @@ func InitControllerRoute(h *server.Hertz) {
 	}
 }
 
-// InitAgentRoute 挂载 agent 接口。除 gost 本机回调外，请求必须携带本节点的 X-Key。
+// InitAgentRoute 挂载 agent 接口。请求必须携带本节点的 X-Key。
 func InitAgentRoute(h *server.Hertz) {
-	requireKey := func(a spec.Action) app.HandlerFunc {
-		if a.From == spec.Gost {
-			return nil
-		}
+	requireKey := func(spec.Action) app.HandlerFunc {
 		return func(_ context.Context, c *app.RequestContext) {
 			if string(c.GetHeader(common.KeyHeader)) != config.GetKey() {
 				c.JSON(http.StatusForbidden, map[string]any{"Error": "request forbidden"})

@@ -173,21 +173,6 @@ type ListNodeChainRelationShipsReq struct {
 	NodeId int64
 }
 
-type ObserverNetworkTrafficReq struct {
-	Events []struct {
-		Kind    string `json:"kind"`
-		Service string `json:"service"`
-		Type    string `json:"type"`
-		Stats   struct {
-			TotalConns   int64 `json:"totalConns"`
-			CurrentConns int64 `json:"currentConns"`
-			InputBytes   int64 `json:"inputBytes"`
-			OutputBytes  int64 `json:"outputBytes"`
-			TotalErrs    int64 `json:"totalErrs"`
-		} `json:"stats"`
-	} `json:"events"`
-}
-
 type ListPlansReq struct {
 }
 
