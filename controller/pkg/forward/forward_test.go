@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -300,7 +301,7 @@ func TestUDPSessionIdle(t *testing.T) {
 func TestRuleStatsTCP(t *testing.T) {
 	echo := startEcho(t)
 	port := freePort(t)
-	st := StatsOf(int32(port))
+	st := new(PortStats) // 不用全局登记：端口号可能被同进程其他测试用过，残留计数会混进来
 	src := startRuleOn(t, "127.0.0.1:"+strconv.Itoa(port), Direct{}, echo, st)
 
 	c, err := net.DialTimeout("tcp", src, time.Second)
@@ -333,7 +334,7 @@ func TestRuleStatsTCP(t *testing.T) {
 
 	// 目标不可达：记一次建连失败
 	bad := freePort(t)
-	badSt := StatsOf(int32(bad))
+	badSt := new(PortStats)
 	badSrc := startRuleOn(t, "127.0.0.1:"+strconv.Itoa(bad), Direct{}, "127.0.0.1:1", badSt)
 	c2, err := net.DialTimeout("tcp", badSrc, time.Second)
 	if err != nil {
@@ -347,12 +348,13 @@ func TestRuleStatsTCP(t *testing.T) {
 func TestRuleStatsUDP(t *testing.T) {
 	echo := startEcho(t)
 	port := freePort(t)
-	st := StatsOf(int32(port))
+	st := new(PortStats)
 	src := startRuleOn(t, "127.0.0.1:"+strconv.Itoa(port), &RelayDialer{Addr: startRelay(t, nil)}, echo, st)
 	assertUDPEcho(t, src)
 	waitFor(t, func() bool { return st.udpDown.Load() > 0 })
 	p := st.snapshot(int32(port))
-	if p.UDPUp == 0 || p.UDPUp != p.UDPDown {
+	// assertUDPEcho 收不到回包会重发，上行可能多于下行
+	if p.UDPUp == 0 || p.UDPDown == 0 || p.UDPDown > p.UDPUp {
 		t.Fatalf("udp up/down = %d/%d", p.UDPUp, p.UDPDown)
 	}
 	if p.UDPSessions != 1 || p.DialOK != 1 {
@@ -362,7 +364,7 @@ func TestRuleStatsUDP(t *testing.T) {
 
 // 上报失败时同一批次原样重试，新数据不并入该批次；成功后再快照新批次（spec 0011 R3）。
 func TestStatsReporterRetrySameBatch(t *testing.T) {
-	port := int32(freePort(t))
+	port := fakePort()
 	st := StatsOf(port)
 	st.AddTCP(100, 200)
 
@@ -408,7 +410,7 @@ func TestStatsReporterRetrySameBatch(t *testing.T) {
 
 // 控制面不支持批量上报时退回旧接口；旧接口失败的端口把流量加回计数器（spec 0011 R7）。
 func TestStatsReporterLegacyFallback(t *testing.T) {
-	ok, bad := int32(freePort(t)), int32(freePort(t))
+	ok, bad := fakePort(), fakePort()
 	StatsOf(ok).AddTCP(10, 20)
 	StatsOf(ok).AddUDP(3, 4)
 	StatsOf(bad).AddTCP(5, 0)
@@ -437,6 +439,11 @@ func TestStatsReporterLegacyFallback(t *testing.T) {
 		t.Fatalf("reported port must be cleared, got %+v", got)
 	}
 }
+
+// fakePort 返回不会被真实监听使用的统计键（> 65535），上报器测试用全局登记时互不干扰。
+var fakePortSeq atomic.Int32
+
+func fakePort() int32 { return 100000 + fakePortSeq.Add(1) }
 
 func portOf(b StatsBatch, port int32) PortSnapshot {
 	for _, p := range b.Ports {
