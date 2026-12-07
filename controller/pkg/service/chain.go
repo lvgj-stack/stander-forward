@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/cloudwego/hertz/pkg/common/hlog"
 	"github.com/thoas/go-funk"
 	"gorm.io/gen"
 	"gorm.io/gorm"
@@ -120,7 +121,10 @@ func delChain(ctx context.Context, c *app.RequestContext, r *req.DelChainReq) (*
 	case cnt == 1 && chain.Node.Key != nil:
 		r.Port = *chain.Port
 		if _, err := callAgent[resp.DelChainResp](&chain.Node, "chain", "DeleteChain", r); err != nil {
-			return nil, err
+			if !agentAlreadyRemoved(err) {
+				return nil, err
+			}
+			hlog.Infof("del chain on agent failed, err: %s", err.Error())
 		}
 	case cnt > 1 && !who.superAdmin():
 		// 共用端口的中转链只允许超级管理员删除。

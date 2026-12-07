@@ -109,11 +109,11 @@ func delRule(ctx context.Context, c *app.RequestContext, r *req.DelRuleReq) (*re
 		return nil, err
 	}
 
-	// 节点已不存在时直接删记录；agent 不可达时同样只删记录。
+	// 节点已不存在时直接删记录；agent 不可达、或 agent 上已没有该端口的服务时同样只删记录。
 	if rule.Node.Key != nil {
 		r.Port = *rule.ListenPort
 		_, err := callAgent[resp.DelRuleResp](&rule.Node, "rule", "DeleteRule", r)
-		if err != nil && !strings.Contains(err.Error(), "connection refused") {
+		if err != nil && !strings.Contains(err.Error(), "connection refused") && !agentAlreadyRemoved(err) {
 			return nil, err
 		}
 		if err != nil {
