@@ -172,6 +172,7 @@ CREATE TABLE IF NOT EXISTS rule_traffic_hourly (
   rule_id      BIGINT   NOT NULL,
   hour         DATETIME NOT NULL,
   node_id      BIGINT   NOT NULL,
+  exit_node_id BIGINT   NOT NULL DEFAULT 0 COMMENT '出口节点（隧道所在节点），直连为 0',
   user_id      INT      NOT NULL DEFAULT 0,
   up_bytes     BIGINT   NOT NULL DEFAULT 0,
   down_bytes   BIGINT   NOT NULL DEFAULT 0,
@@ -185,7 +186,8 @@ CREATE TABLE IF NOT EXISTS rule_traffic_hourly (
   PRIMARY KEY (rule_id, hour),
   KEY idx_rth_hour (hour),
   KEY idx_rth_user_hour (user_id, hour),
-  KEY idx_rth_node_hour (node_id, hour)
+  KEY idx_rth_node_hour (node_id, hour),
+  KEY idx_rth_exit_hour (exit_node_id, hour)
 ) DEFAULT CHARSET = utf8mb4;
 
 CREATE TABLE IF NOT EXISTS rule_status (

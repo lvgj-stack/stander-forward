@@ -14,9 +14,10 @@ use([BarChart, LineChart, GridComponent, LegendComponent, TooltipComponent, Canv
 
 /**
  * 逐小时流量（spec 0011）：上行 / 下行堆叠柱，旧版 agent 上报的未拆分流量单独一段；折线为新建连接数（右轴）。
- * daily 为 true 时每个点代表一天（spec 0015 流量统计页的多日视图），只改坐标与提示的时间格式。
+ * daily 为 true 时每个点代表一天（spec 0015 流量统计页的多日视图），只改坐标与提示的时间格式；
+ * hideBilled 为 true 时提示框不显示计费值（机器视图用原始字节，spec 0017）。
  */
-const props = defineProps<{ points: TrafficPoint[]; daily?: boolean }>()
+const props = defineProps<{ points: TrafficPoint[]; daily?: boolean; hideBilled?: boolean }>()
 const app = useAppStore()
 
 const option = computed(() => {
@@ -47,7 +48,7 @@ const option = computed(() => {
           ['上行', formatBytes(p.Up)],
           ['下行', formatBytes(p.Down)],
           ...(p.Raw > p.Up + p.Down ? [['未拆分', formatBytes(p.Raw - p.Up - p.Down)]] : []),
-          ['计费', formatBytes(p.Billed)],
+          ...(props.hideBilled ? [] : [['计费', formatBytes(p.Billed)]]),
           ['新建连接', String(p.Conns)],
           ...(p.DialFails ? [['建连失败', String(p.DialFails)]] : []),
           ...(p.AvgDialMs ? [['平均建连', `${p.AvgDialMs} ms`]] : []),

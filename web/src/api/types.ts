@@ -222,6 +222,35 @@ export interface NodeStatus {
   AgentVersion?: string
 }
 
+/** 机器最近 N 小时的转发流量（spec 0017）：原始字节，合计 = 作为入口 + 作为出口 */
+export interface NodeTraffic {
+  NodeId: number
+  Up: number
+  Down: number
+  Raw: number
+  EntryRaw: number
+  ExitRaw: number
+}
+
+/** 机器上一条规则的流量；Role 为该机器在规则中的位置 */
+export interface NodeRuleTraffic {
+  RuleId: number
+  RuleName: string
+  Deleted: boolean
+  UserId: number
+  Username: string
+  Role: 'entry' | 'exit'
+  Up: number
+  Down: number
+  Raw: number
+}
+
+/** 机器流量详情：逐小时序列（Billed 恒为 0）+ 规则拆分（按流量降序） */
+export interface NodeTrafficDetail {
+  Points: TrafficPoint[]
+  Rules: NodeRuleTraffic[]
+}
+
 export interface TestRuleResult {
   inboundName?: string
   inboundTo?: string

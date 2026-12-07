@@ -70,21 +70,38 @@ func upsertHourly(tx *gorm.DB, rows []hourlyRow) error {
 	if len(rows) == 0 {
 		return nil
 	}
-	args := make([]any, 0, len(rows)*13)
-	for _, r := range rows {
-		args = append(args, r.RuleID, r.Hour, r.NodeID, r.UserID, r.Up, r.Down, r.Raw, r.Billed,
-			r.Conns, r.DialOK, r.DialFails, r.DialMillis, r.PeakConns)
+	exit := exitNodeReady.Load()
+	return tx.Exec(hourlyUpsertSQL(len(rows), exit), hourlyArgs(rows, exit)...).Error
+}
+
+// hourlyUpsertSQL 生成 n 行小时统计的 upsert。exit 为 false（exit_node_id 列缺失，spec 0017 R5）时不写出口列，计费照常；
+// 同一规则同一小时内改了隧道时，出口取最后一次上报的值（整小时归到新出口）。列顺序须与 hourlyArgs 一致。
+func hourlyUpsertSQL(n int, exit bool) string {
+	cols, exitCol, exitUpdate, nCols := "rule_id, hour, node_id, ", "", "", 13
+	if exit {
+		exitCol, exitUpdate, nCols = "exit_node_id, ", " exit_node_id = VALUES(exit_node_id),", 14
 	}
-	sql := `INSERT INTO rule_traffic_hourly
-  (rule_id, hour, node_id, user_id, up_bytes, down_bytes, raw_bytes, billed_bytes, conns, dial_ok, dial_fails, dial_millis, peak_conns)
-VALUES ` + placeholders(len(rows), 13) + `
+	return `INSERT INTO rule_traffic_hourly
+  (` + cols + exitCol + `user_id, up_bytes, down_bytes, raw_bytes, billed_bytes, conns, dial_ok, dial_fails, dial_millis, peak_conns)
+VALUES ` + placeholders(n, nCols) + `
 ON DUPLICATE KEY UPDATE
-  node_id = VALUES(node_id), user_id = VALUES(user_id),
+  node_id = VALUES(node_id),` + exitUpdate + ` user_id = VALUES(user_id),
   up_bytes = up_bytes + VALUES(up_bytes), down_bytes = down_bytes + VALUES(down_bytes),
   raw_bytes = raw_bytes + VALUES(raw_bytes), billed_bytes = billed_bytes + VALUES(billed_bytes),
   conns = conns + VALUES(conns), dial_ok = dial_ok + VALUES(dial_ok), dial_fails = dial_fails + VALUES(dial_fails),
   dial_millis = dial_millis + VALUES(dial_millis), peak_conns = GREATEST(peak_conns, VALUES(peak_conns))`
-	return tx.Exec(sql, args...).Error
+}
+
+func hourlyArgs(rows []hourlyRow, exit bool) []any {
+	args := make([]any, 0, len(rows)*14)
+	for _, r := range rows {
+		args = append(args, r.RuleID, r.Hour, r.NodeID)
+		if exit {
+			args = append(args, r.ExitNodeID)
+		}
+		args = append(args, r.UserID, r.Up, r.Down, r.Raw, r.Billed, r.Conns, r.DialOK, r.DialFails, r.DialMillis, r.PeakConns)
+	}
+	return args
 }
 
 // upsertUserDaily 累加用户当天的计费流量。插入与累加用的都是计费值（修复旧实现首次插入写原始流量的问题）。
@@ -180,11 +197,33 @@ ON DUPLICATE KEY UPDATE last_report_at = VALUES(last_report_at), last_full_at = 
 // ---- 查询 ----
 
 type seriesFilter struct {
-	From   time.Time
-	To     time.Time // 不含；零值表示不限
-	RuleID int64
-	NodeID int64
-	UserID int32 // 非 0 时只看该用户的规则
+	From      time.Time
+	To        time.Time // 不含；零值表示不限
+	RuleID    int64
+	NodeID    int64 // 入口节点
+	MachineID int64 // 入口或出口为该节点（spec 0017）
+	UserID    int32 // 非 0 时只看该用户的规则
+}
+
+// where 生成过滤条件（不含 WHERE 关键字）与参数。
+func (f seriesFilter) where() (string, []any) {
+	where, args := []string{"hour >= ?"}, []any{f.From}
+	if !f.To.IsZero() {
+		where, args = append(where, "hour < ?"), append(args, f.To)
+	}
+	if f.RuleID != 0 {
+		where, args = append(where, "rule_id = ?"), append(args, f.RuleID)
+	}
+	if f.NodeID != 0 {
+		where, args = append(where, "node_id = ?"), append(args, f.NodeID)
+	}
+	if f.MachineID != 0 {
+		where, args = append(where, "(node_id = ? OR exit_node_id = ?)"), append(args, f.MachineID, f.MachineID)
+	}
+	if f.UserID != 0 {
+		where, args = append(where, "user_id = ?"), append(args, f.UserID)
+	}
+	return strings.Join(where, " AND "), args
 }
 
 type sumRow struct {
@@ -206,21 +245,9 @@ const sumColumns = `SUM(up_bytes) AS up, SUM(down_bytes) AS down, SUM(raw_bytes)
   MAX(peak_conns) AS peak_conns`
 
 func querySeries(ctx context.Context, f seriesFilter) ([]resp.TrafficPoint, error) {
-	where, args := []string{"hour >= ?"}, []any{f.From}
-	if !f.To.IsZero() {
-		where, args = append(where, "hour < ?"), append(args, f.To)
-	}
-	if f.RuleID != 0 {
-		where, args = append(where, "rule_id = ?"), append(args, f.RuleID)
-	}
-	if f.NodeID != 0 {
-		where, args = append(where, "node_id = ?"), append(args, f.NodeID)
-	}
-	if f.UserID != 0 {
-		where, args = append(where, "user_id = ?"), append(args, f.UserID)
-	}
+	where, args := f.where()
 	var rows []sumRow
-	sql := fmt.Sprintf("SELECT hour, %s FROM rule_traffic_hourly WHERE %s GROUP BY hour", sumColumns, strings.Join(where, " AND "))
+	sql := fmt.Sprintf("SELECT hour, %s FROM rule_traffic_hourly WHERE %s GROUP BY hour", sumColumns, where)
 	if err := model.GetDb().WithContext(ctx).Raw(sql, args...).Scan(&rows).Error; err != nil {
 		return nil, err
 	}

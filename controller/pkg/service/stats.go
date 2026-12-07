@@ -28,14 +28,15 @@ const (
 
 // ruleInfo 是计费需要的规则信息。
 type ruleInfo struct {
-	ID     int64
-	NodeID int64
-	UserID int32
-	Rate   float64 // 入口节点倍率 + 中转节点倍率
+	ID         int64
+	NodeID     int64
+	ExitNodeID int64 // 隧道所在节点，直连为 0（spec 0017）
+	UserID     int32
+	Rate       float64 // 入口节点倍率 + 中转节点倍率
 }
 
 type hourlyRow struct {
-	RuleID, NodeID                       int64
+	RuleID, NodeID, ExitNodeID           int64
 	UserID                               int32
 	Hour                                 time.Time
 	Up, Down, Raw, Billed                int64
@@ -108,7 +109,7 @@ func buildStatsWrites(ports []req.RulePortStats, rules map[int32]ruleInfo, hour 
 				w.UserDaily[rule.UserID] += billed
 			}
 		}
-		row := hourlyRow{RuleID: rule.ID, NodeID: rule.NodeID, UserID: rule.UserID, Hour: hour, Raw: raw, Billed: billed}
+		row := hourlyRow{RuleID: rule.ID, NodeID: rule.NodeID, ExitNodeID: rule.ExitNodeID, UserID: rule.UserID, Hour: hour, Raw: raw, Billed: billed}
 		if !legacy {
 			row.Up, row.Down = up, down
 			row.Conns, row.DialOK, row.DialFails, row.DialMillis = p.Conns, p.DialOK, p.DialFails, p.DialMillis
@@ -176,7 +177,8 @@ func nodeByKey(ctx context.Context, c *app.RequestContext) (*entity.Node, error)
 	return dal.Node.WithContext(ctx).Where(dal.Node.Key.Eq(key)).First()
 }
 
-// nodeRules 返回节点上全部规则的计费信息，按监听端口索引。倍率 = 入口节点倍率 + 中转链所在节点倍率。
+// nodeRules 返回节点上全部规则的计费信息，按监听端口索引。倍率 = 入口节点倍率 + 中转链所在节点倍率；
+// 出口节点为中转链所在节点（spec 0017）。
 func nodeRules(ctx context.Context, node *entity.Node) (map[int32]ruleInfo, error) {
 	rules, err := dal.Rule.WithContext(ctx).Where(dal.Rule.NodeID.Eq(node.ID)).Find()
 	if err != nil {
@@ -188,14 +190,14 @@ func nodeRules(ctx context.Context, node *entity.Node) (map[int32]ruleInfo, erro
 			chainIDs = append(chainIDs, *r.ChainID)
 		}
 	}
-	chainRate := map[int64]float32{}
+	chainOf := map[int64]*entity.Chain{}
 	if len(chainIDs) > 0 {
 		chains, err := dal.Chain.WithContext(ctx).Preload(dal.Chain.Node).Where(dal.Chain.ID.In(chainIDs...)).Find()
 		if err != nil {
 			return nil, err
 		}
 		for _, ch := range chains {
-			chainRate[ch.ID] = ch.Node.Rate
+			chainOf[ch.ID] = ch
 		}
 	}
 	out := make(map[int32]ruleInfo, len(rules))
@@ -208,7 +210,11 @@ func nodeRules(ctx context.Context, node *entity.Node) (map[int32]ruleInfo, erro
 			info.UserID = *r.UserID
 		}
 		if r.ChainID != nil && *r.ChainID != 0 {
-			info.Rate = rateOf(node.Rate, chainRate[*r.ChainID])
+			var chainRate float32
+			if ch := chainOf[*r.ChainID]; ch != nil { // 隧道已删除：只按入口倍率计费、不记出口（与之前一致）
+				chainRate, info.ExitNodeID = ch.Node.Rate, ch.NodeID
+			}
+			info.Rate = rateOf(node.Rate, chainRate)
 		}
 		out[*r.ListenPort] = info
 	}

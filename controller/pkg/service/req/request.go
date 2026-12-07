@@ -255,3 +255,12 @@ type ListRuleStatsReq struct {
 	From   int64 `json:"From"`   // 同 GetTrafficSeriesReq
 	To     int64 `json:"To"`
 }
+
+type ListNodeTrafficReq struct {
+	Hours int `json:"Hours"` // 汇总最近几小时，默认 24，最多 744
+}
+
+type GetNodeTrafficReq struct {
+	NodeId int64 `json:"NodeId,required"`
+	Hours  int   `json:"Hours"` // 最近几小时，默认 24，最多 744
+}

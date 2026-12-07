@@ -39,10 +39,13 @@ func RunController(c *config.Config) {
 		hlog.Errorf("[model] migrate failed: %v", err)
 	}
 	service.ConfigurePlanUsage(model.HasPeriodUsed(model.GetDb()), slices.Contains(added, model.ColPeriodUsed))
-	if err := model.EnsureStatsTables(model.GetDb()); err != nil {
-		// 统计表不可用只影响统计落库：ReportStats 会失败，agent 会保留批次重试
-		hlog.Errorf("[model] %v, traffic stats will not be recorded", err)
+	schema, err := model.EnsureStatsTables(model.GetDb())
+	if err != nil {
+		// 建表失败只影响统计落库：ReportStats 会失败，agent 会保留批次重试；
+		// 只是缺 exit_node_id 列时统计照常落库，按机器的流量查询不可用（spec 0017）
+		hlog.Errorf("[model] %v", err)
 	}
+	service.ConfigureNodeTraffic(schema.ExitNodeReady, schema.ExitNodeAdded)
 	if err := relaytls.Init(context.Background(), c.RelayTLS, model.GetDb()); err != nil {
 		// 隧道证书不可用不影响控制面其它功能：不下发证书，agent 上的 TLS 规则 / 中转链不可用
 		hlog.Errorf("[relaytls] init failed, relay tls will not be provided to agents: %v", err)

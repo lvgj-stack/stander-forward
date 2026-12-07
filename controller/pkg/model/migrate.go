@@ -58,6 +58,10 @@ func HasPeriodUsed(db *gorm.DB) bool {
 }
 
 func isDuplicateColumn(err error) bool {
+	return isMySQLError(err, erDupFieldName)
+}
+
+func isMySQLError(err error, number uint16) bool {
 	var me *mysql.MySQLError
-	return errors.As(err, &me) && me.Number == erDupFieldName
+	return errors.As(err, &me) && me.Number == number
 }

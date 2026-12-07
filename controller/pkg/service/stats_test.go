@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -12,9 +13,9 @@ func TestBuildStatsWrites(t *testing.T) {
 	hour := time.Date(2026, 12, 7, 18, 0, 0, 0, time.Local)
 	rules := map[int32]ruleInfo{
 		8000: {ID: 1, NodeID: 9, UserID: 3, Rate: rateOf(1)},
-		8001: {ID: 2, NodeID: 9, UserID: 3, Rate: rateOf(1.5, 0.5)}, // 入口 1.5 + 中转 0.5
-		8002: {ID: 3, NodeID: 9, UserID: 0, Rate: rateOf(1.1)},      // 无归属用户
-		8003: {ID: 4, NodeID: 9, UserID: 4, Rate: rateOf(1)},        // 本批次空闲
+		8001: {ID: 2, NodeID: 9, ExitNodeID: 7, UserID: 3, Rate: rateOf(1.5, 0.5)}, // 入口 1.5 + 中转 0.5，出口为节点 7
+		8002: {ID: 3, NodeID: 9, UserID: 0, Rate: rateOf(1.1)},                     // 无归属用户
+		8003: {ID: 4, NodeID: 9, UserID: 4, Rate: rateOf(1)},                       // 本批次空闲
 	}
 	ports := []req.RulePortStats{
 		{Port: 8000, TCPUp: 100, TCPDown: 300, UDPUp: 10, UDPDown: 30, Conns: 2, DialOK: 2, DialMillis: 40, ActiveConns: 1, UDPSessions: 1},
@@ -42,8 +43,13 @@ func TestBuildStatsWrites(t *testing.T) {
 	}
 	h := w.Hourly[0]
 	if h.RuleID != 1 || h.Up != 110 || h.Down != 330 || h.Raw != 440 || h.Billed != 440 || h.Conns != 2 ||
-		h.DialOK != 2 || h.DialMillis != 40 || h.PeakConns != 1 || !h.Hour.Equal(hour) || h.UserID != 3 || h.NodeID != 9 {
+		h.DialOK != 2 || h.DialMillis != 40 || h.PeakConns != 1 || !h.Hour.Equal(hour) || h.UserID != 3 || h.NodeID != 9 ||
+		h.ExitNodeID != 0 {
 		t.Fatalf("hourly row = %+v", h)
+	}
+	// 经隧道的规则记出口节点，直连为 0（spec 0017 R1）
+	if h := w.Hourly[1]; h.RuleID != 2 || h.NodeID != 9 || h.ExitNodeID != 7 {
+		t.Fatalf("hourly row via tunnel = %+v", h)
 	}
 	// 实时状态：出现的规则带速率，空闲规则清零（共 4 条）
 	if len(w.Status) != 4 {
@@ -64,7 +70,7 @@ func TestBuildStatsWrites(t *testing.T) {
 	if lw.RuleTraffic[2] != 2000 || lw.UserDaily[3] != 2000 || len(lw.Status) != 0 {
 		t.Fatalf("legacy writes = %+v", lw)
 	}
-	if r := lw.Hourly[0]; r.Raw != 1000 || r.Billed != 2000 || r.Up != 0 || r.Down != 0 {
+	if r := lw.Hourly[0]; r.Raw != 1000 || r.Billed != 2000 || r.Up != 0 || r.Down != 0 || r.ExitNodeID != 7 {
 		t.Fatalf("legacy hourly = %+v", r)
 	}
 }
@@ -189,5 +195,22 @@ func TestSeriesRange(t *testing.T) {
 func TestPlaceholders(t *testing.T) {
 	if got := placeholders(2, 3); got != "(?, ?, ?), (?, ?, ?)" {
 		t.Fatalf("placeholders = %q", got)
+	}
+}
+
+// exit_node_id 列缺失时不写该列，计费照常（spec 0017 R5）；占位符数与参数数一致。
+func TestHourlyUpsertSQL(t *testing.T) {
+	rows := []hourlyRow{{RuleID: 1, NodeID: 9, ExitNodeID: 7}, {RuleID: 2, NodeID: 9}}
+	for _, exit := range []bool{true, false} {
+		sql, args := hourlyUpsertSQL(len(rows), exit), hourlyArgs(rows, exit)
+		if n := strings.Count(sql, "?"); n != len(args) {
+			t.Fatalf("exit=%v: %d placeholders, %d args", exit, n, len(args))
+		}
+		if got := strings.Contains(sql, "exit_node_id"); got != exit {
+			t.Fatalf("exit=%v: sql mentions exit_node_id = %v:\n%s", exit, got, sql)
+		}
+	}
+	if args := hourlyArgs(rows, true); len(args) != 28 || args[3] != int64(7) || args[17] != int64(0) {
+		t.Fatalf("args = %v", args)
 	}
 }

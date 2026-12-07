@@ -113,6 +113,11 @@ var Actions = []Action{
 	{Group: "stats", Name: "ListNodeStatus", From: Web, Req: req.EmptyReq{}, Resp: resp.ListNodeStatusResp{},
 		View: Field("Nodes"),
 		Doc:  "可见节点的在线状态（最近一次完整上报在 180 秒内为 online）与 CPU / 负载 / 内存 / 网卡速率 / 连接数。"},
+	{Group: "stats", Name: "ListNodeTraffic", From: Web, Req: req.ListNodeTrafficReq{}, Resp: resp.ListNodeTrafficResp{},
+		View: Field("Nodes"),
+		Doc:  "可见节点最近 N 小时（默认 24）的转发流量：作为入口 + 作为出口（隧道所在节点），原始字节不乘倍率；普通用户只含本人规则。"},
+	{Group: "stats", Name: "GetNodeTraffic", From: Web, Req: req.GetNodeTrafficReq{}, Resp: resp.GetNodeTrafficResp{},
+		Doc: "某个可见节点最近 N 小时（默认 24）的逐小时流量（入口 + 出口合计，缺失补 0）与按规则的拆分；普通用户只含本人规则，节点不可见时无权限。"},
 
 	// ---- system ----
 	{Group: "system", Name: "GetVersion", From: Web, Req: req.EmptyReq{}, Resp: resp.GetVersionResp{},

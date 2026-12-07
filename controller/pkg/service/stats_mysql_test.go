@@ -39,12 +39,13 @@ func setupMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	ConfigurePlanUsage(true, false)
-	if err := model.EnsureStatsTables(db); err != nil {
-		t.Fatal(err)
+	for i := 0; i < 2; i++ { // 可重复执行；新库直接带 exit_node_id，不算新加
+		schema, err := model.EnsureStatsTables(db)
+		if err != nil || !schema.ExitNodeReady || schema.ExitNodeAdded {
+			t.Fatalf("ensure stats tables = %+v, %v", schema, err)
+		}
 	}
-	if err := model.EnsureStatsTables(db); err != nil { // 可重复执行
-		t.Fatal(err)
-	}
+	ConfigureNodeTraffic(true, false)
 }
 
 func ptr[T any](v T) *T { return &v }
