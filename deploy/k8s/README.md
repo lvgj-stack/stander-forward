@@ -11,7 +11,8 @@ MySQL（`mysql.mysql.svc.cluster.local:3306`，专用账号 `stander_forward`，
                                                                    stander-controller ──► MySQL
                                                                             ▲
   转发 agent ──► sf.byte.gs:8123 (hostPort) ──► stander-gateway (nginx) ────┘
-                                 只放行 RegisterNode / ReportNetworkTraffic
+     │                           只放行 RegisterNode / ReportNetworkTraffic  ▲
+     └─(v1.1.0+) https://sf.byte.gs/api/v1/{node,data} ──► 宿主机 nginx ─────┘
 ```
 
 | 组件 | 镜像 | 暴露方式 |
@@ -48,6 +49,11 @@ kubectl -n stander-forward get pods
 宿主机 nginx（`sf.byte.gs` 的 80/443 server 块）：
 
 ```nginx
+# agent 注册与流量上报（v1.1.0+ agent 用 -a https://sf.byte.gs 时走这里）。
+# 只做转发：Action 白名单与参数改写由 stander-gateway 负责，与 :8123 入口同一套规则。
+location = /api/v1/node { proxy_pass http://10.200.0.1:8123; }
+location = /api/v1/data { proxy_pass http://10.200.0.1:8123; }
+
 location / {
     proxy_pass http://10.200.0.1:30080;
     proxy_set_header Host $host;
@@ -60,7 +66,13 @@ location / {
 完成后：
 
 - 控制台：`https://sf.byte.gs`
-- agent 安装命令里的「控制端地址」：`sf.byte.gs:8123`
+- agent 安装命令里的「控制端地址」：`sf.byte.gs:8123`（控制台默认值，所有版本 agent 可用）；
+  v1.1.0+ agent 也可以用 `https://sf.byte.gs`（HTTPS，见 spec 0005）
+- 验证 443 入口：
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST 'https://sf.byte.gs/api/v1/node?Action=RegisterNode' -d '{}'   # 非 403（到达控制面，因缺少节点 key 被拒）
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST 'https://sf.byte.gs/api/v1/node?Action=ListNodes' -d '{}'      # 403（gateway 白名单拦截）
+  ```
 
 ## 注意事项
 

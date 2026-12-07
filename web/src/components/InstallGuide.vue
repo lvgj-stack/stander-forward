@@ -7,7 +7,7 @@ import { useAppStore } from '@/stores/app'
 const props = defineProps<{ nodeKey: string; nodeName?: string }>()
 const app = useAppStore()
 const cmd = computed(
-  () => `bash <(curl -fsSL ${app.installScript}) ${app.controllerAddr || '<控制端地址:端口>'} ${props.nodeKey}`,
+  () => `bash <(curl -fsSL ${app.installScript}) ${app.effectiveControllerAddr || '<控制端地址>'} ${props.nodeKey}`,
 )
 const upgradeCmd = computed(() => `bash <(curl -fsSL ${app.installScript}) upgrade`)
 </script>
@@ -17,8 +17,8 @@ const upgradeCmd = computed(() => `bash <(curl -fsSL ${app.installScript}) upgra
     <NAlert type="info" :bordered="false" style="margin-bottom: 16px">
       在{{ nodeName ? `「${nodeName}」所在的` : '' }}服务器上以 root 身份执行下方命令，agent 会注册为 systemd 服务并自动上报 IP。
     </NAlert>
-    <NFormItem label="控制端地址（stander 控制面 host:port）" :show-feedback="false" style="margin-bottom: 14px">
-      <NInput v-model:value="app.controllerAddr" placeholder="例如 1.2.3.4:8123" />
+    <NFormItem label="控制端地址（host:port 或 https 地址，留空使用默认值）" :show-feedback="false" style="margin-bottom: 14px">
+      <NInput v-model:value="app.controllerAddr" :placeholder="app.defaultControllerAddr" clearable />
     </NFormItem>
     <div class="label">节点密钥</div>
     <CopyText :text="nodeKey" block />

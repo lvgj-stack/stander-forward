@@ -109,8 +109,8 @@ async function savePwd() {
         <NSwitch v-model:value="app.dark" />
       </div>
       <div class="pref">
-        <div><b>控制端地址</b><div class="muted">生成节点一键安装命令时使用（stander 控制面 host:port）</div></div>
-        <NInput v-model:value="app.controllerAddr" placeholder="1.2.3.4:8123" style="max-width: 260px" />
+        <div><b>控制端地址</b><div class="muted">生成节点一键安装命令时使用（host:port 或 https 地址），留空使用默认值</div></div>
+        <NInput v-model:value="app.controllerAddr" :placeholder="app.defaultControllerAddr" clearable style="max-width: 260px" />
       </div>
       <div class="pref">
         <div><b>安装脚本地址</b><div class="muted">agent 安装脚本的 URL</div></div>
