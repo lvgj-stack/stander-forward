@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 
 	"naive-admin-go/db"
@@ -21,18 +20,28 @@ var Auth = &auth{}
 type auth struct {
 }
 
+// Captcha 返回验证码图片，验证码 id 放在响应头 X-Captcha-Id 中（无状态，不依赖 session cookie）
 func (auth) Captcha(c *gin.Context) {
-	id, b64s, _ := utils.GetCaptcha()
-	session := sessions.Default(c)
-	session.Set("captch", id)
-	session.Save()
-
+	id, b64s, err := utils.GetCaptcha()
+	if err != nil {
+		Resp.Err(c, 20001, err.Error())
+		return
+	}
+	// b64s 形如 "data:image/png;base64,xxxx"
 	parts := strings.SplitN(b64s, ",", 2)
-	imgData, _ := base64.StdEncoding.DecodeString(parts[1])
-
-	c.Header("Content-Type", parts[0]) // 使用提取的 MIME 类型
-
-	c.Data(http.StatusOK, parts[0], imgData) // 使用提取的 MIME 类型
+	if len(parts) != 2 {
+		Resp.Err(c, 20001, "生成验证码失败")
+		return
+	}
+	imgData, err := base64.StdEncoding.DecodeString(parts[1])
+	if err != nil {
+		Resp.Err(c, 20001, err.Error())
+		return
+	}
+	mime := strings.TrimSuffix(strings.TrimPrefix(parts[0], "data:"), ";base64")
+	c.Header("X-Captcha-Id", id)
+	c.Header("Cache-Control", "no-store")
+	c.Data(http.StatusOK, mime, imgData)
 }
 
 func (auth) Login(c *gin.Context) {
@@ -42,8 +51,7 @@ func (auth) Login(c *gin.Context) {
 		Resp.Err(c, 20001, err.Error())
 		return
 	}
-	session := sessions.Default(c)
-	if !utils.VerifyCaptcha(session.Get("captch").(string), strings.ToLower(params.Captcha)) {
+	if !utils.VerifyCaptcha(params.CaptchaId, strings.ToLower(params.Captcha)) {
 		Resp.Err(c, 20001, "验证码不正确")
 		return
 	}

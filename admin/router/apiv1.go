@@ -1,8 +1,6 @@
 package router
 
 import (
-	"github.com/gin-contrib/sessions"
-	"github.com/gin-contrib/sessions/cookie"
 	"github.com/gin-gonic/gin"
 
 	"naive-admin-go/api"
@@ -10,10 +8,6 @@ import (
 )
 
 func Init(r *gin.Engine) {
-	// 使用 cookie 存储会话数据
-	r.Use(sessions.Sessions("mysession", cookie.NewStore([]byte("captch"))))
-	r.Use(middleware.Cors())
-
 	r.POST("/auth/login", api.Auth.Login)
 	r.GET("/auth/captcha", api.Auth.Captcha)
 
