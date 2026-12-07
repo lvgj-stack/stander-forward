@@ -54,4 +54,4 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace github.com/Mr-LvGJ/stander => github.com/lvgj-stack/stander-forward v1.0.4-0.20250629150006-cae8210b45d6
+replace github.com/Mr-LvGJ/stander => github.com/lvgj-stack/stander-forward v1.0.4-0.20250629150006-e4358047ad33
