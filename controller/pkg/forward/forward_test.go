@@ -678,3 +678,26 @@ func isTimeout(err error) bool {
 	var ne net.Error
 	return errors.As(err, &ne) && ne.Timeout()
 }
+
+// 实时状态的连接合计：汇总全部端口的当前值，且不清零上报用的增量（spec 0016 R4）。
+func TestPortGauges(t *testing.T) {
+	a0, u0 := PortGauges()
+	s1, s2 := StatsOf(64991), StatsOf(64992)
+	s1.SetActive(3)
+	s1.SetUDPSessions(1)
+	s2.AddActive(2)
+	s2.AddTCP(100, 200)
+	t.Cleanup(func() {
+		s1.SetActive(0)
+		s1.SetUDPSessions(0)
+		s2.SetActive(0)
+		s2.snapshot(64992)
+	})
+	a, u := PortGauges()
+	if a-a0 != 5 || u-u0 != 1 {
+		t.Fatalf("gauges delta = %d/%d, want 5/1", a-a0, u-u0)
+	}
+	if p := s2.snapshot(64992); p.TCPUp != 100 || p.TCPDown != 200 {
+		t.Fatalf("increments consumed by PortGauges: %+v", p)
+	}
+}

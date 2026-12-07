@@ -38,3 +38,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0013](0013-plan-logic-refactor.md) | 套餐逻辑重构：周期计量、到期与管理 | 已完成 |
 | [0014](0014-rule-list-filters.md) | 规则列表增加筛选条件 | 已完成 |
 | [0015](0015-daily-traffic-query.md) | 按天查询流量：入口节点 / 规则 + 日期范围 | 已完成 |
+| [0016](0016-live-node-status.md) | 节点页实时状态：agent 常驻 WS，上报兜底 | 已完成 |

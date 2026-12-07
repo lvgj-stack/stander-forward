@@ -151,7 +151,7 @@ func (s nodeStatusRow) vo(now time.Time) resp.NodeStatusVO {
 		NodeId: s.NodeID, Status: nodeStatusOf(s.LastFullAt, now), LastReportAt: s.LastReportAt,
 		AgentUptime: s.AgentUptime, CPUs: s.Cpus, CPUPercent: s.CpuPercent, Load1: s.Load1,
 		MemTotal: s.MemTotal, MemUsed: s.MemUsed, RxRate: s.RxRate, TxRate: s.TxRate,
-		ActiveConns: s.ActiveConns, UDPSessions: s.UdpSessions, Goroutines: s.Goroutines,
+		ActiveConns: s.ActiveConns, UDPSessions: s.UdpSessions, Goroutines: s.Goroutines, Source: sourceReport,
 	}
 }
 

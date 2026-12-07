@@ -179,6 +179,17 @@ func snapshotAll() []PortSnapshot {
 	return out
 }
 
+// PortGauges 汇总所有规则端口当前的活跃 TCP 连接与 UDP 会话，供实时状态使用（spec 0016），不影响上报的增量计数。
+func PortGauges() (active, udpSessions int64) {
+	portStats.Range(func(_, v any) bool {
+		s := v.(*PortStats)
+		active += s.active.Load()
+		udpSessions += s.udpSessions.Load()
+		return true
+	})
+	return active, udpSessions
+}
+
 // StatsBatch 是一次上报的内容。同一批次重试时 ID 不变，控制面据此去重。
 type StatsBatch struct {
 	ID    string
