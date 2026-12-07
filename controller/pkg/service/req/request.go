@@ -73,6 +73,9 @@ type RegisterNodeReq struct {
 	Ipv6       string `json:"Ipv6"`
 	PreferIpv6 bool   `json:"PreferIpv6"`
 	ManagerIp  string `json:"ManagerIp"`
+
+	// WantRelayTLS 新版 agent 置 true 才下发 RelayTLS（含私钥）：v1.0.3 会把注册响应整体打进日志，不能给它。
+	WantRelayTLS bool `json:"WantRelayTLS,omitempty"`
 }
 
 type DelRuleReq struct {
