@@ -23,6 +23,7 @@ func Setup(ctx context.Context) {
 			every(ctx, time.Minute, "roll plan periods", rollPlanPeriods)
 		}()
 	}
+	setupNodeTraffic(ctx)
 	go every(ctx, time.Hour, "cleanup stats", func(ctx context.Context) error { return cleanupStats(ctx, time.Now()) })
 }
 

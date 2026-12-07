@@ -18,3 +18,13 @@ func TestStatsTablesInDBInit(t *testing.T) {
 		}
 	}
 }
+
+// 启动时的加列必须是纯 INSTANT 语句：混入加索引会让 MySQL 重建整张表，大表启动超时（spec 0017）。
+func TestAddExitNodeColumnIsInstant(t *testing.T) {
+	if !strings.HasSuffix(addExitNodeColumn, "ALGORITHM = INSTANT") || strings.Contains(addExitNodeColumn, "KEY") {
+		t.Fatalf("addExitNodeColumn must be a single INSTANT ADD COLUMN: %s", addExitNodeColumn)
+	}
+	if !strings.Contains(statsTablesSQL[0], "exit_node_id BIGINT") || !strings.Contains(statsTablesSQL[0], "idx_rth_exit_hour (exit_node_id, hour)") {
+		t.Fatal("new databases must create exit_node_id and its index directly")
+	}
+}

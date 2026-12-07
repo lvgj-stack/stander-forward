@@ -66,6 +66,20 @@ const withRel = {
   chain: (c) => ({ ...c, node: nodes.find((n) => n.id === c.nodeId) || {} }),
   rule: (r) => ({ ...r, node: nodes.find((n) => n.id === r.nodeId) || {}, chain: r.chainId ? withRel.chain(chains.find((c) => c.id === r.chainId) || {}) : { id: 0 } }),
 }
+// 某台机器上各规则最近 hours 小时的流量（mock）：入口为 rule.nodeId，出口为隧道所在节点
+function nodeRuleTraffic(nodeId, hours) {
+  const out = []
+  const add = (r, role, i) => {
+    const raw = Math.round((r.traffic / 40) * (hours / 24) * (1 - (i % 3) * 0.07)), up = Math.round(raw * 0.12)
+    out.push({ RuleId: r.id, RuleName: r.ruleName, Deleted: !!r.deleted, UserId: r.userId, Username: users.find((u) => u.id === r.userId)?.username || '', Role: role, Up: up, Down: raw - up, Raw: raw })
+  }
+  const all = [...rules, { id: 99, ruleName: '旧-视频流', nodeId: 2, chainId: 3, traffic: 8 * GB, userId: 2, deleted: true }]
+  all.forEach((r, i) => {
+    if (r.nodeId === nodeId) add(r, 'entry', i)
+    else if (r.chainId && chains.find((c) => c.id === r.chainId)?.nodeId === nodeId) add(r, 'exit', i)
+  })
+  return out
+}
 const page = (arr, no = 1, size = 10) => {
   if (no === -1) return arr
   return arr.slice((no - 1) * size, no * size)
@@ -173,6 +187,29 @@ const handlers = {
       const up = Math.round((r.traffic / 40) * 0.12), down = Math.round((r.traffic / 40) * 0.88)
       return { RuleId: r.id, Up: up, Down: down, Raw: up + down, Billed: up + down, Conns: 1200 - i * 180, DialFails: i === 3 ? 140 : 3 * i, AvgDialMs: 20 + i * 11, ...live }
     }),
+    // 按机器的转发流量（spec 0017）：规则流量同时计入入口与出口（隧道所在节点），原始字节
+    ListNodeTraffic: (b) => nodes.map((n) => {
+      const rs = nodeRuleTraffic(n.id, b.Hours || 24)
+      const sum = (role, k) => rs.filter((r) => !role || r.Role === role).reduce((a, r) => a + r[k], 0)
+      return { NodeId: n.id, Up: sum(null, 'Up'), Down: sum(null, 'Down'), Raw: sum(null, 'Raw'), EntryRaw: sum('entry', 'Raw'), ExitRaw: sum('exit', 'Raw') }
+    }),
+    GetNodeTraffic: (b) => {
+      const hours = b.Hours || 24
+      const rs = nodeRuleTraffic(b.NodeId, hours)
+      const total = rs.reduce((a, r) => a + r.Raw, 0)
+      const top = new Date(now); top.setMinutes(0, 0, 0)
+      const loads = Array.from({ length: hours }, (_, i) => {
+        const h = new Date(top.getTime() - (hours - 1 - i) * 3600000).getHours()
+        return 0.2 + Math.max(0, Math.sin(((h - 6) / 24) * Math.PI * 2)) + Math.random() * 0.15
+      })
+      const sumLoad = loads.reduce((a, v) => a + v, 0)
+      const Points = loads.map((l, i) => {
+        const raw = Math.round((total * l) / sumLoad), up = Math.round(raw * 0.12)
+        const conns = Math.round(l * 300)
+        return { Time: new Date(top.getTime() - (hours - 1 - i) * 3600000).toISOString(), Up: up, Down: raw - up, Raw: raw, Billed: 0, Conns: conns, DialFails: Math.round(conns * 0.01), AvgDialMs: 20 + Math.round(Math.random() * 20) }
+      })
+      return { Points, Rules: rs.sort((a, b) => b.Raw - a.Raw) }
+    },
     ListNodeStatus: () => nodes.map((n, i) => {
       if (i === 4) return { NodeId: n.id, Status: 'unknown' }
       if (i === 1) return { NodeId: n.id, Status: 'unknown', LastReportAt: iso(-90000) }

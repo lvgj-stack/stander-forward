@@ -241,3 +241,36 @@ type NodeStatusVO struct {
 type ListNodeStatusResp struct {
 	Nodes []NodeStatusVO
 }
+
+// NodeTrafficVO 是一台机器最近 N 小时的转发流量（spec 0017），原始字节、不乘倍率。
+// 合计 = 作为入口 + 作为出口：经隧道的规则同时计入入口与出口机器。
+type NodeTrafficVO struct {
+	NodeId   int64
+	Up       int64
+	Down     int64
+	Raw      int64 // 合计（上下行之和；旧 agent 上报的数据只有 Raw）
+	EntryRaw int64 // 作为入口节点的流量
+	ExitRaw  int64 // 作为出口节点（隧道所在节点）的流量
+}
+
+type ListNodeTrafficResp struct {
+	Nodes []NodeTrafficVO
+}
+
+// NodeRuleTrafficVO 是某台机器上一条规则最近 N 小时的流量（spec 0017）。
+type NodeRuleTrafficVO struct {
+	RuleId   int64
+	RuleName string
+	Deleted  bool // 规则已删除（窗口内仍有流量）
+	UserId   int32
+	Username string
+	Role     string // entry：该机器是规则的入口；exit：该机器是规则隧道的出口
+	Up       int64
+	Down     int64
+	Raw      int64
+}
+
+type GetNodeTrafficResp struct {
+	Points []TrafficPoint      // 逐小时，入口 + 出口合计，缺失补 0；Billed 恒为 0（机器视图不用计费值）
+	Rules  []NodeRuleTrafficVO // 按 Raw 降序
+}

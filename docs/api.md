@@ -54,6 +54,8 @@
 | stats | [GetTrafficSeries](#gettrafficseries-controller) | web → controller | `Result.Points` | 逐小时的上下行 / 计费流量与连接统计，缺失的小时补 0：默认最近 N 小时（默认 24，最多 744）；传 From（Unix 秒）时为 [From, To) 时间段（按整点取整，To 默认 / 最晚到当前小时，最长 90 天）。可按规则或入口节点过滤，普通用户只含本人规则。 |
 | stats | [ListRuleStats](#listrulestats-controller) | web → controller | `Result.Rules` | 可见规则在最近 N 小时（默认 24）或 [From, To) 时间段内的流量 / 连接汇总，以及活跃连接、UDP 会话与实时速率；可按入口节点过滤。 |
 | stats | [ListNodeStatus](#listnodestatus-controller) | web → controller | `Result.Nodes` | 可见节点的在线状态（最近一次完整上报在 180 秒内为 online）与 CPU / 负载 / 内存 / 网卡速率 / 连接数。 |
+| stats | [ListNodeTraffic](#listnodetraffic-controller) | web → controller | `Result.Nodes` | 可见节点最近 N 小时（默认 24）的转发流量：作为入口 + 作为出口（隧道所在节点），原始字节不乘倍率；普通用户只含本人规则。 |
+| stats | [GetNodeTraffic](#getnodetraffic-controller) | web → controller | `Result` | 某个可见节点最近 N 小时（默认 24）的逐小时流量（入口 + 出口合计，缺失补 0）与按规则的拆分；普通用户只含本人规则，节点不可见时无权限。 |
 | system | [GetVersion](#getversion-controller) | web → controller | `Result` | 返回控制面构建版本（release 为 tag，镜像为 sha-xxx，本地构建为 dev）。 |
 
 ## node
@@ -859,6 +861,48 @@ agent 每个周期批量上报本节点各规则端口的流量（分 TCP / UDP 
 | 字段 | 类型 | 约束 |
 | --- | --- | --- |
 | `Nodes` | `[]resp.NodeStatusVO` |  |
+
+### ListNodeTraffic (controller)
+
+`POST /api/v1/stats?Action=ListNodeTraffic` · web → controller
+
+可见节点最近 N 小时（默认 24）的转发流量：作为入口 + 作为出口（隧道所在节点），原始字节不乘倍率；普通用户只含本人规则。
+
+前端返回：`Result.Nodes`
+
+**请求** `req.ListNodeTrafficReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Hours` | `int` |  |
+
+**响应 Result** `resp.ListNodeTrafficResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Nodes` | `[]resp.NodeTrafficVO` |  |
+
+### GetNodeTraffic (controller)
+
+`POST /api/v1/stats?Action=GetNodeTraffic` · web → controller
+
+某个可见节点最近 N 小时（默认 24）的逐小时流量（入口 + 出口合计，缺失补 0）与按规则的拆分；普通用户只含本人规则，节点不可见时无权限。
+
+前端返回：`Result`
+
+**请求** `req.GetNodeTrafficReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `NodeId` | `int64` | 必填 |
+| `Hours` | `int` |  |
+
+**响应 Result** `resp.GetNodeTrafficResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Points` | `[]resp.TrafficPoint` |  |
+| `Rules` | `[]resp.NodeRuleTrafficVO` |  |
 
 ## system
 

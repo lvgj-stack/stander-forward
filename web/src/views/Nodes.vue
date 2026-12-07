@@ -1,19 +1,20 @@
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref } from 'vue'
+import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NButton, NDataTable, NIcon, NInput, NInputNumber, NModal, NForm, NFormItem, NRadioGroup, NRadioButton,
   NPopconfirm, NSpace, NTooltip, NSpin, useMessage, type DataTableColumns, type FormInst,
 } from 'naive-ui'
 import { Plus, Search, Refresh, Terminal2, Pencil, Trash, Server, ChartBar } from '@vicons/tabler'
-import { nodeApi } from '@/api'
-import type { Chain, NodeType, StanderNode } from '@/api/types'
+import { nodeApi, statsApi } from '@/api'
+import type { Chain, NodeTraffic, NodeType, StanderNode } from '@/api/types'
 import { useNodeStatus } from '@/composables/useNodeStatus'
 import { useTable } from '@/composables/useTable'
 import { formatBytes, formatDuration, formatRate, fromNow, formatTime, nodeAddress } from '@/utils/format'
 import CopyText from '@/components/CopyText.vue'
 import InstallGuide from '@/components/InstallGuide.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import NodeTrafficDrawer from '@/components/NodeTrafficDrawer.vue'
 
 const message = useMessage()
 const route = useRoute()
@@ -28,6 +29,20 @@ const { rows, loading, pagination, load, search } = useTable<StanderNode>((PageN
 // 当前页节点经 SSE 订阅实时状态（spec 0016）；取不到实时状态的节点显示上报数据（spec 0011）
 const pageIds = computed(() => rows.value.map((r) => r.id))
 const { status, mode, reconnect } = useNodeStatus(pageIds)
+
+/* ---------- 近 24 小时转发流量（spec 0017） ---------- */
+// 作为入口 + 作为出口的规则流量；null 表示接口不可用（旧控制面 / 缺列），整列显示「—」
+const traffic = ref<Map<number, NodeTraffic> | null>(new Map())
+async function loadTraffic() {
+  try {
+    traffic.value = new Map((await statsApi.nodeTraffic(24)).map((t) => [t.NodeId, t]))
+  } catch {
+    traffic.value = null
+  }
+}
+watch(rows, loadTraffic)
+const maxTraffic = computed(() => Math.max(0, ...[...(traffic.value?.values() ?? [])].map((t) => t.Raw)))
+const trafficNode = ref<StanderNode | null>(null)
 
 const MODE_TEXT = {
   connecting: ['连接中', '正在建立实时连接…'],
@@ -177,6 +192,25 @@ const columns: DataTableColumns<StanderNode> = [
       h('span', { class: ['stop-tag', r.nodeType] }, r.nodeType === 'inbound' ? '入口' : '出口'),
   },
   {
+    title: '流量（近 24h）',
+    key: 'traffic',
+    width: 190,
+    render: (r) => {
+      const t = traffic.value?.get(r.id)
+      if (!t) return h('span', { class: 'muted' }, '—')
+      const share = maxTraffic.value ? Math.max(t.Raw / maxTraffic.value, t.Raw ? 0.03 : 0) : 0
+      return h(NTooltip, null, {
+        trigger: () =>
+          h('button', { type: 'button', class: 'traffic', onClick: () => (trafficNode.value = r) }, [
+            h('span', { class: 'traffic-total' }, formatBytes(t.Raw)),
+            h('span', { class: 'traffic-bar' }, h('i', { style: { width: `${share * 100}%` } })),
+            h('span', { class: 'traffic-day' }, t.Up || t.Down ? `↑${formatBytes(t.Up, 1)} ↓${formatBytes(t.Down, 1)}` : t.Raw ? '未拆分' : '暂无流量'),
+          ]),
+        default: () => `作为入口 ${formatBytes(t.EntryRaw)} · 作为出口 ${formatBytes(t.ExitRaw)}，点击查看走势与规则拆分`,
+      })
+    },
+  },
+  {
     title: '地址',
     key: 'ipv4',
     minWidth: 220,
@@ -317,7 +351,7 @@ onMounted(() => {
         :pagination="pagination"
         :row-key="(r: StanderNode) => r.id"
         :bordered="false"
-        :scroll-x="1550"
+        :scroll-x="1740"
       >
         <template #empty>
           <EmptyState :icon="Server" title="还没有节点" desc="添加一个入口或出口节点开始使用">
@@ -362,6 +396,8 @@ onMounted(() => {
       </template>
     </NModal>
 
+    <NodeTrafficDrawer :node="trafficNode" @close="trafficNode = null" />
+
     <NModal :show="!!install" preset="card" title="接入节点" style="width: 620px; max-width: 94vw" @update:show="(v: boolean) => !v && (install = null)">
       <InstallGuide v-if="install" :node-key="install.key" :node-name="install.name" />
     </NModal>
@@ -382,6 +418,13 @@ onMounted(() => {
 :deep(.meter-bar) { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
 :deep(.meter-bar i) { display: block; height: 100%; border-radius: 3px; }
 :deep(.meter-v) { text-align: right; }
+/* 近 24h 流量列（spec 0017） */
+:deep(.traffic) { display: flex; flex-direction: column; width: 100%; max-width: 160px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+:deep(.traffic-total) { font-family: var(--font-mono); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-1); }
+:deep(.traffic:hover .traffic-total) { color: var(--signal); }
+:deep(.traffic-bar) { display: block; height: 4px; margin: 6px 0 5px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
+:deep(.traffic-bar i) { display: block; height: 100%; border-radius: 2px; background: var(--signal); }
+:deep(.traffic-day) { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
 /* 数据来源（spec 0016） */
 .live-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); padding: 2px 10px; border: 1px solid var(--line); border-radius: 12px; white-space: nowrap; cursor: default; }
 .live-chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }

@@ -27,3 +27,10 @@ func TestIsDuplicateColumn(t *testing.T) {
 		}
 	}
 }
+
+func TestIsMySQLError(t *testing.T) {
+	dupKey := fmt.Errorf("exec: %w", &mysql.MySQLError{Number: 1061, Message: "Duplicate key name 'idx_rth_exit_hour'"})
+	if !isMySQLError(dupKey, erDupKeyName) || isMySQLError(dupKey, erDupFieldName) || isMySQLError(nil, erDupKeyName) {
+		t.Fatal("isMySQLError mismatch")
+	}
+}

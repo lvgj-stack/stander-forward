@@ -8,7 +8,7 @@ export const standerActions = {
   'rule': ['ListRules', 'AddRule', 'ModifyRule', 'DeleteRule', 'TestRule'],
   'user': ['GetUserPlanInfo', 'ListUsers', 'EditUser'],
   'plan': ['ListPlans'],
-  'stats': ['GetTrafficSeries', 'ListRuleStats', 'ListNodeStatus'],
+  'stats': ['GetTrafficSeries', 'ListRuleStats', 'ListNodeStatus', 'ListNodeTraffic', 'GetNodeTraffic'],
   'system': ['GetVersion'],
 } as const
 

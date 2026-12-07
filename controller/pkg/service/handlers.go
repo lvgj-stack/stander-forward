@@ -45,6 +45,8 @@ func ControllerHandlers() rpc.Handlers {
 		"stats/GetTrafficSeries":    rpc.H(getTrafficSeries),
 		"stats/ListRuleStats":       rpc.H(listRuleStats),
 		"stats/ListNodeStatus":      rpc.H(listNodeStatus),
+		"stats/ListNodeTraffic":     rpc.H(listNodeTraffic),
+		"stats/GetNodeTraffic":      rpc.H(getNodeTraffic),
 
 		"system/GetVersion": rpc.H(getVersion),
 	}

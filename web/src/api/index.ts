@@ -1,6 +1,6 @@
 import { http, instance } from './http'
 import type {
-  AdminUser, Chain, ChainGroup, ChainGroupMember, NodeStatus, PageData, PlanInfo, Role, Rule, RuleStats,
+  AdminUser, Chain, ChainGroup, ChainGroupMember, NodeRuleTraffic, NodeStatus, NodeTraffic, PageData, PlanInfo, Role, Rule, RuleStats,
   StanderNode, StanderUser, TestRuleResult, TrafficPlan, TrafficPoint, UserDetail, NodeType,
 } from './types'
 
@@ -121,4 +121,10 @@ export const statsApi = {
     http.action<RuleStats[] | null>('stats', 'ListRuleStats', body).then((r) => r ?? []),
   /** 可见节点的在线状态与运行指标 */
   nodes: () => http.action<NodeStatus[] | null>('stats', 'ListNodeStatus', {}).then((r) => r ?? []),
+  /** 可见节点最近 Hours 小时的转发流量（作为入口 + 作为出口，spec 0017） */
+  nodeTraffic: (Hours = 24) => http.action<NodeTraffic[] | null>('stats', 'ListNodeTraffic', { Hours }).then((r) => r ?? []),
+  /** 某个节点最近 Hours 小时的逐小时流量与规则拆分 */
+  node: (NodeId: number, Hours = 24) =>
+    http.action<{ Points: TrafficPoint[] | null; Rules: NodeRuleTraffic[] | null } | null>('stats', 'GetNodeTraffic', { NodeId, Hours })
+      .then((r) => ({ Points: r?.Points ?? [], Rules: r?.Rules ?? [] })),
 }
