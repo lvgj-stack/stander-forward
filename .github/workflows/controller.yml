@@ -1,9 +1,11 @@
-name: docker
+name: controller
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    paths:
+      - 'controller/**'
+      - '.github/workflows/controller.yml'
   workflow_dispatch:
 
 permissions:
@@ -25,17 +27,17 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/lvgj-stack/stander-forward-web
+          images: ghcr.io/lvgj-stack/stander-forward
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,prefix=sha-
-            type=ref,event=tag
       - uses: docker/build-push-action@v6
         with:
-          context: .
+          context: controller
+          file: controller/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=controller
+          cache-to: type=gha,mode=max,scope=controller

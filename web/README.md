@@ -1,6 +1,6 @@
 # Stander Web
 
-为 [naive-admin-go](https://github.com/lvgj-stack/naive-admin-go) + [stander-forward](https://github.com/lvgj-stack/stander-forward) 重新编写的转发控制台前端。
+stander 转发控制台前端，后端为同仓库的 [admin](../admin)（naive-admin-go）与 [controller](../controller)（stander 控制面）。
 
 技术栈：Vue 3 · TypeScript · Vite · Naive UI · Pinia · ECharts
 

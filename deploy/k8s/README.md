@@ -21,7 +21,7 @@ MySQL（`mysql.mysql.svc.cluster.local:3306`，专用账号 `stander_forward`，
 | stander-controller | `ghcr.io/lvgj-stack/stander-forward` | 集群内 ClusterIP 8123 |
 | stander-gateway | `nginx:1.27-alpine` | k8s-01 hostPort **8123**（agent 注册与流量上报，沿用旧控制面端口，agent 无需改动） |
 
-镜像由各仓库的 GitHub Actions 在推送到默认分支时构建（amd64 + arm64）。
+镜像由本仓库 `.github/workflows/` 下的三个 workflow 构建（amd64 + arm64），推送到 main 且对应目录有改动时触发。
 
 ## 为什么要有 stander-gateway
 

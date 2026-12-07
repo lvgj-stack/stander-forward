@@ -1,0 +1,8 @@
+# 用于 docker build -f admin/Dockerfile .（上下文为仓库根目录）
+.git
+.github
+web
+deploy
+**/.env
+controller/etc/stander.yaml
+admin/mysql

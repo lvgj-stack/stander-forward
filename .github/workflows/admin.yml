@@ -1,9 +1,12 @@
-name: docker
+name: admin
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    paths:
+      - 'admin/**'
+      - 'controller/**'
+      - '.github/workflows/admin.yml'
   workflow_dispatch:
 
 permissions:
@@ -25,17 +28,17 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ghcr.io/lvgj-stack/naive-admin-go
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,prefix=sha-
-            type=ref,event=tag
       - uses: docker/build-push-action@v6
         with:
           context: .
+          file: admin/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=admin
+          cache-to: type=gha,mode=max,scope=admin
