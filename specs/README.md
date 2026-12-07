@@ -26,3 +26,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0001](0001-api-spec-refactor.md) | 以 API spec 为单一事实来源重构控制面接口层 | 已完成 |
 | [0002](0002-embedded-gost.md) | agent 内置 gost 引擎，隧道证书由控制面下发 | 已完成 |
 | [0003](0003-merge-admin-into-controller.md) | 把 admin（naive-admin-go）合并进控制面 | 已完成 |
+| [0004](0004-agent-install-upgrade.md) | agent 安装 / 升级脚本重构与 release 流水线 | 已完成 |
