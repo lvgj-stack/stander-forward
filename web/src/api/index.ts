@@ -65,9 +65,25 @@ export const chainGroupApi = {
   remove: (ChainGroupID: string) => http.action('chain-group', 'DeleteChainGroup', { ChainGroupID }),
 }
 
+/** ListRules 的 ChainId 特殊值：只看直连（不经隧道）的规则 */
+export const RULE_DIRECT = -1
+
 export const ruleApi = {
-  list: (body: { PageNo?: number; PageSize?: number; RuleName?: string; OrderBy?: string; Asc?: boolean } = {}) =>
-    http.action<PageData<Rule>>('rule', 'ListRules', body),
+  /** 筛选字段零值不筛；ChainId 为 RULE_DIRECT（-1）时只看直连；UserId 仅超级管理员生效（spec 0014） */
+  list: (
+    body: {
+      PageNo?: number
+      PageSize?: number
+      RuleName?: string
+      OrderBy?: string
+      Asc?: boolean
+      NodeId?: number
+      ChainId?: number
+      ListenPort?: number
+      RemoteAddr?: string
+      UserId?: number
+    } = {},
+  ) => http.action<PageData<Rule>>('rule', 'ListRules', body),
   add: (body: { RuleName: string; ListenPort: number; RemoteAddr: string; NodeId: number; ChainId?: number; ChainType?: string }) =>
     http.action('rule', 'AddRule', body),
   modify: (body: { ID: number; RuleName?: string; ListenPort?: number; RemoteAddr?: string; ChainId?: number; ChainType?: string }) =>

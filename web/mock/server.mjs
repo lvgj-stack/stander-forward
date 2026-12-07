@@ -107,7 +107,14 @@ const handlers = {
   },
   rule: {
     ListRules: (b) => {
-      let l = rules.filter((r) => !b.RuleName || r.ruleName.includes(b.RuleName))
+      // 筛选与控制面一致（spec 0014）：零值不筛，ChainId -1 只看直连，UserId 仅超管生效（mock 当前用户即超管）
+      let l = rules.filter((r) =>
+        (!b.RuleName || r.ruleName.includes(b.RuleName)) &&
+        (!b.NodeId || r.nodeId === b.NodeId) &&
+        (!(b.ChainId > 0) || r.chainId === b.ChainId) && (b.ChainId !== -1 || !r.chainId) &&
+        (!b.ListenPort || r.listenPort === b.ListenPort) &&
+        (!b.RemoteAddr || r.remoteAddr.includes(b.RemoteAddr)) &&
+        (!b.UserId || r.userId === b.UserId))
       if (b.OrderBy === 'traffic') l = [...l].sort((x, y) => (b.Asc ? x.traffic - y.traffic : y.traffic - x.traffic))
       return { pageData: page(l, b.PageNo || 1, b.PageSize || 10).map(withRel.rule), total: l.length }
     },

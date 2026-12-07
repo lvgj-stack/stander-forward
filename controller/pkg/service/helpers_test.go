@@ -76,3 +76,18 @@ func TestAgentAlreadyRemoved(t *testing.T) {
 		}
 	}
 }
+
+func TestLikeContains(t *testing.T) {
+	cases := map[string]string{
+		"tokyo":    "%tokyo%",
+		"1.2.3.4:": "%1.2.3.4:%",
+		"50%":      `%50\%%`,
+		"a_b":      `%a\_b%`,
+		`c:\x`:     `%c:\\x%`,
+	}
+	for in, want := range cases {
+		if got := likeContains(in); got != want {
+			t.Errorf("likeContains(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

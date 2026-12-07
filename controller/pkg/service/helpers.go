@@ -30,6 +30,12 @@ func callerOf(c *app.RequestContext) caller {
 
 func (u caller) superAdmin() bool { return u.Role == common.SUPER_ADMIN }
 
+// likeEscaper 转义 LIKE 通配符（MySQL 默认转义符为 \），让用户输入按字面匹配。
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// likeContains 返回「包含 s」的 LIKE 模式（spec 0014）。
+func likeContains(s string) string { return "%" + likeEscaper.Replace(s) + "%" }
+
 // pageOf 把 (PageNo, PageSize) 规范为 (offset, limit)：默认第 1 页、每页 10 条；PageNo == -1 表示前 1000 条。
 func pageOf(no, size int32) (offset, limit int) {
 	if size == 0 {

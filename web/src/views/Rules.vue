@@ -5,9 +5,10 @@ import {
   NButton, NDataTable, NIcon, NInput, NInputNumber, NModal, NForm, NFormItem, NSelect, NPopconfirm, NSpace,
   NTooltip, NSpin, NAlert, NResult, useMessage, type DataTableColumns, type FormInst, type FormRules, type SelectOption,
 } from 'naive-ui'
-import { Plus, Search, Refresh, Pencil, Trash, Bolt, Route } from '@vicons/tabler'
-import { nodeApi, ruleApi, statsApi } from '@/api'
-import type { Chain, Rule, RuleStats, StanderNode, TestRuleResult } from '@/api/types'
+import { Plus, Search, Refresh, Pencil, Trash, Bolt, Route, FilterOff } from '@vicons/tabler'
+import { chainApi, nodeApi, RULE_DIRECT, ruleApi, standerUserApi, statsApi } from '@/api'
+import type { Chain, Rule, RuleStats, StanderNode, StanderUser, TestRuleResult } from '@/api/types'
+import { useUserStore } from '@/stores/user'
 import { useTable } from '@/composables/useTable'
 import { failRate, formatBytes, formatRate, formatTime, fromNow, nodeAddress } from '@/utils/format'
 import RoutePath from '@/components/RoutePath.vue'
@@ -17,11 +18,62 @@ import CopyText from '@/components/CopyText.vue'
 
 const message = useMessage()
 const route = useRoute()
-const keyword = ref('')
+const user = useUserStore()
 const sort = ref<{ OrderBy?: string; Asc?: boolean }>({})
 
+/* ---------- 筛选（spec 0014） ---------- */
+const emptyFilter = () => ({
+  name: '',
+  nodeId: null as number | null,
+  chainId: null as number | null, // RULE_DIRECT 表示只看直连
+  port: null as number | null,
+  remoteAddr: '',
+  userId: null as number | null,
+})
+const filter = reactive(emptyFilter())
+const filtered = computed(() => Object.entries(emptyFilter()).some(([k, v]) => filter[k as keyof typeof filter] !== v))
+
 const { rows, loading, pagination, load, search } = useTable<Rule>((PageNo, PageSize) =>
-  ruleApi.list({ PageNo, PageSize, RuleName: keyword.value || undefined, ...sort.value }),
+  ruleApi.list({
+    PageNo,
+    PageSize,
+    ...sort.value,
+    RuleName: filter.name.trim() || undefined,
+    NodeId: filter.nodeId ?? undefined,
+    ChainId: filter.chainId ?? undefined,
+    ListenPort: filter.port ?? undefined,
+    RemoteAddr: filter.remoteAddr.trim() || undefined,
+    UserId: user.isAdmin ? filter.userId ?? undefined : undefined,
+  }),
+)
+
+function resetFilter() {
+  Object.assign(filter, emptyFilter())
+  search()
+}
+
+// 下拉选项：页面加载时取一次；失败时选项为空，不影响列表本身
+const filterChains = ref<Chain[]>([])
+const filterUsers = ref<StanderUser[]>([])
+async function loadFilterOptions() {
+  const [chains, users] = await Promise.all([
+    chainApi.list({ PageNo: -1 }).then((r) => r.pageData || []).catch(() => []),
+    user.isAdmin
+      ? standerUserApi.list({ PageNo: 1, PageSize: 1000 }).then((r) => r.pageData || []).catch(() => [])
+      : Promise.resolve([] as StanderUser[]),
+  ])
+  filterChains.value = chains
+  filterUsers.value = users
+}
+const nodeFilterOptions = computed<SelectOption[]>(() =>
+  inbounds.value.map((n) => ({ label: n.nodeName || `#${n.id}`, value: n.id })),
+)
+const chainFilterOptions = computed<SelectOption[]>(() => [
+  { label: '直连', value: RULE_DIRECT },
+  ...filterChains.value.map((c) => ({ label: `${c.chainName} · ${c.protocol}`, value: c.id })),
+])
+const userFilterOptions = computed<SelectOption[]>(() =>
+  filterUsers.value.map((u) => ({ label: u.username || `#${u.id}`, value: u.id })),
 )
 
 // 规则最近 24 小时汇总与实时状态（spec 0011）：表格数据刷新时一起刷新；接口不可用时显示「—」
@@ -318,6 +370,8 @@ const columns: DataTableColumns<Rule> = [
 
 onMounted(() => {
   load()
+  loadInbounds()
+  loadFilterOptions()
   if (route.query.create) openCreate()
 })
 </script>
@@ -334,11 +388,21 @@ onMounted(() => {
 
     <div class="panel">
       <div class="toolbar">
-        <NInput v-model:value="keyword" placeholder="搜索规则名称" clearable style="width: 240px" @keyup.enter="search" @clear="search">
-          <template #prefix><NIcon :component="Search" /></template>
-        </NInput>
+        <div class="filters">
+          <NInput v-model:value="filter.name" placeholder="规则名称" clearable class="f-text" @keyup.enter="search" @clear="search">
+            <template #prefix><NIcon :component="Search" /></template>
+          </NInput>
+          <NSelect v-model:value="filter.nodeId" :options="nodeFilterOptions" placeholder="入口节点" filterable clearable class="f-select" @update:value="search" />
+          <NSelect v-model:value="filter.chainId" :options="chainFilterOptions" placeholder="隧道 / 直连" filterable clearable class="f-select" @update:value="search" />
+          <NInputNumber
+            v-model:value="filter.port" placeholder="监听端口" :min="1" :max="65535" :show-button="false" :update-value-on-input="false"
+            clearable class="f-port" @update:value="search"
+          />
+          <NInput v-model:value="filter.remoteAddr" placeholder="目标地址" clearable class="f-text mono" @keyup.enter="search" @clear="search" />
+          <NSelect v-if="user.isAdmin" v-model:value="filter.userId" :options="userFilterOptions" placeholder="所属用户" filterable clearable class="f-select" @update:value="search" />
+        </div>
         <NButton secondary @click="search">搜索</NButton>
-        <div class="spacer" />
+        <NButton v-if="filtered" quaternary @click="resetFilter"><template #icon><NIcon :component="FilterOff" /></template>重置</NButton>
         <NButton quaternary @click="load"><template #icon><NIcon :component="Refresh" /></template></NButton>
       </div>
       <NDataTable
@@ -354,7 +418,10 @@ onMounted(() => {
         @update:sorter="onSorter"
       >
         <template #empty>
-          <EmptyState :icon="Route" title="还没有转发规则" desc="选择入口节点和端口，填写目标地址即可开始转发">
+          <EmptyState v-if="filtered" :icon="Search" title="没有符合条件的规则" desc="换个条件试试，或清空全部筛选">
+            <NButton size="small" @click="resetFilter">重置筛选</NButton>
+          </EmptyState>
+          <EmptyState v-else :icon="Route" title="还没有转发规则" desc="选择入口节点和端口，填写目标地址即可开始转发">
             <NButton type="primary" size="small" @click="openCreate">新建转发</NButton>
           </EmptyState>
         </template>
@@ -437,8 +504,15 @@ onMounted(() => {
 .panel :deep(.live-conns) { font-weight: 700; color: var(--text-1); }
 .panel :deep(.live-rate) { color: var(--text-2); }
 .panel :deep(.live.idle .live-conns), .panel :deep(.live.idle .live-rate) { color: var(--text-3); font-weight: 500; }
+/* 筛选区占满工具栏剩余宽度，控件按宽度自动换行；按钮留在右侧 */
+.filters { flex: 1 1 560px; min-width: 0; display: flex; flex-wrap: wrap; gap: 10px; }
+.filters > * { flex: 1 1 140px; min-width: 0; max-width: 240px; }
+.filters > .f-port { flex: 0 1 110px; }
 .row2 { display: grid; grid-template-columns: 1fr 160px; gap: 12px; }
 .preview { padding: 14px 16px; border-radius: 12px; border: 1px dashed var(--line); background: var(--surface-2); }
 .testing { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 40px 0; }
-@media (max-width: 560px) { .row2 { grid-template-columns: 1fr; } }
+@media (max-width: 560px) {
+  .row2 { grid-template-columns: 1fr; }
+  .filters > * { max-width: none; }
+}
 </style>

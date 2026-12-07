@@ -3,12 +3,12 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/common/hlog"
 	"gorm.io/gen"
+	"gorm.io/gen/field"
 	"gorm.io/gorm"
 
 	"github.com/Mr-LvGJ/stander/pkg/common"
@@ -131,9 +131,26 @@ func listRule(ctx context.Context, c *app.RequestContext, r *req.ListRuleReq) (*
 	var q []gen.Condition
 	if !who.superAdmin() {
 		q = append(q, dal.Rule.UserID.Eq(who.UserID))
+	} else if r.UserId != 0 {
+		q = append(q, dal.Rule.UserID.Eq(r.UserId))
 	}
 	if r.RuleName != "" {
-		q = append(q, dal.Rule.RuleName.Like(fmt.Sprintf("%%%s%%", r.RuleName)))
+		q = append(q, dal.Rule.RuleName.Like(likeContains(r.RuleName)))
+	}
+	if r.NodeId != 0 {
+		q = append(q, dal.Rule.NodeID.Eq(r.NodeId))
+	}
+	switch {
+	case r.ChainId > 0:
+		q = append(q, dal.Rule.ChainID.Eq(r.ChainId))
+	case r.ChainId == req.ListRuleDirect: // field.Or 有多个子条件时 gorm 会加括号，不会与其他 AND 条件混在一起
+		q = append(q, field.Or(dal.Rule.ChainID.Eq(0), dal.Rule.ChainID.IsNull()))
+	}
+	if r.ListenPort != 0 {
+		q = append(q, dal.Rule.ListenPort.Eq(r.ListenPort))
+	}
+	if r.RemoteAddr != "" {
+		q = append(q, dal.Rule.RemoteAddr.Like(likeContains(r.RemoteAddr)))
 	}
 	order := dal.Rule.UpdatedAt.Desc()
 	if r.Asc {
