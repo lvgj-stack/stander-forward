@@ -14,6 +14,7 @@ import (
 	"github.com/Mr-LvGJ/stander/pkg/common"
 	"github.com/Mr-LvGJ/stander/pkg/model/dal"
 	"github.com/Mr-LvGJ/stander/pkg/model/entity"
+	"github.com/Mr-LvGJ/stander/pkg/relaytls"
 	"github.com/Mr-LvGJ/stander/pkg/service/req"
 	"github.com/Mr-LvGJ/stander/pkg/service/resp"
 )
@@ -129,6 +130,9 @@ func registerNode(ctx context.Context, c *app.RequestContext, r *req.RegisterNod
 			ChainType:  *rule.Protocol,
 			ChainAddr:  chainAddrOf(&rule.Chain),
 		})
+	}
+	if b := relaytls.Current(); b != nil {
+		res.RelayTLS = &resp.RelayTLSVO{CA: b.CA, Cert: b.Cert, Key: b.Key, ServerName: b.ServerName}
 	}
 
 	_, err = dal.Node.WithContext(ctx).Where(dal.Node.Key.Eq(key)).Updates(entity.Node{

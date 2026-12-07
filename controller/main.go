@@ -11,6 +11,7 @@ import (
 	"github.com/Mr-LvGJ/stander/pkg"
 	"github.com/Mr-LvGJ/stander/pkg/common"
 	"github.com/Mr-LvGJ/stander/pkg/config"
+	"github.com/Mr-LvGJ/stander/pkg/gost"
 )
 
 var (
@@ -25,6 +26,10 @@ var (
 	preferIpv6     bool
 	enableUdp      bool
 	enableGost     bool
+	gostCertFile   string
+	gostKeyFile    string
+	gostCAFile     string
+	gostLogLevel   string
 	listenIp       string
 )
 
@@ -40,7 +45,11 @@ func init() {
 	pflag.IntVarP(&logLevel, "log-level", "", 3, "log level")
 	pflag.BoolVarP(&preferIpv6, "prefer-ipv6", "", false, "prefer ipv6")
 	pflag.BoolVarP(&enableUdp, "enable-udp", "", true, "prefer ipv6")
-	pflag.BoolVarP(&enableGost, "enable-gost", "", false, "enable gost")
+	pflag.BoolVarP(&enableGost, "enable-gost", "", false, "使用内置 gost 引擎转发（无需再单独部署 gost）")
+	pflag.StringVarP(&gostCertFile, "gost-cert-file", "", gost.DefaultCertFile, "控制面未下发证书时（旧版控制面）使用的本地 relay+tls 证书")
+	pflag.StringVarP(&gostKeyFile, "gost-key-file", "", gost.DefaultKeyFile, "控制面未下发证书时使用的本地 relay+tls 私钥")
+	pflag.StringVarP(&gostCAFile, "gost-ca-file", "", "", "控制面未下发证书时使用的 CA，留空使用系统根证书")
+	pflag.StringVarP(&gostLogLevel, "gost-log-level", "", "warn", "内置 gost 日志级别：trace/debug/info/warn/error")
 	pflag.Parse()
 }
 
@@ -69,6 +78,10 @@ func main() {
 		c.Agent.PreferIpv6 = preferIpv6
 		c.Agent.EnableUdp = enableUdp
 		c.Agent.EnableGost = enableGost
+		c.Agent.GostCertFile = gostCertFile
+		c.Agent.GostKeyFile = gostKeyFile
+		c.Agent.GostCAFile = gostCAFile
+		c.Agent.GostLogLevel = gostLogLevel
 		c.Agent.ListenIp = listenIp
 		c.Agent.ManagerIp = managerIp
 		config.SetConfig(c)

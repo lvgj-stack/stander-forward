@@ -13,6 +13,8 @@ type Config struct {
 	EnableRelay bool
 	Relays      []Relay
 	Database    *Database
+	// 节点间 relay+tls 隧道证书；不配置时控制面自动生成并保存在数据库
+	RelayTLS *RelayTLS
 
 	// for agent
 	Agent *Agent
@@ -29,6 +31,19 @@ type Agent struct {
 	EnableUdp      bool
 	EnableGost     bool
 	ListenIp       string
+
+	// 内置 gost 引擎（EnableGost=true 时生效）
+	GostCertFile string
+	GostKeyFile  string
+	GostCAFile   string
+	GostLogLevel string
+}
+
+type RelayTLS struct {
+	CertFile   string
+	KeyFile    string
+	CAFile     string // 配置后隧道两端互相校验证书（mTLS）
+	ServerName string // 默认 sf.byte.gs
 }
 
 type Database struct {

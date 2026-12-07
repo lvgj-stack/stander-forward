@@ -13,11 +13,11 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/Mr-LvGJ/stander/pkg/client"
-	cli_typ "github.com/Mr-LvGJ/stander/pkg/client/typ"
 	"github.com/Mr-LvGJ/stander/pkg/common"
 	"github.com/Mr-LvGJ/stander/pkg/config"
 	"github.com/Mr-LvGJ/stander/pkg/connector"
 	"github.com/Mr-LvGJ/stander/pkg/connector/udp_chain_connector"
+	"github.com/Mr-LvGJ/stander/pkg/gost"
 	"github.com/Mr-LvGJ/stander/pkg/model/dal"
 	"github.com/Mr-LvGJ/stander/pkg/model/entity"
 	"github.com/Mr-LvGJ/stander/pkg/service/req"
@@ -153,103 +153,13 @@ func InitAgent(cfg *resp.RegisterNodeResp) {
 	}
 }
 
-/**
-  {
-      "name": "service-0",
-      "addr": ":58998",
-      "handler": {
-        "type": "udp"
-      },
-      "listener": {
-        "type": "udp"
-      },
-      "forwarder": {
-        "nodes": [
-          {
-            "name": "target-0",
-            "addr": "8.209.206.104:58998"
-          }
-        ]
-      }
-*/
-
 func AddRule(src, chain, raddr string, typ common.ConnectorType) error {
 	switch typ {
 	case common.TCPConnector:
 
 		if config.GetAgentConfig().EnableGost {
-			ss := strings.Split(src, ":")
-			port := ss[len(ss)-1]
-			// TCP
-			if err := client.GostCli.AddService(context.TODO(), &cli_typ.RequestForServiceRequest{
-				Name: "tcp-" + port,
-				Addr: src,
-				Handler: cli_typ.HandlerForServiceRequest{
-					Type: "tcp",
-					Metadata: &cli_typ.MetadataForServiceRequest{
-						"ttl":       "10s",
-						"keepalive": true,
-					},
-				},
-				Listener: cli_typ.ListenerForServiceRequest{
-					Type: "tcp",
-					Metadata: cli_typ.MetadataForServiceRequest{
-						"ttl":       "10s",
-						"keepalive": true,
-					},
-				},
-				Forwarder: &cli_typ.ForwarderForServiceRequest{
-					Nodes: []cli_typ.NodesForServiceRequest{
-						{
-							Name: "target-0",
-							Addr: raddr,
-						},
-					},
-				},
-				Metadata: map[string]any{
-					"ttl":       "10s",
-					"keepalive": true,
-				},
-			}); err != nil {
-				return err
-			}
-
-			// UDP
-			if err := client.GostCli.AddService(context.TODO(), &cli_typ.RequestForServiceRequest{
-				Name: "udp-" + port,
-				Addr: src,
-				Handler: cli_typ.HandlerForServiceRequest{
-					Type: "udp",
-					Metadata: &cli_typ.MetadataForServiceRequest{
-						"ttl":       "10s",
-						"keepalive": true,
-					},
-				},
-				Listener: cli_typ.ListenerForServiceRequest{
-					Type: "udp",
-					Metadata: cli_typ.MetadataForServiceRequest{
-						"ttl":       "10s",
-						"keepalive": true,
-						"relay":     "udp",
-					},
-				},
-				Forwarder: &cli_typ.ForwarderForServiceRequest{
-					Nodes: []cli_typ.NodesForServiceRequest{
-						{
-							Name: "target-0",
-							Addr: raddr,
-						},
-					},
-				},
-				Metadata: map[string]any{
-					"ttl":       "10s",
-					"keepalive": true,
-					"relay":     "udp",
-				},
-			}); err != nil {
-				return err
-			}
-			return nil
+			// TCP 类型规则直连目标，不经过中转链路
+			return gost.AddForwardRule(src, "", raddr)
 		}
 
 		ctr := &connector.TCPConnector{}
@@ -273,104 +183,7 @@ func AddRule(src, chain, raddr string, typ common.ConnectorType) error {
 		}
 	case common.TLSConnector:
 		if config.GetAgentConfig().EnableGost {
-			ss := strings.Split(src, ":")
-			port := ss[len(ss)-1]
-			// add chain
-			if err := client.GostCli.AddChain(context.TODO(), &cli_typ.RequestForChainRequest{
-				Name: "chain-" + chain,
-				Hops: []cli_typ.HopsForChainRequest{
-					{
-						Name: "hop-" + chain,
-						Nodes: []cli_typ.NodesForChainRequest{
-							{
-								Name: "node-" + chain,
-								Addr: chain,
-								Connector: cli_typ.ConnectorForChainRequest{
-									Type: "relay",
-								},
-								Dialer: cli_typ.DialerForChainRequest{
-									TLS: &cli_typ.TLSForChainRequest{
-										CertFile:   "/etc/gost/certFile.pem",
-										KeyFile:    "/etc/gost/key.pem",
-										Secure:     true,
-										ServerName: "sf.byte.gs",
-									},
-									Type: "tls",
-								},
-							},
-						},
-					},
-				},
-			}); err != nil {
-				if !strings.Contains(err.Error(), "already exists") {
-					return err
-				}
-			}
-
-			// add tcp
-			if err := client.GostCli.AddService(context.TODO(), &cli_typ.RequestForServiceRequest{
-				Name: "tcp-" + port,
-				Addr: src,
-				Handler: cli_typ.HandlerForServiceRequest{
-					Chain: "chain-" + chain,
-					Type:  "tcp",
-					Metadata: &cli_typ.MetadataForServiceRequest{
-						"ttl":       "10s",
-						"keepalive": true,
-					},
-				},
-				Listener: cli_typ.ListenerForServiceRequest{
-					Type: "tcp",
-					Metadata: cli_typ.MetadataForServiceRequest{
-						"ttl":       "10s",
-						"keepalive": true,
-					},
-				},
-				Forwarder: &cli_typ.ForwarderForServiceRequest{
-					Nodes: []cli_typ.NodesForServiceRequest{
-						{
-							Addr: raddr,
-							Name: "target-" + raddr,
-						},
-					},
-				},
-				Metadata: map[string]any{
-					"ttl":       "10s",
-					"keepalive": true,
-				},
-			}); err != nil {
-				return err
-			}
-
-			// add udp
-			if err := client.GostCli.AddService(context.TODO(), &cli_typ.RequestForServiceRequest{
-				Name: "udp-" + port,
-				Addr: src,
-				Handler: cli_typ.HandlerForServiceRequest{
-					Chain: "chain-" + chain,
-					Type:  "udp",
-				},
-				Listener: cli_typ.ListenerForServiceRequest{
-					Type: "udp",
-					Metadata: map[string]any{
-						"keepalive":      true,
-						"ttl":            "10s",
-						"readBufferSize": 4096,
-						"relay":          "udp",
-					},
-				},
-				Forwarder: &cli_typ.ForwarderForServiceRequest{
-					Nodes: []cli_typ.NodesForServiceRequest{
-						{
-							Addr: raddr,
-							Name: "target-" + raddr,
-						},
-					},
-				},
-			}); err != nil {
-				return err
-			}
-			return nil
+			return gost.AddForwardRule(src, chain, raddr)
 		}
 		ctr := &connector.TLSConnector{}
 		if err := ctr.InitConfig(src, chain, raddr, "byte.gs", nil, nil, nil); err != nil {
@@ -426,27 +239,7 @@ func AddChain(port int32, typ common.ConnectorType) error {
 		}
 	case common.TLSConnector:
 		if config.GetAgentConfig().EnableGost {
-			portStr := strconv.Itoa(int(port))
-			// relay+tls
-			if err := client.GostCli.AddService(context.TODO(), &cli_typ.RequestForServiceRequest{
-				Name: "chain-" + portStr,
-				Addr: ":" + portStr,
-				Handler: cli_typ.HandlerForServiceRequest{
-					Type: "relay",
-				},
-				Listener: cli_typ.ListenerForServiceRequest{
-					Type: "tls",
-					TLS: &cli_typ.TLSForServiceRequest{
-						CertFile:   "/etc/gost/certFile.pem",
-						KeyFile:    "/etc/gost/key.pem",
-						Secure:     true,
-						ServerName: "sf.byte.gs",
-					},
-				},
-			}); err != nil {
-				return err
-			}
-			return nil
+			return gost.AddRelayTLSServer(port)
 		}
 
 		ctr := &connector.TLSConnector{}
@@ -489,18 +282,9 @@ const (
 func DelPort(port int32, typ PortType) error {
 	if config.GetAgentConfig().EnableGost {
 		if typ == ChainPortType {
-			if err := client.GostCli.DeleteService(context.TODO(), "chain-"+strconv.Itoa(int(port))); err != nil {
-				return err
-			}
-		} else {
-			if err := client.GostCli.DeleteService(context.TODO(), "tcp-"+strconv.Itoa(int(port))); err != nil {
-				return err
-			}
-			if err := client.GostCli.DeleteService(context.TODO(), "udp-"+strconv.Itoa(int(port))); err != nil {
-				return err
-			}
+			return gost.DeleteRelayTLSServer(port)
 		}
-		return nil
+		return gost.DeleteForwardRule(port)
 	}
 
 	mgr.srcConnMap.Range(func(key, value any) bool {

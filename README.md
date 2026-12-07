@@ -64,8 +64,38 @@ bash install.sh <控制面地址:8123> <节点 key> [额外参数，如 --listen
 脚本下载 release **v1.0.3** 的二进制，并注册为 systemd 服务 `stander-agent`。生产环境的 agent 经
 `stander-gateway` 接入，网关只放行 `RegisterNode` 和 `ReportNetworkTraffic` 两个接口（见 [`deploy/k8s/README.md`](deploy/k8s/README.md)）。
 
-> 已部署的 agent 固定在 v1.0.3。spec 里 `From` 为 `agent` / `controller` / `gost` 的 action 是线上协议，
+> 已部署的 agent 固定在 v1.0.3。spec 里 `From` 为 `agent` / `controller` 的 action 是线上协议，
 > 不能改名、改字段或改语义；需要新能力时新增 action。
+
+### 转发引擎：内置 gost
+
+agent 默认使用自研的 TCP / TLS 转发实现；加 `--enable-gost` 后改用**内置的 gost v3 引擎**
+（以 Go 库 `github.com/go-gost/x` 的形式编译进 stander，不需要再单独安装 / 运行 gost）。
+
+#### 隧道证书
+
+节点之间 relay+tls 隧道用的证书由**控制面在节点注册时下发**，agent 不再需要本地证书文件：
+
+- 默认：控制面首次启动时自动生成一张自签证书（同时作为 CA），保存在数据库表 `system_settings`
+  （启动时自动建表，数据库账号需要 CREATE 权限）。隧道两端互相校验证书（mTLS），
+  没有这张证书的客户端无法使用 relay 端口。
+- 指定证书：在 `stander.yaml` 里配置 `RelayTLS`（见 [`controller/etc/stander.example.yaml`](controller/etc/stander.example.yaml)），
+  控制面改为下发这份证书。不配 `CAFile` 时与旧版 gost 部署行为一致（系统根证书校验、不开启 mTLS）。
+- 控制面是旧版本、没有下发证书时，agent 退回使用本地文件（下面的 `--gost-*-file` 参数）。
+
+agent 只在启动注册时获取证书，控制面换证书后需要重启所有 agent。
+
+| agent 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--enable-gost` | `false` | 使用内置 gost 引擎转发 |
+| `--gost-cert-file` | `/etc/gost/certFile.pem` | 控制面未下发证书时使用的本地证书 |
+| `--gost-key-file` | `/etc/gost/key.pem` | 同上，私钥 |
+| `--gost-ca-file` | 空 | 同上，CA；留空使用系统根证书 |
+| `--gost-log-level` | `warn` | 内置 gost 的日志级别 |
+
+#### 从旧版本（agent + 独立 gost 进程）升级
+
+分阶段操作，保证升级期间新旧节点的隧道互通，步骤见 [`deploy/k8s/README.md`「升级到内置 gost」](deploy/k8s/README.md#升级到内置-gost一次性)。
 
 ## 开发方式
 

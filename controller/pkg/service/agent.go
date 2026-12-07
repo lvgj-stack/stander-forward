@@ -1,17 +1,15 @@
 package service
 
 // agent 侧的 action 实现：只操作本机转发（manager），不访问数据库。
-// 这些接口是与已部署 agent 的线上协议，见 spec.Actions 中 From == Controller / Gost 的条目。
+// 这些接口是与已部署 agent 的线上协议，见 spec.Actions 中 From == Controller 的条目。
 
 import (
 	"context"
 	"strconv"
-	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/common/hlog"
 
-	"github.com/Mr-LvGJ/stander/pkg/client"
 	"github.com/Mr-LvGJ/stander/pkg/common"
 	"github.com/Mr-LvGJ/stander/pkg/config"
 	"github.com/Mr-LvGJ/stander/pkg/manager"
@@ -79,30 +77,4 @@ func agentDelChain(_ context.Context, _ *app.RequestContext, r *req.DelChainReq)
 		return nil, err
 	}
 	return &resp.DelChainResp{}, nil
-}
-
-// agentObserveTraffic 接收 gost observer 回调，把各转发服务的流量转报给控制面。
-// gost 要求响应为 {"ok": true}，因此不走统一的 {"Result"} 格式。
-func agentObserveTraffic(_ context.Context, c *app.RequestContext) {
-	defer c.JSON(200, map[string]bool{"ok": true})
-	var r req.ObserverNetworkTrafficReq
-	if err := c.BindAndValidate(&r); err != nil {
-		hlog.Errorf("[ObserverNetworkTraffic] err: %v", err)
-		return
-	}
-	hlog.Infof("[ObserverNetworkTraffic] req: %v", r)
-	cfg := config.GetAgentConfig()
-	for _, event := range r.Events {
-		if strings.Contains(event.Service, "udp") || strings.Contains(event.Service, "chain") {
-			continue
-		}
-		// 服务名形如 xxx-{port}
-		port, _ := strconv.Atoi(event.Service[strings.LastIndex(event.Service, "-")+1:])
-		_, err := client.Call[resp.ReportNetworkTrafficResp](cfg.ControllerAddr, "data", "ReportNetworkTraffic", cfg.NodeKey,
-			&req.ReportNetworkTrafficReq{Port: int32(port), Traffic: event.Stats.InputBytes + event.Stats.OutputBytes})
-		if err != nil {
-			hlog.Errorf("[ObserverNetworkTraffic] ReportNetworkTraffic err: %v", err)
-			return
-		}
-	}
 }

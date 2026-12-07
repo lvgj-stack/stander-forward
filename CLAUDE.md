@@ -46,7 +46,7 @@ make dev-controller / dev-admin / dev-web
 
 ## 不可破坏的约束
 
-- **agent 线上协议兼容**：spec 中 `From` 为 `agent` / `controller` / `gost` 的 action 是控制面与已部署 agent（安装脚本固定 release v1.0.3）之间的协议。不要改名字、字段名、JSON 结构和语义；需要新能力时新增 action。
+- **agent 线上协议兼容**：spec 中 `From` 为 `agent` / `controller` 的 action 是控制面与已部署 agent（安装脚本固定 release v1.0.3）之间的协议。不要改名字、字段名、JSON 结构和语义；需要新能力时新增 action。
 - **响应格式**：控制面成功 `200 {"Result": ...}`、失败 `500 {"Error": "..."}`；admin 对前端统一 `{code, message, data}`，`code == 0` 为成功。
 - **身份**：控制面不做登录鉴权，信任 admin 透传的 `X-User-Id` / `X-Role-Id`，靠内部令牌 `X-Internal-Token`（环境变量 `STANDER_INTERNAL_TOKEN`，见 `controller/pkg/api/auth.go`）限制只有 admin 能调用；`From: Agent` 的接口免令牌、用 `X-Key`（节点 key）鉴权。新增 `From: Agent` 的接口会自动免令牌，务必确认确有必要。权限判断用 `callerOf(c)`，超级管理员角色为 `SUPER_ADMIN`。
 - 不要手改生成的文件：`docs/api.md`、`web/src/api/actions.gen.ts`、`controller/pkg/model/**/*.gen.go`（表结构变化用 `make dal` 重新生成）。

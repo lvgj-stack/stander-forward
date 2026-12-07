@@ -38,7 +38,7 @@ func editNode(ctx context.Context, c *app.RequestContext, r *req.EditNodeReq) (*
 - 绑定 / 校验（Hertz tag：`json:"X,required"`、`vd:"..."`、`default:"..."`）和响应包装由 `rpc.H` 完成，handler 只写业务。
 - 返回 `error` 即可，消息会原样到前端；权限不足返回 `permissionDenyError`。
 - 公共工具在 `service/helpers.go`：`callerOf(c)`（当前用户 / `superAdmin()`）、`pageOf(no, size)`（分页默认值）、`callAgent[T](node, group, action, req)`（下发到节点）、`chainAddrOf`、`addPeriod`（套餐周期）。先复用，别重复写。
-- 需要非 `{"Result"}` 响应时用 `rpc.Raw[Req, Resp](handlerFunc)`（目前只有 gost 回调）。
+- 需要非 `{"Result"}` 响应时用 `rpc.Raw[Req, Resp](handlerFunc)`（目前没有接口用到）。
 - 查询用 `dal.<Table>.WithContext(ctx)...`；新增表 / 字段：改 `scripts/db_init.sql` → 建表 → `make dal`。
 
 ## 测试
@@ -48,5 +48,5 @@ func editNode(ctx context.Context, c *app.RequestContext, r *req.EditNodeReq) (*
 
 ## 约束
 
-- `From: Agent / Controller / Gost` 的 action 是与已部署 agent（v1.0.3）的线上协议，保持兼容（见根目录 CLAUDE.md）。
+- `From: Agent / Controller` 的 action 是与已部署 agent（v1.0.3）的线上协议，保持兼容（见根目录 CLAUDE.md）。
 - 控制面 handler 不要再判断 `config.GetRole()`：agent 侧逻辑写在 `agent.go`，由 spec 的 `From` 决定挂在哪一侧。

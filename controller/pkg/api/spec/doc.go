@@ -17,8 +17,7 @@ func Markdown() string {
 	b.WriteString("| web | controller | admin JWT；admin 透传 `X-User-Id` / `X-Role-Id` 并携带 `X-Internal-Token` |\n")
 	b.WriteString("| internal | controller | `X-Internal-Token`（集群内调用） |\n")
 	b.WriteString("| agent | controller | `X-Key` = 节点 key |\n")
-	b.WriteString("| controller | agent | `X-Key` 必须等于 agent 的节点 key |\n")
-	b.WriteString("| gost | agent | 无（本机回调） |\n\n")
+	b.WriteString("| controller | agent | `X-Key` 必须等于 agent 的节点 key |\n\n")
 
 	b.WriteString("## 目录\n\n| Group | Action | 调用方 → 实现方 | 前端返回 | 说明 |\n| --- | --- | --- | --- | --- |\n")
 	for _, a := range Actions {

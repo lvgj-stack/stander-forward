@@ -30,8 +30,6 @@ const (
 	Agent Caller = "agent"
 	// Controller 控制面调用 agent 下发配置，携带节点 key，agent 校验 X-Key。
 	Controller Caller = "controller"
-	// Gost agent 本机的 gost 进程回调（流量观测），无鉴权。
-	Gost Caller = "gost"
 )
 
 // Server 是 action 的实现方。
@@ -53,9 +51,9 @@ type Action struct {
 	View  View
 }
 
-// Server 由调用方推导：控制面和 gost 调用的落在 agent 上，其余都由控制面实现。
+// Server 由调用方推导：控制面调用的落在 agent 上，其余都由控制面实现。
 func (a Action) Server() Server {
-	if a.From == Controller || a.From == Gost {
+	if a.From == Controller {
 		return OnAgent
 	}
 	return OnController
