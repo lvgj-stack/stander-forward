@@ -75,6 +75,10 @@ location / {
   systemd 服务 `k8s-api-allowlist`）。新增来源 IP：编辑脚本里的 `ALLOW4`，然后 `systemctl restart k8s-api-allowlist`；
   临时也可以用 `ssh -L 6443:10.200.0.1:6443 root@142.91.101.212` 走隧道。
 
+## 数据库备份
+
+见 [`../mysql`](../mysql)：每天在 k8s-02 上逐库导出，保留 14 天。
+
 ## 回滚到旧控制面
 
 旧的二进制和配置在 k8s-01 的 `/root/stander`：先 `kubectl -n stander-forward scale deploy/stander-gateway --replicas=0`
