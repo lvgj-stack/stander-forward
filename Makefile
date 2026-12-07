@@ -22,8 +22,10 @@ vet: ## go vet + gofmt 检查
 test: ## Go 单元测试（不依赖数据库 / 网络）
 	@for m in $(GO_MODULES); do (cd $$m && go test ./... ) || exit 1; done
 
-build: ## 编译 Go 模块
+build: ## 编译 Go 模块，并按 release 的目标平台（linux amd64 / arm64）完整链接 agent 二进制
 	@for m in $(GO_MODULES); do (cd $$m && go build ./... ) || exit 1; done
+	@# go build ./... 不做链接；依赖里引用 Go 内部符号（如旧版 sonic）只在链接、且只在特定架构上报错
+	@for a in amd64 arm64; do (cd controller && CGO_ENABLED=0 GOOS=linux GOARCH=$$a go build -o /dev/null .) || exit 1; done
 
 web-check: ## 前端类型检查
 	cd web && ( [ -d node_modules ] || pnpm install --frozen-lockfile ) && pnpm typecheck

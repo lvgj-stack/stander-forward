@@ -109,7 +109,7 @@ net.ipv4.tcp_max_syn_backlog = 8192
 
 | # | 结果 |
 | --- | --- |
-| R1 | `go.mod` 为 `go 1.26.0`；check / release workflow 改为 `go-version: '1.26.x'` + `check-latest`；镜像 `golang:1.26-alpine`。`make check` 通过（本机 Go 1.26.1） |
+| R1 | `go.mod` 为 `go 1.26.0`；check / release workflow 改为 `go-version: '1.26.x'` + `check-latest`；镜像 `golang:1.26-alpine`。hertz 依赖的 `bytedance/sonic` v1.12.0 在 Go 1.26 / amd64 上链接失败（引用了已删除的 `encoding/json.unquoteBytes`；本机 arm64 不受影响，CI 才暴露），升级到 v1.15.5；`make build` 增加 linux amd64 / arm64 完整链接检查，防止再次漏掉。amd64 容器中 `go vet` + `go test ./...` 通过 |
 | R2–R5 | `TestPlanGC`、`TestParseCgroupLimit` 通过。Linux 容器实测启动日志：`--memory 512m` → `GOGC=400, memory limit=256MiB`；`--memory 128m` → 上限 64MiB；不限 → 物理内存 16029MiB 的一半；`GOGC=150 GOMEMLIMIT=100MiB` 环境变量 → 保留 150 / 100MiB；环境变量 + `--gogc 200 --memory-limit -1` → 200 / off |
 | R6–R9 | `install_test.sh` 新增 8 个场景全部通过（共 108 项断言）；shellcheck（Docker `koalaman/shellcheck:stable`）无告警，并顺带修了一处已有的 SC2337。真实内核（容器）验证：特权容器中各项写入并读回一致，`untune-net` 恢复原值；非特权容器中逐项列出未生效的参数且退出码为 0（busybox `sysctl -p` 失败时也返回 0，因此改为逐项读回校验）。**BBR 启用路径待真实节点验证**：OrbStack 内核没有 `tcp_bbr`，只验证了「不支持 BBR」分支 |
 | R10 | `make web-check` 通过；勾选后安装与升级命令都追加 `--tune-net`。页面效果待控制台部署后确认 |
