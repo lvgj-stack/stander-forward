@@ -94,7 +94,17 @@ type ListRuleReq struct {
 	RuleName string
 	OrderBy  string
 	Asc      bool
+
+	// 筛选（spec 0013），零值表示不筛。
+	NodeId     int64  `json:"NodeId,omitempty"`     // 入口节点
+	ChainId    int64  `json:"ChainId,omitempty"`    // 隧道；-1 表示只看直连（不经隧道）
+	ListenPort int32  `json:"ListenPort,omitempty"` // 监听端口，精确匹配
+	RemoteAddr string `json:"RemoteAddr,omitempty"` // 目标地址，包含匹配
+	UserId     int32  `json:"UserId,omitempty"`     // 所属用户，仅超级管理员生效
 }
+
+// ListRuleDirect 是 ListRuleReq.ChainId 的特殊值：只看直连规则。
+const ListRuleDirect int64 = -1
 
 type ModifyRuleReq struct {
 	ID int64 `json:"ID,required"`

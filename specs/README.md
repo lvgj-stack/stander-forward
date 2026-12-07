@@ -35,3 +35,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0010](0010-agent-perf-tuning.md) | agent 性能调优：Go 1.26 + GC 参数 + 节点网络调优 | 已完成 |
 | [0011](0011-traffic-stats-refactor.md) | 流量统计与运行指标采集重构 | 已完成 |
 | [0012](0012-drop-v103-compat.md) | 删除 v1.0.3 兼容逻辑 | 已完成 |
+| [0013](0013-rule-list-filters.md) | 规则列表增加筛选条件 | 已完成 |
