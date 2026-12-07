@@ -14,4 +14,4 @@ images:
   - name: ghcr.io/lvgj-stack/stander-forward/admin
     newTag: sha-453e105
   - name: ghcr.io/lvgj-stack/stander-forward/web
-    newTag: sha-cb347f3
+    newTag: sha-17c2dee
