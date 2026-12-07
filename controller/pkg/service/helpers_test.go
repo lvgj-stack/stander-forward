@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -54,5 +55,28 @@ func TestRelayTLSFor(t *testing.T) {
 	got := relayTLSFor(&req.RegisterNodeReq{WantRelayTLS: true}, b)
 	if got == nil || got.Key != "key" || got.CA != "ca" || got.ServerName != "stander-relay" {
 		t.Fatalf("unexpected: %+v", got)
+	}
+}
+
+func TestAgentAlreadyRemoved(t *testing.T) {
+	wrap := func(body string) error {
+		return errors.New("status not equal 200 failed, addr: 1.2.3.4:18123, group: rule, action: DeleteRule, response: " + body)
+	}
+	cases := []struct {
+		err  error
+		want bool
+	}{
+		{nil, false},
+		{wrap(`{"Error":"service tcp-13302 not found"}`), true},  // 内置 gost 的 agent
+		{wrap(`{"Error":"service chain-8001 not found"}`), true}, // 内置 gost 的 agent，中转链
+		{wrap(`{"Error":"object not found"}`), true},             // v1.0.3 agent 经 gost API
+		{wrap(`{"Error":"address already in use"}`), false},
+		{wrap(`{"Error":"action not found"}`), false},
+		{errors.New("dial tcp 1.2.3.4:18123: connect: connection refused"), false},
+	}
+	for _, c := range cases {
+		if got := agentAlreadyRemoved(c.err); got != c.want {
+			t.Errorf("agentAlreadyRemoved(%v) = %v, want %v", c.err, got, c.want)
+		}
 	}
 }

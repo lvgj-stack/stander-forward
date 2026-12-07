@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 
@@ -72,6 +73,16 @@ func addPeriod(t time.Time, period entity.PlanPeriod, n, days int) time.Time {
 		return t // 未知周期不平移（与历史行为一致）
 	}
 	return t.AddDate(years*n, months*n, days)
+}
+
+// agentGoneRe 匹配 agent 删除端口时「服务本就不存在」的报错：
+// 内置 gost 的 agent 返回 "service tcp-8000 not found"，v1.0.3 agent 经 gost API 返回 "object not found"。
+var agentGoneRe = regexp.MustCompile(`service \S+ not found|object not found`)
+
+// agentAlreadyRemoved 判断调用 agent 删除规则 / 中转链失败是否只是因为 agent 上已经没有对应服务
+// （agent 重启后未恢复、此前下发失败等）。此时删除的目标已达成，控制面应继续删库，否则记录永远删不掉。
+func agentAlreadyRemoved(err error) bool {
+	return err != nil && agentGoneRe.MatchString(err.Error())
 }
 
 func isDuplicate(err error) bool {
