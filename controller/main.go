@@ -54,9 +54,9 @@ func init() {
 	pflag.BoolVarP(&preferIpv6, "prefer-ipv6", "", false, "prefer ipv6")
 	pflag.BoolVarP(&enableUdp, "enable-udp", "", true, "prefer ipv6")
 	pflag.BoolVarP(&enableGost, "enable-gost", "", false, "使用内置 gost 引擎转发（无需再单独部署 gost）")
-	pflag.StringVarP(&gostCertFile, "gost-cert-file", "", gost.DefaultCertFile, "控制面未下发证书时（旧版控制面）使用的本地 relay+tls 证书")
-	pflag.StringVarP(&gostKeyFile, "gost-key-file", "", gost.DefaultKeyFile, "控制面未下发证书时使用的本地 relay+tls 私钥")
-	pflag.StringVarP(&gostCAFile, "gost-ca-file", "", "", "控制面未下发证书时使用的 CA，留空使用系统根证书")
+	pflag.StringVarP(&gostCertFile, "gost-cert-file", "", gost.DefaultCertFile, "控制面未下发证书时（旧版控制面）使用的本地 relay+tls 证书（原生转发与内置 gost 共用）")
+	pflag.StringVarP(&gostKeyFile, "gost-key-file", "", gost.DefaultKeyFile, "控制面未下发证书时使用的本地 relay+tls 私钥（原生转发与内置 gost 共用）")
+	pflag.StringVarP(&gostCAFile, "gost-ca-file", "", "", "控制面未下发证书时使用的 CA，留空使用系统根证书（原生转发与内置 gost 共用）")
 	pflag.StringVarP(&gostLogLevel, "gost-log-level", "", "warn", "内置 gost 日志级别：trace/debug/info/warn/error")
 	pflag.Parse()
 }

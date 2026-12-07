@@ -13,7 +13,7 @@
 [![release](https://img.shields.io/github/v/release/lvgj-stack/stander-forward?label=agent)](https://github.com/lvgj-stack/stander-forward/releases/latest)
 [![Go](https://img.shields.io/github/go-mod/go-version/lvgj-stack/stander-forward?filename=controller%2Fgo.mod)](controller/go.mod)
 [![Vue 3](https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white)](web)
-[![gost v3](https://img.shields.io/badge/engine-gost%20v3-6366f1)](docs/agent.md#转发引擎内置-gost)
+[![gost v3](https://img.shields.io/badge/engine-gost%20v3-6366f1)](docs/agent.md#转发引擎)
 [![Kubernetes](https://img.shields.io/badge/deploy-Kubernetes-326ce5?logo=kubernetes&logoColor=white)](deploy/k8s/README.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -51,7 +51,7 @@
 
 - **入口 → 隧道 → 出口，点几下就通。** 规则在入口节点监听端口，可经隧道转到出口节点，再转发到任意 `host:port`（IPv4、IPv6 或域名）。[概念](#工作原理)
 - **隧道与负载均衡组。** 隧道是出口节点上的 TLS / TCP 监听端口；多条隧道可组成隧道组，按权重分流、按失败次数摘除，并能自动切换到备用隧道。
-- **内置 gost v3，自动 mTLS。** 加 `--enable-gost` 就改用编译进 agent 的 gost 转发；隧道证书由控制面在节点注册时下发，不用到处拷证书文件。[agent](docs/agent.md#转发引擎内置-gost)
+- **内置 gost v3，自动 mTLS。** 加 `--enable-gost` 就改用编译进 agent 的 gost 转发；隧道证书由控制面在节点注册时下发，不用到处拷证书文件。[agent](docs/agent.md#转发引擎)
 - **规则先到节点、再进数据库。** 新建 / 修改规则时先下发到 agent，成功后才落库；每条规则都能一键测速，看到每一跳的延迟。
 - **一行命令安装，升级可回滚。** 支持 linux amd64 / arm64，带校验和检查、启动后健康检查与自动回滚；老脚本装的节点可以原地升级。[agent](docs/agent.md)
 - **用户、套餐与节点倍率。** 流量按节点倍率计费并计入用户套餐；普通用户只能看到被授权的节点、隧道和规则。

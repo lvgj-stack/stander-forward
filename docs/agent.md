@@ -43,15 +43,38 @@ v1.0.3 老脚本装的节点直接执行 `upgrade` 即可。完整行为见 `con
 
 生产环境的 agent 经 `stander-gateway` 接入，网关只放行 `RegisterNode` 和 `ReportNetworkTraffic` 两个接口（见 [`deploy/k8s/README.md`](../deploy/k8s/README.md)）。
 
-## 转发引擎：内置 gost
+## 转发引擎
 
-agent 默认使用自研的 TCP / TLS 转发实现；加 `--enable-gost` 后改用**内置的 gost v3 引擎**
-（以 Go 库 `github.com/go-gost/x` 的形式编译进 stander，不需要再单独安装 / 运行 gost）。
+agent 有两套转发实现，控制面下发的规则 / 中转链在两种模式下语义相同：
+
+| | 原生（默认） | 内置 gost（`--enable-gost`） |
+| --- | --- | --- |
+| 实现 | `controller/pkg/forward`（[spec 0009](../specs/0009-native-relay-rewrite.md)） | gost v3 库 `github.com/go-gost/x` 编译进 stander（[spec 0002](../specs/0002-embedded-gost.md)） |
+| 规则直连 | TCP + UDP | TCP + UDP |
+| 规则经 TLS 中转链 | TCP + UDP 走 relay+tls 隧道 | 同左 |
+| 规则经 TCP 中转链 | TCP + UDP 走 relay+tcp 隧道 | 直连目标，不经中转 |
+| 中转节点 | relay 服务端；TCP 链兼容旧版明文协议 `<addr>\n` | TLS 链用 gost relay 服务；TCP 链用原生实现 |
+
+两套实现在节点之间说**同一个 relay 协议**（[`github.com/go-gost/relay`](https://github.com/go-gost/relay)），
+原生节点与 gost 节点可以互为入口 / 中转。原生实现参考 gost：TCP 半关闭（一端发完后另一方向最多再等 10 秒）、
+UDP 按客户端地址建会话（空闲 30 秒回收）、删除规则时断开该端口上的已有连接。
+流量只统计规则入口的 TCP 双向字节，每 60 秒上报一次（与 gost 口径一致）。
+
+原生实现针对延迟与吞吐做了这些处理（细节与基准见 spec 0009「性能」）：
+
+- **预建连接池**：规则经中转且最近 60 秒有使用时，入口节点对每个中转节点保持约 4 条已完成 TCP + TLS 握手的空闲连接（8 秒轮换），
+  新连接拿来即用，建连从约 2 个 RTT 降到 1 个 RTT。中转节点上因此会看到入口节点的少量常驻连接，属正常现象。
+- **零拷贝**：直连与 TCP 中转在 Linux 上用 splice 转发；TLS 中转用 64KB 缓冲区，开启 TLS 会话恢复。
+- **UDP**：直连会话在收包循环里直接转发，不分配内存；单个数据报上限 16KB（更大的会被截断）。
+
 安装脚本发现 unit 带 `--enable-gost` 且独立 `gost` 服务在运行时，会先停用它，避免抢端口。
+
+> 原生 TCP 中转链升级注意：新入口节点经 TCP 链时说 relay 协议，旧版（v1.0.x）原生中转节点不认识，
+> 请**先升级中转节点**（新中转节点同时兼容新旧协议）。旧版原生 TLS 中转使用的内置证书已于 2025-03-28 过期，本就不通，升级后改用控制面下发的证书。
 
 ### 隧道证书
 
-节点之间 relay+tls 隧道用的证书由**控制面在节点注册时下发**，agent 不再需要本地证书文件：
+节点之间 relay+tls 隧道用的证书由**控制面在节点注册时下发**，原生实现与内置 gost 共用，agent 不再需要本地证书文件：
 
 - 默认：控制面首次启动时自动生成一张自签证书（同时作为 CA），保存在数据库表 `system_settings`
   （启动时自动建表，数据库账号需要 CREATE 权限）。隧道两端互相校验证书（mTLS），
@@ -59,13 +82,14 @@ agent 默认使用自研的 TCP / TLS 转发实现；加 `--enable-gost` 后改�
 - 指定证书：在 `stander.yaml` 里配置 `RelayTLS`（见 [`controller/etc/stander.example.yaml`](../controller/etc/stander.example.yaml)），
   控制面改为下发这份证书。不配 `CAFile` 时与旧版 gost 部署行为一致（系统根证书校验、不开启 mTLS）。
 - 控制面是旧版本、没有下发证书时，agent 退回使用本地文件（下面的 `--gost-*-file` 参数）。
+  原生模式下本地文件也读不到时，TLS 规则 / 中转链会添加失败（`relay tls is not configured`），TCP 不受影响。
 
 agent 只在启动注册时获取证书，控制面换证书后需要重启所有 agent。
 
 | agent 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `--enable-gost` | `false` | 使用内置 gost 引擎转发 |
-| `--gost-cert-file` | `/etc/gost/certFile.pem` | 控制面未下发证书时使用的本地证书 |
+| `--gost-cert-file` | `/etc/gost/certFile.pem` | 控制面未下发证书时使用的本地证书（原生与内置 gost 共用） |
 | `--gost-key-file` | `/etc/gost/key.pem` | 同上，私钥 |
 | `--gost-ca-file` | 空 | 同上，CA；留空使用系统根证书 |
 | `--gost-log-level` | `warn` | 内置 gost 的日志级别 |
