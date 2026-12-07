@@ -198,6 +198,25 @@ type ListNodeChainRelationShipsReq struct {
 type ListPlansReq struct {
 }
 
+// AddPlanReq 新建流量套餐（spec 0019）。
+type AddPlanReq struct {
+	PlanName     string `json:"PlanName"`     // 去首尾空格后 1–64 字符，不与未删除的套餐重名
+	TotalTraffic int64  `json:"TotalTraffic"` // 每周期计费流量（字节），> 0
+	Period       int32  `json:"Period"`       // 0 月 / 1 季 / 2 半年 / 3 年
+}
+
+// EditPlanReq 整体替换套餐的名称 / 每周期流量 / 周期（spec 0019），校验同 AddPlanReq。
+type EditPlanReq struct {
+	ID           int64  `json:"ID,required"`
+	PlanName     string `json:"PlanName"`
+	TotalTraffic int64  `json:"TotalTraffic"`
+	Period       int32  `json:"Period"`
+}
+
+type DeletePlanReq struct {
+	ID int64 `json:"ID,required"`
+}
+
 type AssociatePlanReq struct {
 	UserId int32 `json:"userId"`
 	PlanId int64 `json:"planId"` // 0 表示不绑定

@@ -106,6 +106,10 @@ export const planApi = {
     http.action<{ Plans: { id: number; planName?: string; totalTraffic: number; period?: number }[] | null; TotalCount: number }>(
       'plan', 'ListPlans', {},
     ).then((r) => (r?.Plans ?? []) as TrafficPlan[]),
+  /** 套餐管理（spec 0019，仅超级管理员）：TotalTraffic 为每周期字节数，Period 0 月 / 1 季 / 2 半年 / 3 年 */
+  add: (body: { PlanName: string; TotalTraffic: number; Period: number }) => http.action<number>('plan', 'AddPlan', body),
+  edit: (body: { ID: number; PlanName: string; TotalTraffic: number; Period: number }) => http.action('plan', 'EditPlan', body),
+  remove: (ID: number) => http.action('plan', 'DeletePlan', { ID }),
 }
 
 /** 流量统计与运行指标（spec 0011） */

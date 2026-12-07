@@ -34,6 +34,17 @@ function planStatus(u) {
   if (p.totalTraffic > 0 && u.used * GB >= p.totalTraffic) return 'exceeded'
   return 'active'
 }
+// 套餐属性校验（spec 0019）：id 为被编辑的套餐（新建为 0），oldName 不变时不查重
+function checkPlan(b, id, oldName) {
+  const planName = (b.PlanName || '').trim()
+  if (!planName) throw new Error('套餐名称不能为空')
+  if ([...planName].length > 64) throw new Error('套餐名称不能超过 64 个字符')
+  if (!(b.TotalTraffic > 0)) throw new Error('每周期流量必须大于 0')
+  const period = b.Period ?? 0
+  if (!(period >= 0 && period <= 3)) throw new Error(`套餐周期 ${period} 无效（0 月 / 1 季 / 2 半年 / 3 年）`)
+  if (planName !== oldName && plans.some((x) => x.id !== id && x.planName === planName)) throw new Error(`套餐名称「${planName}」已存在`)
+  return { planName, totalTraffic: b.TotalTraffic, period }
+}
 let nodes = [
   { id: 1, nodeName: '上海-电信-入口', nodeType: 'inbound', ipv4: '101.89.12.34', ip: '101.89.12.34', managerIp: '101.89.12.34', port: 8123, rate: 1, agentVersion: 'v1.2.0', key: '5f0c3a2e-1b7d-4c1e-9a8f-2d6e4b1c7a90' },
   { id: 2, nodeName: '广州-移动-入口', nodeType: 'inbound', ipv4: '120.232.5.66', ip: '120.232.5.66', ipv6: '2409:8c54:1000::66', managerIp: '120.232.5.66', port: 8123, rate: 1.5, key: 'a1b2c3d4-0000-4c1e-9a8f-2d6e4b1c7a91' },
@@ -172,7 +183,25 @@ const handlers = {
       return null
     },
   },
-  plan: { ListPlans: () => ({ Plans: plans, TotalCount: plans.length }) },
+  // 与控制面 planOf / addPlan / editPlan / deletePlan 一致（spec 0019）
+  plan: {
+    ListPlans: () => ({ Plans: plans, TotalCount: plans.length }),
+    AddPlan: (b) => { const p = { id: Math.max(0, ...plans.map((x) => x.id)) + 1, ...checkPlan(b, 0) }; plans.push(p); return p.id },
+    EditPlan: (b) => {
+      const p = plans.find((x) => x.id === b.ID)
+      if (!p) throw new Error(`套餐 ${b.ID} 不存在`)
+      Object.assign(p, checkPlan(b, b.ID, p.planName))
+      return null
+    },
+    DeletePlan: (b) => {
+      const i = plans.findIndex((x) => x.id === b.ID)
+      if (i < 0) throw new Error(`套餐 ${b.ID} 不存在`)
+      const n = users.filter((u) => u.planId === b.ID).length
+      if (n > 0) throw new Error(`仍有 ${n} 位用户使用该套餐，请先为他们更换或解绑套餐`)
+      plans.splice(i, 1)
+      return null
+    },
+  },
   // 流量统计与运行指标（spec 0011）
   stats: {
     GetTrafficSeries: (b) => trafficSeries(b),

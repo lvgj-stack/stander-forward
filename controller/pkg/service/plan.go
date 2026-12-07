@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/common/hlog"
@@ -213,6 +215,108 @@ func listPlans(ctx context.Context, _ *app.RequestContext, _ *req.ListPlansReq) 
 		items = append(items, &resp.PlanTo{TrafficPlan: p})
 	}
 	return &resp.ListPlansResp{Plans: items}, nil
+}
+
+// maxPlanNameLen 是套餐名称的最大字符数（spec 0019）。
+const maxPlanNameLen = 64
+
+// planOf 校验并规范化套餐属性（名称去首尾空格），AddPlan 与 EditPlan 共用（spec 0019）。
+func planOf(name string, total int64, period int32) (*entity.TrafficPlan, error) {
+	name = strings.TrimSpace(name)
+	switch n := utf8.RuneCountInString(name); {
+	case n == 0:
+		return nil, errors.New("套餐名称不能为空")
+	case n > maxPlanNameLen:
+		return nil, fmt.Errorf("套餐名称不能超过 %d 个字符", maxPlanNameLen)
+	}
+	if total <= 0 {
+		return nil, errors.New("每周期流量必须大于 0")
+	}
+	if p := entity.PlanPeriod(period); p < entity.Month || p > entity.Year {
+		return nil, fmt.Errorf("套餐周期 %d 无效（0 月 / 1 季 / 2 半年 / 3 年）", period)
+	}
+	return &entity.TrafficPlan{PlanName: &name, TotalTraffic: total, Period: &period}, nil
+}
+
+// checkPlanName 检查名称是否与其他未删除的套餐（id 以外）重名。
+func checkPlanName(ctx context.Context, id int64, name string) error {
+	n, err := dal.TrafficPlan.WithContext(ctx).Where(dal.TrafficPlan.PlanName.Eq(name), dal.TrafficPlan.ID.Neq(id)).Count()
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("套餐名称「%s」已存在", name)
+	}
+	return nil
+}
+
+// addPlan 新建套餐（仅超级管理员，spec 0019）。
+func addPlan(ctx context.Context, c *app.RequestContext, r *req.AddPlanReq) (*resp.AddPlanResp, error) {
+	if !callerOf(c).superAdmin() {
+		return nil, permissionDenyError
+	}
+	plan, err := planOf(r.PlanName, r.TotalTraffic, r.Period)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkPlanName(ctx, 0, *plan.PlanName); err != nil {
+		return nil, err
+	}
+	if err := dal.TrafficPlan.WithContext(ctx).Create(plan); err != nil {
+		return nil, err
+	}
+	return &resp.AddPlanResp{ID: plan.ID}, nil
+}
+
+// editPlan 修改套餐名称 / 每周期流量 / 周期（仅超级管理员，spec 0019）。绑定该套餐的用户：名称与流量在查询时
+// Preload，立即生效；用户的重置时间、到期时间与已用都在 user 表上，不动，周期变化从下一次顺延起生效。
+func editPlan(ctx context.Context, c *app.RequestContext, r *req.EditPlanReq) (*resp.EmptyResp, error) {
+	if !callerOf(c).superAdmin() {
+		return nil, permissionDenyError
+	}
+	plan, err := planOf(r.PlanName, r.TotalTraffic, r.Period)
+	if err != nil {
+		return nil, err
+	}
+	old, err := findPlan(ctx, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	// 名称不变时不查重，存量数据里已有的同名套餐仍可编辑
+	if old.PlanName == nil || *old.PlanName != *plan.PlanName {
+		if err := checkPlanName(ctx, r.ID, *plan.PlanName); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := dal.TrafficPlan.WithContext(ctx).Where(dal.TrafficPlan.ID.Eq(r.ID)).Updates(map[string]any{
+		dal.TrafficPlan.PlanName.ColumnName().String():     *plan.PlanName,
+		dal.TrafficPlan.TotalTraffic.ColumnName().String(): plan.TotalTraffic,
+		dal.TrafficPlan.Period.ColumnName().String():       *plan.Period,
+	}); err != nil {
+		return nil, err
+	}
+	return &resp.EmptyResp{}, nil
+}
+
+// deletePlan 软删除套餐（仅超级管理员，spec 0019）；仍有用户绑定时拒绝。
+func deletePlan(ctx context.Context, c *app.RequestContext, r *req.DeletePlanReq) (*resp.EmptyResp, error) {
+	if !callerOf(c).superAdmin() {
+		return nil, permissionDenyError
+	}
+	if _, err := findPlan(ctx, r.ID); err != nil {
+		return nil, err
+	}
+	n, err := dal.User.WithContext(ctx).Where(dal.User.PlanID.Eq(r.ID)).Count()
+	if err != nil {
+		return nil, err
+	}
+	if n > 0 {
+		return nil, fmt.Errorf("仍有 %d 位用户使用该套餐，请先为他们更换或解绑套餐", n)
+	}
+	if _, err := dal.TrafficPlan.WithContext(ctx).Where(dal.TrafficPlan.ID.Eq(r.ID)).Delete(); err != nil {
+		return nil, err
+	}
+	return &resp.EmptyResp{}, nil
 }
 
 // AssociatePlan 是 plan/AssociatePlan 的进程内入口（控制台新建用户时调用），planID 为 0 时不绑定。

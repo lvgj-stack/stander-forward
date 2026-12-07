@@ -40,3 +40,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0015](0015-daily-traffic-query.md) | 按天查询流量：入口节点 / 规则 + 日期范围 | 已完成 |
 | [0016](0016-live-node-status.md) | 节点页实时状态：agent 常驻 WS，上报兜底 | 已完成 |
 | [0017](0017-node-traffic-breakdown.md) | 按机器查看流量分布（入口 / 出口） | 已完成 |
+| [0019](0019-plan-management.md) | 套餐管理：新建、编辑、删除 | 已完成 |

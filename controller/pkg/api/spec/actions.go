@@ -94,6 +94,15 @@ var Actions = []Action{
 	// ---- plan ----
 	{Group: "plan", Name: "ListPlans", From: Web, Req: req.ListPlansReq{}, Resp: resp.ListPlansResp{},
 		Doc: "列出全部流量套餐。"},
+	{Group: "plan", Name: "AddPlan", From: Web, Req: req.AddPlanReq{}, Resp: resp.AddPlanResp{},
+		View: Field("ID"),
+		Doc:  "新建流量套餐：名称 1–64 字符且不重名、每周期流量（字节）> 0、周期 0 月 / 1 季 / 2 半年 / 3 年（仅超级管理员）。"},
+	{Group: "plan", Name: "EditPlan", From: Web, Req: req.EditPlanReq{}, Resp: resp.EmptyResp{},
+		View: Empty(),
+		Doc:  "修改套餐名称 / 每周期流量 / 周期，校验同 AddPlan（仅超级管理员）。绑定该套餐的用户：名称与流量立即生效，周期从下一次重置起生效。"},
+	{Group: "plan", Name: "DeletePlan", From: Web, Req: req.DeletePlanReq{}, Resp: resp.EmptyResp{},
+		View: Empty(),
+		Doc:  "删除套餐（软删除，仅超级管理员）；仍有用户绑定时拒绝。"},
 	{Group: "plan", Name: "AssociatePlan", From: Internal, Req: req.AssociatePlanReq{}, Resp: resp.EmptyResp{},
 		Doc: "新建用户时绑定套餐：PlanId 为 0 时不绑定；否则到期时间与流量重置时间设为一个周期之后、已用清零（控制台在进程内调用）。"},
 

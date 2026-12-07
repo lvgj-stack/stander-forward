@@ -38,6 +38,9 @@ func ControllerHandlers() rpc.Handlers {
 		"user/EditUser":        rpc.H(editUser),
 
 		"plan/ListPlans":     rpc.H(listPlans),
+		"plan/AddPlan":       rpc.H(addPlan),
+		"plan/EditPlan":      rpc.H(editPlan),
+		"plan/DeletePlan":    rpc.H(deletePlan),
 		"plan/AssociatePlan": rpc.H(associatePlan),
 
 		"data/ReportNetworkTraffic": rpc.H(reportNetworkTraffic),
