@@ -1,153 +1,98 @@
-# stander-forward
+<div align="center">
 
-多节点端口转发系统：在 Web 控制台里管理节点、中转链和转发规则，控制面把配置实时下发到各节点上的 agent，
-用户流量经「入口节点 →（中转链）→ 出口节点」转发到目标服务。本仓库是 mono 仓库，包含控制面（含控制台后端）/ agent、
-Web 控制台和 Kubernetes 部署清单。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/banner-dark.svg">
+  <img src="docs/assets/readme/banner-light.svg" alt="stander-forward: multi-node port forwarding with a web console" width="100%">
+</picture>
+
+English · [简体中文](README.zh-CN.md)
+
+### Build entry → relay → exit forwarding paths across your servers,<br>and manage every node, tunnel and rule from one web console.
+
+[![check](https://img.shields.io/github/actions/workflow/status/lvgj-stack/stander-forward/check.yml?branch=main&label=check)](https://github.com/lvgj-stack/stander-forward/actions/workflows/check.yml)
+[![release](https://img.shields.io/github/v/release/lvgj-stack/stander-forward?label=agent)](https://github.com/lvgj-stack/stander-forward/releases/latest)
+[![Go](https://img.shields.io/github/go-mod/go-version/lvgj-stack/stander-forward?filename=controller%2Fgo.mod)](controller/go.mod)
+[![Vue 3](https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white)](web)
+[![gost v3](https://img.shields.io/badge/engine-gost%20v3-6366f1)](docs/agent.md#转发引擎内置-gost)
+[![Kubernetes](https://img.shields.io/badge/deploy-Kubernetes-326ce5?logo=kubernetes&logoColor=white)](deploy/k8s/README.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[Features](#features) · [How it works](#how-it-works) · [Get started](#get-started) · [Docs](#docs)
+
+</div>
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/dashboard-dark.webp">
+  <img src="docs/assets/readme/dashboard-light.webp" alt="stander-forward console overview: rule, node and tunnel counts, 30-day traffic chart, plan usage, top rules by traffic and node status" width="100%">
+</picture>
+
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/rules-dark.webp">
+        <img src="docs/assets/readme/rules-light.webp" alt="Forwarding rules: each rule shows its path from entry node and port, through a TLS or TCP tunnel, to the target address, with traffic used">
+      </picture>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/nodes-dark.webp">
+        <img src="docs/assets/readme/nodes-light.webp" alt="Nodes: entry and exit nodes with addresses, traffic rate and connection status, each with a one-click install command">
+      </picture>
+    </td>
+  </tr>
+</table>
+
+<p align="center"><sub>Demo mode with made-up data. The console UI is currently in Chinese.</sub></p>
+
+## Features
+
+- **Entry → relay → exit, in a few clicks.** A rule listens on a port of an entry node and forwards, optionally through a tunnel to an exit node, to any `host:port` (IPv4, IPv6 or domain). [Concepts](#how-it-works)
+- **Tunnels and load-balanced groups.** Tunnels are TLS or TCP listeners on exit nodes; group them with weights, failure thresholds and backup tunnels that take over automatically.
+- **Embedded gost v3 with automatic mTLS.** Turn on `--enable-gost` and the agent forwards with gost compiled in. The controller issues the tunnel certificate when a node registers, so there are no certificate files to copy around. [Agent](docs/agent.md#转发引擎内置-gost)
+- **Rules reach the node before the database.** New and edited rules are pushed to the agent first and saved only once the agent accepts them. Each rule has a speed test that reports latency at each hop.
+- **One-line install, safe upgrades.** linux amd64 / arm64, checksum verification, a health check after start and automatic rollback; nodes installed by older scripts upgrade in place. [Agent](docs/agent.md)
+- **Users, plans and per-node rates.** Traffic is metered × each node's rate and counted against the user's plan; regular users only see the nodes, tunnels and rules they've been granted.
+- **One binary, one API spec.** Controller and agent are the same binary. Every API is declared once, and routes, the console allow-list, API docs and frontend types are all derived from it. [Development](docs/development.md#接口只声明一次)
+
+## How it works
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
-  <img alt="stander-forward 系统架构：Web 控制台 → controller（控制台接口 + 控制面）→ MySQL；controller 向入口 / 出口节点 agent 下发规则与中转链，agent 回报注册与流量；客户端流量经入口、出口节点转发到目标服务" src="docs/diagrams/architecture.svg">
+  <img alt="Architecture: web console → controller (console API + control plane) → MySQL; the controller pushes rules and tunnels to agents on entry and exit nodes, agents report registration and traffic; client traffic flows through the entry and exit nodes to the target" src="docs/diagrams/architecture.svg">
 </picture>
 
-## 核心概念
+The **controller** serves the web console and is the control plane. Every server you forward through runs an **agent**, the same binary started with `-a <controller> -k <node key>`. Agents register with their node key, receive rules and tunnels from the controller, and report traffic. User traffic never touches the controller: it goes **client → entry node → (tunnel) → exit node → target**.
 
-| 概念 | 说明 |
+| Concept | Meaning |
 | --- | --- |
-| **节点** | 一台运行 agent 的服务器。在控制台新建节点得到节点 key，agent 用它向控制面注册（`RegisterNode`）并定时上报流量 |
-| **中转链** | 出口节点上的一个监听端口（TCP / TLS），供入口节点把流量转进来；多条中转链可组成**中转链组** |
-| **规则** | 入口节点上的 `ListenPort` → 中转链（可省略，直连）→ `RemoteAddr`。新建 / 修改规则时控制面先下发到 agent，成功后才落库 |
-| **用户 / 套餐** | 普通用户只能看到自己有权限的节点、中转链和规则；流量按节点倍率计入套餐 |
+| **Node** | A server running the agent, either an entry or an exit node. Each node has a key and a traffic rate. |
+| **Tunnel** (relay chain) | A TLS or TCP listener on an exit node that entry nodes forward into. Several tunnels can form a **tunnel group**. |
+| **Rule** | `ListenPort` on an entry node → tunnel (optional; omit for direct) → `RemoteAddr`. |
+| **User / plan** | Users see only what they're granted; traffic counts against their plan. |
 
-controller 和 agent 是**同一个二进制**：不带 `-a` 启动是控制面，带 `-a <控制面地址> -k <节点 key>` 启动是 agent。
+## Get started
 
-## 仓库结构
+- **Just looking?** Run the console with the built-in mock backend, with no database needed: `cd web && pnpm install && (pnpm mock & pnpm dev)`, then sign in as `admin` / `123456`.
+- **Run your own:** deploy the controller and console with Docker images or the [Kubernetes manifests](deploy/k8s/README.md), then add nodes from the console and run the one-line install command on each server. See [Agent](docs/agent.md).
+- **From source:** [development](docs/development.md) · [build and release](docs/deploy.md) · [specs](specs) · [Agent guide](CLAUDE.md)
 
-| 目录 | 内容 | 镜像 |
-| --- | --- | --- |
-| [`controller/`](controller) | 控制面（含登录、用户 / 角色等控制台接口）与 agent（Go / Hertz，module `github.com/Mr-LvGJ/stander`） | `ghcr.io/lvgj-stack/stander-forward` |
-| [`web/`](web) | Web 控制台（Vue 3 + Naive UI） | `ghcr.io/lvgj-stack/stander-forward/web` |
-| [`deploy/`](deploy) | Kubernetes 清单：`k8s/` 生产（固定版本）、`k8s-test/` 测试（跟随 main）、`mysql/` 备份 | — |
-| [`specs/`](specs) | 功能 spec（需求 → 接口 → 设计 → 任务） | — |
-| [`docs/api.md`](docs/api.md) | 接口文档（全部 action、字段、调用方），**由 spec 生成** | — |
+## Docs
 
-每个模块下都有一份 `CLAUDE.md`，写明目录职责和约定，人和 coding agent 都可以从那里开始读。
+The docs are in Chinese: [Agent: install, upgrade, gost and certificates](docs/agent.md) · [Development](docs/development.md) · [Build and release](docs/deploy.md) · [API reference](docs/api.md) · [Production deploy](deploy/k8s/README.md) · [Test environment](deploy/k8s-test/README.md) · [All docs](docs/README.md)
 
-## 本地开发
+## Star History
 
-依赖：Go（版本见 `controller/go.mod`）、Node 22 + pnpm 10、MySQL。
+<a href="https://www.star-history.com/#lvgj-stack/stander-forward&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=lvgj-stack/stander-forward&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=lvgj-stack/stander-forward&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=lvgj-stack/stander-forward&type=Date" />
+  </picture>
+</a>
 
-```bash
-# 1. 控制面 + 控制台接口：:8123（配置模板 controller/etc/stander.example.yaml，建表脚本 controller/scripts/db_init.sql；
-#    登录令牌签名密钥 JWT_SIGNING_KEY 未设置时 make 使用仅限本地的开发密钥）
-cp controller/etc/stander.example.yaml controller/etc/stander.yaml
-make dev-controller
+## License
 
-# 2. 前端：Vite 开发服务器，/api 代理到 localhost:8123（没有后端时可用 cd web && pnpm mock）
-cp web/.env.example web/.env && (cd web && pnpm install)
-make dev-web
-```
-
-`etc/stander.yaml` 和 `.env` 含密钥，已被忽略，不要提交。
-
-## 接入转发节点
-
-在控制台「节点」页新建节点并复制 key，把 [`controller/scripts/install.sh`](controller/scripts/install.sh) 拷到目标服务器上，以 root 运行：
-
-```bash
-bash install.sh <控制面地址:8123> <节点 key> [额外参数，如 --listen-ip / --manager-ip]
-```
-
-脚本下载 release **v1.0.3** 的二进制，并注册为 systemd 服务 `stander-agent`。生产环境的 agent 经
-`stander-gateway` 接入，网关只放行 `RegisterNode` 和 `ReportNetworkTraffic` 两个接口（见 [`deploy/k8s/README.md`](deploy/k8s/README.md)）。
-
-> 已部署的 agent 固定在 v1.0.3。spec 里 `From` 为 `agent` / `controller` 的 action 是线上协议，
-> 不能改名、改字段或改语义；需要新能力时新增 action。
-
-### 转发引擎：内置 gost
-
-agent 默认使用自研的 TCP / TLS 转发实现；加 `--enable-gost` 后改用**内置的 gost v3 引擎**
-（以 Go 库 `github.com/go-gost/x` 的形式编译进 stander，不需要再单独安装 / 运行 gost）。
-
-#### 隧道证书
-
-节点之间 relay+tls 隧道用的证书由**控制面在节点注册时下发**，agent 不再需要本地证书文件：
-
-- 默认：控制面首次启动时自动生成一张自签证书（同时作为 CA），保存在数据库表 `system_settings`
-  （启动时自动建表，数据库账号需要 CREATE 权限）。隧道两端互相校验证书（mTLS），
-  没有这张证书的客户端无法使用 relay 端口。
-- 指定证书：在 `stander.yaml` 里配置 `RelayTLS`（见 [`controller/etc/stander.example.yaml`](controller/etc/stander.example.yaml)），
-  控制面改为下发这份证书。不配 `CAFile` 时与旧版 gost 部署行为一致（系统根证书校验、不开启 mTLS）。
-- 控制面是旧版本、没有下发证书时，agent 退回使用本地文件（下面的 `--gost-*-file` 参数）。
-
-agent 只在启动注册时获取证书，控制面换证书后需要重启所有 agent。
-
-| agent 参数 | 默认值 | 说明 |
-| --- | --- | --- |
-| `--enable-gost` | `false` | 使用内置 gost 引擎转发 |
-| `--gost-cert-file` | `/etc/gost/certFile.pem` | 控制面未下发证书时使用的本地证书 |
-| `--gost-key-file` | `/etc/gost/key.pem` | 同上，私钥 |
-| `--gost-ca-file` | 空 | 同上，CA；留空使用系统根证书 |
-| `--gost-log-level` | `warn` | 内置 gost 的日志级别 |
-
-#### 从旧版本（agent + 独立 gost 进程）升级
-
-分阶段操作，保证升级期间新旧节点的隧道互通，步骤见 [`deploy/k8s/README.md`「升级到内置 gost」](deploy/k8s/README.md#升级到内置-gost一次性)。
-
-## 开发方式
-
-### 接口只声明一次
-
-所有接口都登记在 [`controller/pkg/api/spec/actions.go`](controller/pkg/api/spec/actions.go)，其余部分由它派生：
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/api-spec-dark.svg">
-  <img alt="接口的单一事实来源：spec/actions.go 派生出控制面 / agent 路由（与 handlers.go 实现表一一校验）、控制台 /stander 放行表、docs/api.md 和前端 actions.gen.ts" src="docs/diagrams/api-spec.svg">
-</picture>
-
-- **路由**：`rpc.Mount` 按 spec 把 action 挂到控制面或 agent 上；启动时和单测都会校验 spec 与 `handlers.go` 实现表一一对应、类型一致。
-- **控制台 `/stander/{group}`**（`controller/pkg/console`）：只放行 `From: Web` 的 action，在进程内执行并按 `View` 整理返回结构。加接口时这里不用改。
-- **生成文件**：`make gen` 生成 `docs/api.md` 和 `web/src/api/actions.gen.ts`，`make check` 检查它们是否最新。
-
-所以加 / 改一个接口 = 改 spec + 写 handler + 在实现表登记一行，前端在 `web/src/api/index.ts` 加一行调用即可。
-
-### spec 驱动
-
-非琐碎的改动（新功能、跨模块、协议或数据结构变化）先在 [`specs/`](specs) 写 spec（模板 `specs/_template.md`），
-确认后按任务清单实现，收尾时 `make check` 全绿并把 spec 状态改为「已完成」。在 Claude Code 中可以直接用项目 skill
-`spec` 和 `add-action`。
-
-### 常用命令
-
-| 命令 | 作用 |
-| --- | --- |
-| `make check` | **提交前必跑**，与 CI 的 `check` workflow 一致：生成文件最新 + `go vet` / gofmt + 单测 + 构建 + 前端类型检查 |
-| `make gen` | 改 spec 后重新生成 `docs/api.md` 与 `actions.gen.ts` |
-| `make test` / `vet` / `build` / `web-check` | 单项检查；单测不依赖 MySQL 和外网 |
-| `make dal` | 表结构变化后重新生成 `controller/pkg/model`（需要 MySQL） |
-| `make help` | 列出全部命令 |
-
-## 构建与发布
-
-```bash
-docker build -t stander controller
-docker build -t stander-web web
-```
-
-```
-推送 main ──► GitHub Actions 按目录变化构建镜像（latest + sha-xxxxxxx，amd64 / arm64）
-          ──► 测试环境每 2 分钟检查 latest，有变化自动滚动更新
-          ──► 验证通过后，把 deploy/k8s/kustomization.yaml 的标签改成该 sha，kubectl apply -k deploy/k8s
-```
-
-部署细节：生产见 [`deploy/k8s/README.md`](deploy/k8s/README.md)，测试环境见 [`deploy/k8s-test/README.md`](deploy/k8s-test/README.md)，
-数据库备份见 [`deploy/mysql/README.md`](deploy/mysql/README.md)。
-
-## 历史
-
-本仓库由三个仓库合并而来，原提交历史均已保留：
-
-- `controller/`：原 stander-forward（即本仓库），agent 安装脚本使用的 release v1.0.3 不变
-- `admin/`：原 [lvgj-stack/naive-admin-go](https://github.com/lvgj-stack/naive-admin-go)（已归档），已合并进控制面（`controller/pkg/console`，见 [spec 0003](specs/0003-merge-admin-into-controller.md)）
-- `web/`：原 [lvgj-stack/stander-web](https://github.com/lvgj-stack/stander-web)（已归档）
-
-README 中的架构图源文件在 [`docs/diagrams/`](docs/diagrams)（`*.html`，浅色 / 深色各一份），SVG 由其导出。
+stander-forward is licensed under the [MIT License](LICENSE).
