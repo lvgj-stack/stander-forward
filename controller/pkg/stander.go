@@ -46,6 +46,7 @@ func RunAgent(c *config.Config) {
 	req.Ipv6 = utils.GetOutBoundIPv6()
 	req.IP = req.Ipv4
 	req.PreferIpv6 = c.Agent.PreferIpv6
+	req.WantRelayTLS = true
 
 	if c.Agent.Port != 0 {
 		req.Port = c.Agent.Port

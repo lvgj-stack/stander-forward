@@ -23,7 +23,7 @@
 | node | [DeleteNode](#deletenode-controller) | web → controller | `Result.ID` | 删除节点及其授权关系（需要节点权限）。 |
 | node | [ListNodeChainRelationShips](#listnodechainrelationships-controller) | web → controller | `Result.Chains` | 列出某个入口节点可用的中转链；IEPL 节点返回空。 |
 | node | [GetNodePermissions](#getnodepermissions-controller) | web → controller | `Result` | 返回当前用户有权限的节点 ID 列表。 |
-| node | [RegisterNode](#registernode-controller) | agent → controller | — | agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该节点上应运行的中转链与规则，以及 relay+tls 隧道证书 RelayTLS（新增可选字段，旧 agent 忽略）。 |
+| node | [RegisterNode](#registernode-controller) | agent → controller | — | agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该节点上应运行的中转链与规则，以及 relay+tls 隧道证书 RelayTLS（新增可选字段，仅当请求带 WantRelayTLS=true 时返回；v1.0.3 不带，拿不到私钥）。 |
 | chain | [ListChains](#listchains-controller) | web → controller | `{pageData: Result.Chains, total: Result.TotalCount}` | 分页查询当前用户可见的中转链。 |
 | chain | [AddChain](#addchain-controller) | web → controller | `Result` | 在节点上新建中转链（同节点同端口首次创建时通知 agent 监听）。 |
 | chain | [EditChain](#editchain-controller) | web → controller | `null` | 修改中转链名称（需要中转链权限）。 |
@@ -178,7 +178,7 @@
 
 `POST /api/v1/node?Action=RegisterNode` · agent → controller
 
-agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该节点上应运行的中转链与规则，以及 relay+tls 隧道证书 RelayTLS（新增可选字段，旧 agent 忽略）。
+agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该节点上应运行的中转链与规则，以及 relay+tls 隧道证书 RelayTLS（新增可选字段，仅当请求带 WantRelayTLS=true 时返回；v1.0.3 不带，拿不到私钥）。
 
 **请求** `req.RegisterNodeReq`
 
@@ -190,6 +190,7 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 | `Ipv6` | `string` |  |
 | `PreferIpv6` | `bool` |  |
 | `ManagerIp` | `string` |  |
+| `WantRelayTLS` | `bool` |  |
 
 **响应 Result** `resp.RegisterNodeResp`
 

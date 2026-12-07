@@ -131,9 +131,7 @@ func registerNode(ctx context.Context, c *app.RequestContext, r *req.RegisterNod
 			ChainAddr:  chainAddrOf(&rule.Chain),
 		})
 	}
-	if b := relaytls.Current(); b != nil {
-		res.RelayTLS = &resp.RelayTLSVO{CA: b.CA, Cert: b.Cert, Key: b.Key, ServerName: b.ServerName}
-	}
+	res.RelayTLS = relayTLSFor(r, relaytls.Current())
 
 	_, err = dal.Node.WithContext(ctx).Where(dal.Node.Key.Eq(key)).Updates(entity.Node{
 		IP:        &clientIP,
@@ -243,4 +241,12 @@ func getNodePermissions(ctx context.Context, c *app.RequestContext, _ *req.Empty
 	var ids []int64
 	err := dal.Node.WithContext(ctx).Select(dal.Node.ID).Scan(&ids)
 	return ids, err
+}
+
+// relayTLSFor 只给声明了 WantRelayTLS 的 agent 下发隧道证书。
+func relayTLSFor(r *req.RegisterNodeReq, b *relaytls.Bundle) *resp.RelayTLSVO {
+	if !r.WantRelayTLS || b == nil {
+		return nil
+	}
+	return &resp.RelayTLSVO{CA: b.CA, Cert: b.Cert, Key: b.Key, ServerName: b.ServerName}
 }

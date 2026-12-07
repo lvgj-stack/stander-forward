@@ -32,15 +32,20 @@
 | R4 | 当 `stander.yaml` 配置 `RelayTLS` 时，应下发该证书；未配 `CAFile` 时不开启 mTLS、用系统根证书校验对端（与旧 gost 一致） | `TestLoadFiles`；集群手工验证 |
 | R5 | 当 agent 注册时，`RegisterNode` 响应应携带 `RelayTLS`；agent 用它建隧道，下发了 CA 时 relay 端口拒绝没有该 CA 证书的客户端 | `TestRelayTLSServerRequiresClientCert`；集群手工验证 |
 | R6 | 当控制面未下发证书（旧控制面 / 证书初始化失败）时，agent 应退回本地 `--gost-cert-file` 等文件；控制面证书初始化失败不应导致控制面退出 | 集群手工验证 |
-| R7 | 注册响应中的私钥不得出现在 agent / 控制面日志中 | 集群手工验证（`grep -c "PRIVATE KEY"`） |
+| R7 | 注册响应中的私钥不得出现在 agent / 控制面日志中；只给声明 `WantRelayTLS` 的新 agent 下发（v1.0.3 会整体打印注册响应） | `TestRelayTLSFor`；集群手工验证（`grep -c "PRIVATE KEY"`） |
 | R8 | 已部署的 v1.0.3 agent 在新控制面下行为不变 | 兼容性分析（下文） |
 
 ## 接口变更
 
-修改（新增可选响应字段）：
+修改（新增可选请求 / 响应字段）：
 
 ```go
 {Group: "node", Name: "RegisterNode", From: Agent, Req: req.RegisterNodeReq{}, Resp: resp.RegisterNodeResp{}, ...}
+
+type RegisterNodeReq struct {
+	...
+	WantRelayTLS bool `json:"WantRelayTLS,omitempty"` // 新增：新 agent 恒为 true，控制面据此才返回 RelayTLS
+}
 
 type RegisterNodeResp struct {
 	Chains   []*ChainVO
@@ -64,7 +69,8 @@ type RelayTLSVO struct {
 
 兼容性：
 
-- `RegisterNode` 只新增可选字段：v1.0.3 agent 解析 JSON 时忽略未知字段；新 agent 连旧控制面时字段为空，退回本地证书。
+- `RegisterNode` 只新增可选字段：新 agent 连旧控制面时 `WantRelayTLS` 被忽略、`RelayTLS` 为空，退回本地证书。
+  v1.0.3 agent 不带 `WantRelayTLS`，控制面不给它下发证书——v1.0.3 会把注册响应原样打进日志（测试环境实测），否则私钥会落到所有旧节点的日志里。
 - `ObserverNetworkTraffic` 的调用方是**同一台节点上**的外部 gost 进程，不是控制面与 agent 之间的协议：
   v1.0.3 agent 自带该接口，不受影响；新 agent 内置 gost、不再有外部 gost 调用它。保留它只会留下一个免鉴权、可伪造流量计费的入口，因此删除。
   `spec.Gost` 调用方随之删除，agent 侧所有接口统一校验 `X-Key`。
@@ -112,4 +118,7 @@ type RelayTLSVO struct {
   注意：本地也没有证书时，agent 在 `InitAgent` 创建 TLS 链路失败后 panic（`InitAgent` 既有行为：任一规则失败即 panic），本 spec 未改变。
 - R7：修复前 agent 日志含 2 处私钥；修复后 agent / 控制面日志均为 0。
 - R8：v1.0.3 agent 不解析 `RelayTLS`；控制面其余 `From: Agent` 接口未变。
+- 合并后测试环境复验（sha-5e9df11）发现 v1.0.3 会把注册响应（含私钥）整体打印两次，补充 `WantRelayTLS` 门控（R7），见下方发布记录。
+- 附带发现（与本 spec 无关、未修改）：原生模式 `TLSConnector` 硬编码的 `byte.gs` 证书（`pkg/common/connector.go`，ZeroSSL）
+  已于 2025-03-28 过期，原生模式 TLS 链路因此不通（v1.0.3 同样）；需要另开 spec 让原生模式也改用下发证书。
 - 以上集群验证基于整合 main（0001 接口层重构）之前的实现；整合后的代码经 `make check` 与本地端到端（假控制面 + 真实二进制）复验，待合并后在测试环境再跑一遍。

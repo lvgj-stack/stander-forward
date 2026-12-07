@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/Mr-LvGJ/stander/pkg/model/entity"
+	"github.com/Mr-LvGJ/stander/pkg/relaytls"
+	"github.com/Mr-LvGJ/stander/pkg/service/req"
 )
 
 func TestPageOf(t *testing.T) {
@@ -38,5 +40,19 @@ func TestAddPeriod(t *testing.T) {
 		if got := addPeriod(base, c.period, c.n, c.days); !got.Equal(c.want) {
 			t.Errorf("addPeriod(%v, %d, %d) = %v, want %v", c.period, c.n, c.days, got, c.want)
 		}
+	}
+}
+
+func TestRelayTLSFor(t *testing.T) {
+	b := &relaytls.Bundle{CA: "ca", Cert: "cert", Key: "key", ServerName: "stander-relay"}
+	if got := relayTLSFor(&req.RegisterNodeReq{}, b); got != nil {
+		t.Fatalf("agent without WantRelayTLS (v1.0.3) must not receive the key: %+v", got)
+	}
+	if got := relayTLSFor(&req.RegisterNodeReq{WantRelayTLS: true}, nil); got != nil {
+		t.Fatalf("no bundle: %+v", got)
+	}
+	got := relayTLSFor(&req.RegisterNodeReq{WantRelayTLS: true}, b)
+	if got == nil || got.Key != "key" || got.CA != "ca" || got.ServerName != "stander-relay" {
+		t.Fatalf("unexpected: %+v", got)
 	}
 }
