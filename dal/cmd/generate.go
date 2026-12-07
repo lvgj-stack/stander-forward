@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+
 	"strings"
 
 	"github.com/heyhip/frog"
@@ -16,10 +18,12 @@ import (
 func main() {
 	var DB *gorm.DB
 
+	// 数据库连接从环境变量读取，例如：
+	// STANDER_DB_USER=root STANDER_DB_PASSWORD=xxx STANDER_DB_ADDR=127.0.0.1:3306 go run ./dal/cmd
 	model.InitMysql(&config.Database{
-		Username: "root",
-		Password: "***REMOVED***",
-		Addr:     "alihk.byte.gs:3306",
+		Username: os.Getenv("STANDER_DB_USER"),
+		Password: os.Getenv("STANDER_DB_PASSWORD"),
+		Addr:     os.Getenv("STANDER_DB_ADDR"),
 		DBName:   "stander",
 	})
 	DB = model.GetDb()
