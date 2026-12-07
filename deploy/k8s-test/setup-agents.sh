@@ -6,10 +6,11 @@ NS=stander-forward-test
 if kubectl -n $NS get secret test-agent-keys >/dev/null 2>&1; then
   echo "test-agent-keys 已存在，跳过"; exit 0
 fi
+TOKEN=$(kubectl -n $NS get secret stander-secrets -o jsonpath='{.data.INTERNAL_TOKEN}' | base64 -d)
 add() { # name type rate
   kubectl -n $NS run "addnode-$1" --rm -i --quiet --restart=Never --image=curlimages/curl:8.11.1 -- \
     curl -fsS -X POST "http://stander-controller:8123/api/v1/node?Action=AddNode" \
-    -H 'Content-Type: application/json' -H 'X-Role-Id: SUPER_ADMIN' -H 'X-User-Id: 1' \
+    -H 'Content-Type: application/json' -H 'X-Role-Id: SUPER_ADMIN' -H 'X-User-Id: 1' -H "X-Internal-Token: $TOKEN" \
     -d "{\"NodeName\":\"$1\",\"NodeType\":\"$2\",\"Rate\":$3}" | sed -E 's/.*"Key":"([^"]+)".*/\1/'
 }
 IN=$(add test-in inbound 1)

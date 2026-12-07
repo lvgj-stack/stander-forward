@@ -38,7 +38,8 @@
 ```bash
 # 1. 数据库：创建 stander_test 库和账号（从生产库复制后清空 nodes / chains / chain_groups / rules
 #    / node_chain_mappings / user_role_chain_mappings / user_role_node_mappings）
-# 2. Secret：stander-secrets（stander.yaml、Mysql、JWT_SIGNING_KEY）和 ghcr，格式同生产
+# 2. Secret：stander-secrets（stander.yaml、Mysql、JWT_SIGNING_KEY、INTERNAL_TOKEN）和 ghcr，格式同生产；
+#    INTERNAL_TOKEN 不要和生产相同
 kubectl apply -k deploy/k8s-test
 sh deploy/k8s-test/setup-agents.sh     # 创建 test-in / test-out 节点，密钥写入 Secret test-agent-keys
 ```

@@ -29,11 +29,16 @@ stander 控制面的 `/api/v1/*` 没有鉴权，直接信任请求头 `X-Role-Id
 以超级管理员身份列出节点密钥、增删规则。agent 只需要调用两个接口，所以网关只放行它们，并把查询参数强制改写成
 固定值，防止用重复参数或编码参数绕过检查；其他请求一律返回 403。控制面本身只在集群内可访问。
 
+集群内部还有第二道防线：控制面要求所有 `/api/v1` 请求带 `X-Internal-Token`（值来自 Secret
+`stander-secrets` 的 `INTERNAL_TOKEN`，只有 naive-admin-go 持有）。只有 agent 用的 `RegisterNode` 和
+`ReportNetworkTraffic` 不需要它，这两个接口靠节点密钥鉴权。集群网络插件是 flannel，不执行 NetworkPolicy，
+所以不能靠网络隔离挡住其他命名空间（例如测试环境）的 Pod。
+
 ## 部署步骤
 
 ```bash
 cd deploy/k8s
-cp secret.example.yaml secret.yaml     # 填入 MySQL 地址、账号密码和新的 JWT 密钥（secret.yaml 已被忽略）
+cp secret.example.yaml secret.yaml     # 填入 MySQL 地址、账号密码、新的 JWT 密钥和内部令牌（secret.yaml 已被忽略）
 kubectl apply -f namespace.yaml
 kubectl apply -f secret.yaml
 kubectl apply -k .
@@ -69,6 +74,10 @@ location / {
 - **apiserver 6443**：k8s-01 的 eth0 上只允许白名单 IP 访问 6443（`/usr/local/sbin/k8s-api-allowlist.sh`，
   systemd 服务 `k8s-api-allowlist`）。新增来源 IP：编辑脚本里的 `ALLOW4`，然后 `systemctl restart k8s-api-allowlist`；
   临时也可以用 `ssh -L 6443:10.200.0.1:6443 root@142.91.101.212` 走隧道。
+
+## 数据库备份
+
+见 [`../mysql`](../mysql)：每天在 k8s-02 上逐库导出，保留 14 天。
 
 ## 回滚到旧控制面
 

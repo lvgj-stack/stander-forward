@@ -41,6 +41,10 @@ func DoRequest[T any](ctx *gin.Context, method, group, action string, request an
 	}
 	req.Header.Set("X-User-Id", strconv.Itoa(ctx.GetInt("uid")))
 	req.Header.Set("X-Role-Id", ctx.GetString("roleId"))
+	// 控制面信任上面两个请求头，只接受带内部令牌的调用（与控制面的 STANDER_INTERNAL_TOKEN 相同）
+	if token := os.Getenv("STANDER_INTERNAL_TOKEN"); token != "" {
+		req.Header.Set("X-Internal-Token", token)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	res, err := client.Do(req)
 	if err != nil {
