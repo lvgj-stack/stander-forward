@@ -145,7 +145,11 @@ const ListRuleOrderRangeTraffic = "range_traffic"
   - `MOCK_STATS_FAIL=1`：列表照常显示，流量与实时列为「—」，悬浮提示为「时间段统计暂不可用」+ 累计计费，无错误弹窗；
   - 乱序：「近 30 天」请求延迟 1.5 秒、期间切到「今天」→ 修复前表头停在「近 30 天」，修复后为「今天」且 loading 结束；
   - 390px：时间范围与日期选择随筛选控件换行，页面无横向滚动（`scrollWidth = 390`）。
-- R10：**待测试环境验证**。部署后在规则页选「昨天」（浏览器 UTC+8），点「流量」表头降序，取第一条规则 id，核对：
-  `SELECT SUM(billed_bytes) FROM rule_traffic_hourly WHERE rule_id = ? AND hour >= 'D-1 16:00:00' AND hour < 'D 16:00:00'`（D 为昨天日期）等于大数字，
-  且按同样条件 `GROUP BY rule_id ORDER BY 1 DESC` 的顺序与页面一致。
+- R10：通过（2026-12-07，sha-c786a0a，经 `/api/v1` 以超级管理员调用，与按 UTC 换算的 SQL 对比；页面本身未在真实环境打开，前端产物已确认包含新代码）。
+  1. 测试环境（库里原本没有规则）：在 test-in 临时建 3 条直连规则，集群内分别发 30 / 6 / 0 次 HTTP 请求，小时行为 34740 / 6948 / 无。
+     「今天」`[12-07 00:00, 12-08 00:00)`（CST）降序 a、b、c，升序相反，`PageNo=2, PageSize=2` 为 c，近 24 小时同序；
+     「昨天」三条都为 0，按 ID 降序；只传 `To` 报「查询时间段不合法」；`ListRuleStats` 与 SQL 逐条一致（34740 / 6948 / 0）。验证后已删除临时规则。
+  2. 生产：小时表只有 12-07（CST）的数据。「昨天」22 条规则都为 0，顺序与 SQL（`ORDER BY billed DESC, id DESC`）一致；
+     「今天」22 条规则的排序与 SQL 完全一致（最大 1098：1007268765），`ListRuleStats` 的计费流量与 SQL 逐条相等，合计 3134194299
+     （比小时表当天合计少 16351，是已删除规则的数据，列表不含已删除规则，符合预期）。
 - `make gen && make check` 全绿（本机未安装 shellcheck，该步跳过，由 CI 执行；本 spec 未改脚本）。
