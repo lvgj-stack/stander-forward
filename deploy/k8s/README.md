@@ -64,8 +64,8 @@ location / {
 - **单副本**：stander-controller 内置流量周期重置的定时任务，只能运行 1 个副本。
 - **时区**：旧控制面运行在 UTC，数据库连接使用 `loc=Local`，所以控制面 Pod 设置 `TZ=UTC` 保持时间一致。
 - **控制面调用 agent**：控制面会主动连接各 agent 的管理端口（默认 18123）下发规则，集群需要能访问外网。
-- **更新镜像**：清单使用 `latest` 并设置了 `imagePullPolicy: Always`，CI 构建完成后执行
-  `kubectl -n stander-forward rollout restart deploy/<名称>` 即可；也可以在 `kustomization.yaml` 里固定 `sha-xxxxxxx` 标签。
+- **更新镜像**：生产在 `kustomization.yaml` 里固定 `sha-xxxxxxx` 标签。新代码推送后先自动部署到测试环境
+  （见 [`../k8s-test`](../k8s-test)），验证通过后修改标签并 `kubectl apply -k deploy/k8s` 发布。
 - **apiserver 6443**：k8s-01 的 eth0 上只允许白名单 IP 访问 6443（`/usr/local/sbin/k8s-api-allowlist.sh`，
   systemd 服务 `k8s-api-allowlist`）。新增来源 IP：编辑脚本里的 `ALLOW4`，然后 `systemctl restart k8s-api-allowlist`；
   临时也可以用 `ssh -L 6443:10.200.0.1:6443 root@142.91.101.212` 走隧道。

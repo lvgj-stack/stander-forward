@@ -13,7 +13,8 @@
 | [`controller/`](controller) | stander 控制面与 agent（Go 模块 `github.com/Mr-LvGJ/stander`） | `ghcr.io/lvgj-stack/stander-forward` |
 | [`admin/`](admin) | 管理后端：登录鉴权、用户 / 角色，代理控制面接口 | `ghcr.io/lvgj-stack/stander-forward/admin` |
 | [`web/`](web) | Web 控制台 | `ghcr.io/lvgj-stack/stander-forward/web` |
-| [`deploy/k8s/`](deploy/k8s) | Kubernetes 部署清单与说明 | — |
+| [`deploy/k8s/`](deploy/k8s) | 生产环境 Kubernetes 清单（固定镜像版本） | — |
+| [`deploy/k8s-test/`](deploy/k8s-test) | 测试环境（跟随 main 自动更新，含测试 agent） | — |
 
 ## 本地开发
 
@@ -36,7 +37,8 @@ docker build -f admin/Dockerfile -t naive-admin-go .   # 上下文是仓库根�
 docker build -t stander-web web
 ```
 
-推送到 `main` 时，`.github/workflows/` 下的 workflow 按目录变化分别构建并推送镜像。
+推送到 `main` 时，`.github/workflows/` 下的 workflow 按目录变化分别构建并推送镜像，测试环境随后自动更新；
+生产发布流程见 [`deploy/k8s-test/README.md`](deploy/k8s-test/README.md)。
 
 ## 历史
 

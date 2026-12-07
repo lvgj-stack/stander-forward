@@ -1,0 +1,41 @@
+# 测试环境：在生产清单基础上改为 stander-forward-test 命名空间，镜像跟随 main 分支的 latest。
+#   kubectl apply -k deploy/k8s-test
+# 不包含 stander-gateway（测试 agent 在集群内直接连控制面），额外包含两个测试 agent 和自动更新镜像的 CronJob。
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: stander-forward-test
+resources:
+  - ../k8s
+  - agents.yaml
+  - image-updater.yaml
+images:
+  - { name: ghcr.io/lvgj-stack/stander-forward, newTag: latest }
+  - { name: ghcr.io/lvgj-stack/stander-forward/admin, newTag: latest }
+  - { name: ghcr.io/lvgj-stack/stander-forward/web, newTag: latest }
+labels:
+  - pairs: { env: test }
+    includeSelectors: false
+patches:
+  - target: { name: stander-gateway }
+    patch: |
+      $patch: delete
+      kind: Any
+      metadata: { name: stander-gateway }
+  - target: { kind: Namespace }
+    patch: |
+      - op: replace
+        path: /metadata/name
+        value: stander-forward-test
+  - target: { kind: Deployment, name: naive-admin-go }
+    patch: |
+      - op: replace
+        path: /spec/template/spec/containers/0/env/1/value
+        value: http://stander-controller.stander-forward-test.svc.cluster.local:8123
+  - target: { kind: Deployment, name: stander-web }
+    patch: |
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: naive-admin-go.stander-forward-test.svc.cluster.local:8085
+      - op: replace
+        path: /spec/template/spec/containers/0/ports/0/hostPort
+        value: 30081

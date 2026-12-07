@@ -1,0 +1,80 @@
+# 每 2 分钟检查一次 ghcr 上 latest 标签的 digest，有变化就滚动更新对应 Deployment。
+# 只在 stander-forward-test 命名空间内有权限，不影响生产。
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: image-updater }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: image-updater }
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: image-updater }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: image-updater }
+subjects:
+  - { kind: ServiceAccount, name: image-updater }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: image-updater }
+data:
+  # 格式：deployment 镜像仓库路径（latest 标签）
+  targets: |
+    stander-controller lvgj-stack/stander-forward
+    test-agent-in      lvgj-stack/stander-forward
+    test-agent-out     lvgj-stack/stander-forward
+    naive-admin-go     lvgj-stack/stander-forward/admin
+    stander-web        lvgj-stack/stander-forward/web
+  update.sh: |
+    #!/bin/sh
+    set -u
+    ACCEPT="application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json"
+    while read -r deploy repo; do
+      [ -z "$deploy" ] && continue
+      token=$(curl -fsS "https://ghcr.io/token?scope=repository:${repo}:pull" | jq -r .token) || { echo "$deploy: token 获取失败"; continue; }
+      digest=$(curl -fsSI -H "Authorization: Bearer $token" -H "Accept: $ACCEPT" \
+        "https://ghcr.io/v2/${repo}/manifests/latest" | awk 'tolower($1)=="docker-content-digest:"{print $2}' | tr -d '\r')
+      [ -z "$digest" ] && { echo "$deploy: digest 获取失败"; continue; }
+      current=$(kubectl get deploy "$deploy" -o jsonpath='{.spec.template.metadata.annotations.stander/image-digest}')
+      if [ "$current" != "$digest" ]; then
+        echo "$deploy: ${current:-<none>} -> $digest，滚动更新"
+        kubectl patch deploy "$deploy" --type merge \
+          -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"stander/image-digest\":\"$digest\"}}}}}"
+      else
+        echo "$deploy: 已是最新 $digest"
+      fi
+    done < /config/targets
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: image-updater }
+spec:
+  schedule: "*/2 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 100
+      template:
+        spec:
+          serviceAccountName: image-updater
+          restartPolicy: Never
+          containers:
+            - name: updater
+              image: alpine/k8s:1.31.4
+              command: ["sh", "/config/update.sh"]
+              volumeMounts:
+                - { name: config, mountPath: /config }
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits: { memory: 128Mi }
+          volumes:
+            - name: config
+              configMap: { name: image-updater }
