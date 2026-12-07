@@ -85,13 +85,14 @@ function writeQuery() {
   router.replace({ query })
 }
 
-/* ---------- 下拉选项：入口节点与规则，页面加载时取一次 ---------- */
+/* ---------- 下拉选项：节点与规则，页面加载时取一次 ---------- */
 const nodes = ref<StanderNode[]>([])
 const rules = ref<Rule[]>([])
 const ruleById = computed(() => new Map(rules.value.map((r) => [r.id, r])))
 const nodeName = (id?: number) => nodes.value.find((n) => n.id === id)?.nodeName || (id ? `节点 #${id}` : '—')
+// 出口节点上也可以建直连规则，所以列出全部节点
 const nodeOptions = computed<SelectOption[]>(() =>
-  nodes.value.filter((n) => n.nodeType === 'inbound').map((n) => ({ label: n.nodeName || `#${n.id}`, value: n.id })),
+  nodes.value.map((n) => ({ label: n.nodeName || `#${n.id}`, value: n.id })),
 )
 const ruleOptions = computed<SelectOption[]>(() =>
   rules.value

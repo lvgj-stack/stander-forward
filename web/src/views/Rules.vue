@@ -66,7 +66,7 @@ async function loadFilterOptions() {
   filterUsers.value = users
 }
 const nodeFilterOptions = computed<SelectOption[]>(() =>
-  inbounds.value.map((n) => ({ label: n.nodeName || `#${n.id}`, value: n.id })),
+  ruleNodes.value.map((n) => ({ label: n.nodeName || `#${n.id}`, value: n.id })),
 )
 const chainFilterOptions = computed<SelectOption[]>(() => [
   { label: '直连', value: RULE_DIRECT },
@@ -109,7 +109,8 @@ const show = ref(false)
 const saving = ref(false)
 const editing = ref<Rule | null>(null)
 const formRef = ref<FormInst | null>(null)
-const inbounds = ref<StanderNode[]>([])
+// 规则可以建在入口节点上，也可以建在出口节点上（仅直连，历史上一直支持），所以取全部节点
+const ruleNodes = ref<StanderNode[]>([])
 const nodeChains = ref<Chain[]>([])
 const chainsLoading = ref(false)
 const form = reactive({
@@ -134,25 +135,36 @@ const formRules: FormRules = {
   },
 }
 
-const inboundOptions = computed<SelectOption[]>(() =>
-  inbounds.value.map((n) => ({
-    label: `${n.nodeName}${nodeAddress(n) ? ' · ' + nodeAddress(n) : '（未接入）'}`,
-    value: n.id,
-    disabled: !nodeAddress(n),
-  })),
+const nodeOption = (n: StanderNode): SelectOption => ({
+  label: `${n.nodeName}${nodeAddress(n) ? ' · ' + nodeAddress(n) : '（未接入）'}`,
+  value: n.id,
+  disabled: !nodeAddress(n),
+})
+const ruleNodeOptions = computed<SelectOption[]>(() =>
+  [
+    { type: 'group', label: '入口节点', key: 'inbound', children: ruleNodes.value.filter((n) => n.nodeType !== 'outbound').map(nodeOption) },
+    { type: 'group', label: '出口节点 · 仅直连', key: 'outbound', children: ruleNodes.value.filter((n) => n.nodeType === 'outbound').map(nodeOption) },
+  ].filter((g) => g.children.length),
 )
-const chainOptions = computed<SelectOption[]>(() => [
-  { label: '不使用隧道（入口直连目标）', value: 0, disabled: !!editing.value },
-  ...nodeChains.value.map((c) => ({ label: `${c.chainName} · ${c.protocol} · ${c.node?.nodeName ?? ''}`, value: c.id })),
-])
-const selectedInbound = computed(() => inbounds.value.find((n) => n.id === form.NodeId))
+const selectedNode = computed(() => ruleNodes.value.find((n) => n.id === form.NodeId))
+/** 出口节点上的规则只做直连：不拉隧道，隧道固定为「不使用」 */
+const onExitNode = computed(() => selectedNode.value?.nodeType === 'outbound')
+const chainOptions = computed<SelectOption[]>(() =>
+  onExitNode.value
+    ? [{ label: '不使用隧道（出口节点仅支持直连）', value: 0 }]
+    : [
+        { label: '不使用隧道（入口直连目标）', value: 0, disabled: !!editing.value },
+        ...nodeChains.value.map((c) => ({ label: `${c.chainName} · ${c.protocol} · ${c.node?.nodeName ?? ''}`, value: c.id })),
+      ],
+)
 const selectedChain = computed(() => nodeChains.value.find((c) => c.id === form.ChainId))
 
 watch(
   () => form.NodeId,
   async (id) => {
     nodeChains.value = []
-    if (!id) return
+    if (!editing.value) form.ChainId = 0 // 换了节点，之前选的隧道不一定还可用
+    if (!id || onExitNode.value) return
     chainsLoading.value = true
     try {
       nodeChains.value = (await nodeApi.chains(id)) || []
@@ -164,9 +176,9 @@ watch(
   },
 )
 
-async function loadInbounds() {
+async function loadRuleNodes() {
   try {
-    inbounds.value = (await nodeApi.list({ PageNo: -1, nodeType: 'inbound' })).pageData || []
+    ruleNodes.value = (await nodeApi.list({ PageNo: -1 })).pageData || []
   } catch (e: any) {
     message.error(e.message)
   }
@@ -176,7 +188,7 @@ function openCreate() {
   editing.value = null
   Object.assign(form, { RuleName: '', NodeId: null, ChainId: 0, ListenPort: null, RemoteAddr: '' })
   show.value = true
-  loadInbounds()
+  loadRuleNodes()
 }
 function openEdit(r: Rule) {
   editing.value = r
@@ -188,7 +200,7 @@ function openEdit(r: Rule) {
     RemoteAddr: r.remoteAddr || '',
   })
   show.value = true
-  loadInbounds()
+  loadRuleNodes()
 }
 
 async function submit() {
@@ -370,7 +382,7 @@ const columns: DataTableColumns<Rule> = [
 
 onMounted(() => {
   load()
-  loadInbounds()
+  loadRuleNodes()
   loadFilterOptions()
   if (route.query.create) openCreate()
 })
@@ -434,14 +446,14 @@ onMounted(() => {
         <NFormItem label="规则名称" path="RuleName"><NInput v-model:value="form.RuleName" placeholder="例如：游戏加速-东京" /></NFormItem>
         <div class="row2">
           <NFormItem label="入口节点" path="NodeId">
-            <NSelect v-model:value="form.NodeId" :options="inboundOptions" filterable placeholder="选择入口节点" :disabled="!!editing" />
+            <NSelect v-model:value="form.NodeId" :options="ruleNodeOptions" filterable placeholder="选择入口节点" :disabled="!!editing" />
           </NFormItem>
           <NFormItem label="监听端口" path="ListenPort">
             <NInputNumber v-model:value="form.ListenPort" :min="1" :max="65535" :show-button="false" placeholder="1-65535" style="width: 100%" />
           </NFormItem>
         </div>
         <NFormItem label="中转隧道">
-          <NSelect v-model:value="form.ChainId" :options="chainOptions" :loading="chainsLoading" :disabled="!form.NodeId" placeholder="先选择入口节点" />
+          <NSelect v-model:value="form.ChainId" :options="chainOptions" :loading="chainsLoading" :disabled="!form.NodeId || onExitNode" placeholder="先选择入口节点" />
         </NFormItem>
         <NFormItem label="目标地址" path="RemoteAddr">
           <NInput v-model:value="form.RemoteAddr" placeholder="例如 203.0.113.8:443 或 example.com:443" class="mono" />
@@ -450,8 +462,8 @@ onMounted(() => {
       <div class="preview">
         <div class="muted" style="font-size: 12px; margin-bottom: 8px">链路预览</div>
         <RoutePath
-          :entry="selectedInbound?.nodeName || '入口节点'"
-          :entry-addr="nodeAddress(selectedInbound)"
+          :entry="selectedNode?.nodeName || '入口节点'"
+          :entry-addr="nodeAddress(selectedNode)"
           :port="form.ListenPort || undefined"
           :chain="selectedChain?.chainName"
           :chain-proto="selectedChain?.protocol"

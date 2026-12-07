@@ -291,11 +291,9 @@ const columns: DataTableColumns<StanderNode> = [
       h(NSpace, { size: 4, wrap: false }, () => [
         h(NButton, { size: 'small', quaternary: true, type: 'primary', disabled: !r.key, onClick: () => (install.value = { key: r.key!, name: r.nodeName }) },
           { icon: () => h(NIcon, { component: Terminal2 }), default: () => '安装' }),
-        // 流量按入口节点统计（spec 0015），出口节点上没有规则
-        r.nodeType === 'inbound'
-          ? h(NButton, { size: 'small', quaternary: true, onClick: () => router.push({ name: 'traffic', query: { node: r.id } }) },
-              { icon: () => h(NIcon, { component: ChartBar }), default: () => '流量' })
-          : null,
+        // 流量按规则所在节点统计（spec 0015）；出口节点上也可以有直连规则
+        h(NButton, { size: 'small', quaternary: true, onClick: () => router.push({ name: 'traffic', query: { node: r.id } }) },
+          { icon: () => h(NIcon, { component: ChartBar }), default: () => '流量' }),
         h(NButton, { size: 'small', quaternary: true, onClick: () => openEdit(r) },
           { icon: () => h(NIcon, { component: Pencil }), default: () => '编辑' }),
         h(NPopconfirm, { onPositiveClick: () => remove(r) }, {
