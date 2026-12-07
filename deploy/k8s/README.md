@@ -11,8 +11,8 @@ MySQL（`mysql.mysql.svc.cluster.local:3306`，专用账号 `stander_forward`，
                                                                    stander-controller ──► MySQL
                                                                             ▲
   转发 agent ──► sf.byte.gs:8123 (hostPort) ──► stander-gateway (nginx) ────┘
-     │                           只放行 RegisterNode / ReportNetworkTraffic  ▲
-     └─(v1.1.0+) https://sf.byte.gs/api/v1/{node,data} ──► 宿主机 nginx ─────┘
+     │                只放行 RegisterNode / ReportNetworkTraffic / ReportStats / agent/ws  ▲
+     └─(v1.1.0+) https://sf.byte.gs/api/v1/{node,data,agent/ws} ──► 宿主机 nginx ─────┘
 ```
 
 | 组件 | 镜像 | 暴露方式 |
@@ -27,7 +27,7 @@ MySQL（`mysql.mysql.svc.cluster.local:3306`，专用账号 `stander_forward`，
 
 stander 控制面的 `/api/v1/*` 没有鉴权，直接信任请求头 `X-Role-Id`。如果把它直接暴露到公网，任何人都能
 以超级管理员身份列出节点密钥、增删规则。agent 只需要调用 `RegisterNode`、`ReportNetworkTraffic`、`ReportStats`（spec 0011），所以网关只放行它们，并把查询参数强制改写成
-固定值，防止用重复参数或编码参数绕过检查；其他请求一律返回 403。控制面本身只在集群内可访问。
+固定值，防止用重复参数或编码参数绕过检查；另外放行 agent 常驻 WebSocket `GET /api/v1/agent/ws`（spec 0016，控制面按 `X-Key` 鉴权）；其他请求一律返回 403。控制面本身只在集群内可访问。
 
 集群内部还有第二道防线：控制面要求所有 `/api/v1` 请求带 `X-Internal-Token`（值来自 Secret
 `stander-secrets` 的 `INTERNAL_TOKEN`，只有运维脚本持有）。前端不走 `/api/v1`，而是走控制台接口（JWT 鉴权），
@@ -64,13 +64,25 @@ server {
 # 只做转发：Action 白名单与参数改写由 stander-gateway 负责，与 :8123 入口同一套规则。
 location = /api/v1/node { proxy_pass http://10.200.0.1:8123; }
 location = /api/v1/data { proxy_pass http://10.200.0.1:8123; }
+# agent 常驻 WebSocket（spec 0016）：同样只做转发，X-Key 鉴权在控制面；控制面每 25 秒 ping
+location = /api/v1/agent/ws {
+    proxy_pass http://10.200.0.1:8123;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_read_timeout 120s;
+    proxy_send_timeout 120s;
+}
 
+# 控制台 SSE（/api/stream/）不需要单独配置：stander-web 回 X-Accel-Buffering: no，这里自动不缓冲；
+# 控制面每 15 秒至少写一次，60 秒读超时足够
 location / {
     proxy_pass http://10.200.0.1:30080;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 60s;
 }
 ```
 
@@ -83,6 +95,8 @@ location / {
   ```bash
   curl -s -o /dev/null -w '%{http_code}\n' -X POST 'https://sf.byte.gs/api/v1/node?Action=RegisterNode' -d '{}'   # 非 403（到达控制面，因缺少节点 key 被拒）
   curl -s -o /dev/null -w '%{http_code}\n' -X POST 'https://sf.byte.gs/api/v1/node?Action=ListNodes' -d '{}'      # 403（gateway 白名单拦截）
+  curl -s -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
+    https://sf.byte.gs/api/v1/agent/ws                                                                          # {"Error":"request forbidden"}（到达控制面，缺少节点 key）
   ```
 
 ## 注意事项
@@ -94,6 +108,8 @@ location / {
 - **控制面调用 agent**：控制面会主动连接各 agent 的管理端口（默认 18123）下发规则，集群需要能访问外网。
 - **更新镜像**：生产在 `kustomization.yaml` 里固定 `sha-xxxxxxx` 标签。新代码推送后先自动部署到测试环境
   （见 [`../k8s-test`](../k8s-test)），验证通过后修改标签并 `kubectl apply -k deploy/k8s` 发布。
+  网关配置（`stander-gateway.yaml` 的 ConfigMap）变更后 nginx 不会自动重载：等约 1 分钟 ConfigMap 同步到 Pod，再
+  `kubectl -n stander-forward exec deploy/stander-gateway -- sh -c 'nginx -t && nginx -s reload'`（不重建 Pod，agent 连接不中断）。
 - **apiserver 6443**：k8s-01 的 eth0 上只允许白名单 IP 访问 6443（`/usr/local/sbin/k8s-api-allowlist.sh`，
   systemd 服务 `k8s-api-allowlist`）。新增来源 IP：编辑脚本里的 `ALLOW4`，然后 `systemctl restart k8s-api-allowlist`；
   临时也可以用 `ssh -L 6443:10.200.0.1:6443 root@142.91.101.212` 走隧道。

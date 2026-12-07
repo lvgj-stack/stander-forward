@@ -164,7 +164,7 @@ data: {"NodeId":1,"Source":"live","Status":"online","CPUPercent":12.5,...}   // 
 - [x] T3 接线：`/api/v1/agent/ws` 路由与 key 鉴权、`NoHijackConnPool`、agent 启动 `Client`（验证：`TestAgentWSAuth`、`go build`）
 - [x] T4 SSE：console `/stream/:name`、`NodeStatusVO` 新字段、`runNodeStatusStream`、`nodeStatusStream`（验证：`TestStreamRoute`、`TestNodeStatusStream`、`TestParseStreamIDs`）
 - [x] T5 web：`stream.ts`、`useNodeStatus`、节点页、types、mock（验证：`make web-check` + mock 下 R10–R12）
-- [x] T6 deploy：生产网关 WS location、web nginx SSE location（验证：nginx 容器 `nginx -t` 或代码审查；R13 待环境验证）
+- [x] T6 deploy：生产网关 WS location、web nginx SSE location（验证：本地 Docker nginx；测试环境与生产已验证，见验收记录）
 - [x] 收尾：`make gen` + `make check` 全绿，更新本文状态与 specs/README.md 索引
 
 ## 验收记录
@@ -186,10 +186,16 @@ data: {"NodeId":1,"Source":"live","Status":"online","CPUPercent":12.5,...}   // 
 | R10 | mock 下浏览器验证：打开节点页即建立 `GET /api/stream/node-status?ids=1,2,3,4,5`；切换「入口」筛选后改为 `ids=1,2` 重连 |
 | R11 | mock 下浏览器验证：`MOCK_STREAM=off` 时工具栏显示「上报数据」、节点显示「几秒前上报」；恢复后自动重连回「实时」 |
 | R12 | mock 下浏览器验证：首次推送前显示「获取中…」，之后「在线 · 运行 x」且数值约 2 秒刷新；旧 agent 节点悬停显示「agent 未与控制面建立实时连接…」 |
-| R13 | 本地 Docker 验证配置本身：生产网关 nginx（`deploy/k8s/stander-gateway.yaml` 中的配置）转发 WS，agent 经它连接本机 Hertz 收发正常、错误 key 返回 403；web nginx 转发 SSE，上游每秒一条事件，经 nginx 后同样每秒到达，且带 `X-Accel-Buffering: no`。**真实环境待验证**（见下） |
+| R13 | 本地 Docker 验证配置本身（生产网关 nginx 转发 WS、web nginx 转发 SSE 不缓冲），并已在测试环境与生产验证（见下） |
 
-待环境验证：
+环境验证（2026-12-07，sha-b56e38a）：
 
-1. 测试环境（agent 直连控制面）：控制面与 agent 升级到本版本后，打开节点页，工具栏为「实时」，测试节点约 1 秒内显示「在线 · 运行 x」且每 5 秒刷新；关闭页面后 agent 日志中不再有推送（控制面日志可见 watch 停止，或抓包确认）。
-2. 宿主机 nginx（sf.byte.gs，HTTPS）：浏览器 Network 面板的 EventStream 中事件逐条出现（不是 15 秒或连接结束时一次性出现）。若被缓冲，需要在宿主机 nginx 对 `/api/stream/` 也设置 `proxy_buffering off`。
-3. 生产发布：先 `kubectl apply` 网关（放行 `/api/v1/agent/ws`）并发布控制面，再升级 agent；仍为 v1.1.0 的节点保持显示上报数据（悬停为「未建立实时连接」）。
+1. 测试环境（agent 直连控制面）：两个测试 agent 启动后即连上 `/api/v1/agent/ws`（控制面日志 `[agentlink] node 132/133 connected`）。
+   经宿主机 nginx（`https://sf.byte.gs:8444`）订阅 `/api/stream/node-status?ids=132,133`：首批事件 0.2 秒到达且为 `Source=live`，
+   之后约每 5 秒一批，逐条到达（宿主机 nginx 不缓冲，无需额外配置）；浏览器节点页工具栏为「实时」，节点显示「在线 · 运行 x」。
+   按需推送：无订阅 20 秒内 agent 出向 246 字节（仅 pong / ACK），有订阅 20 秒内 1765 字节（4 次推送）。
+2. 生产：`kubectl apply -k deploy/k8s`（控制面 / web 升级到 sha-b56e38a，网关 ConfigMap 新增 WS location 后 `nginx -s reload`，未重建 Pod）。
+   `sf.byte.gs:8123/api/v1/agent/ws` 错误 key 由控制面返回 `{"Error":"request forbidden"}`（发布前为网关 403）；白名单回归：`RegisterNode` 到达控制面、`ListNodes` 仍 403，上报正常。
+3. 宿主机 nginx（`/etc/nginx/conf.d/ssl.conf`，备份 `/root/ssl.conf.bak.20261207134046`）新增 `location = /api/v1/agent/ws` 转发到 `10.200.0.1:8123`，
+   供以 `-a https://sf.byte.gs` 安装的 agent 使用（发布前该路径落到控制台路由返回 404，agent 会按「不支持」每 5 分钟重试）；配置已写入 `deploy/k8s/README.md`。
+4. agent：发布 v1.5.0。生产节点逐台 `install.sh upgrade` 后显示实时状态；未升级的节点继续显示上报数据（悬停为「未建立实时连接」）。
