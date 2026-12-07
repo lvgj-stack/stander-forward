@@ -80,7 +80,9 @@ export const standerUserApi = {
   planInfo: (UserId: number) => http.action<PlanInfo>('user', 'GetUserPlanInfo', { UserId }),
   list: (body: { PageNo?: number; PageSize?: number; Username?: string } = {}) =>
     http.action<PageData<StanderUser>>('user', 'ListUsers', body),
-  edit: (body: { ID: number; ExpirationTime?: string | null }) => http.action('user', 'EditUser', body),
+  /** 修改套餐（spec 0013）：只传要改的字段；PlanId 为 0 解绑，ResetTraffic 从现在开始新周期 */
+  edit: (body: { ID: number; ExpirationTime?: string; NeverExpire?: boolean; PlanId?: number; ResetTraffic?: boolean }) =>
+    http.action('user', 'EditUser', body),
 }
 
 export const planApi = {

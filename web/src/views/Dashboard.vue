@@ -11,7 +11,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import { chainApi, nodeApi, ruleApi, standerUserApi, statsApi } from '@/api'
 import type { NodeOnline, NodeStatus, PlanInfo, Rule, StanderNode, TrafficPoint } from '@/api/types'
 import { useUserStore } from '@/stores/user'
-import { failRate, formatBytes, formatRate, formatTime, fromNow, isValidTime, nodeAddress } from '@/utils/format'
+import { failRate, formatBytes, formatRate, formatTime, fromNow, isValidTime, nodeAddress, PLAN_STATUS_TAG } from '@/utils/format'
 import dayjs from 'dayjs'
 
 const user = useUserStore()
@@ -70,6 +70,13 @@ function nodeSub(n: StanderNode) {
   if (s && s.Status === 'offline') return `离线，最近上报 ${fromNow(s.LastReportAt)}`
   return nodeAddress(n) || '等待 agent 接入'
 }
+// 是否绑定了套餐（spec 0013）：新控制面看 PlanId；旧控制面没有该字段，退回看套餐总量
+const hasPlan = computed(() => {
+  const p = plan.value
+  if (!p) return false
+  return p.PlanId !== undefined ? p.PlanId > 0 : !!(p.PlanBytes || p.PlanTraffic)
+})
+const exceeded = computed(() => plan.value?.Status === 'exceeded')
 const usedBytes = computed(() => plan.value?.UsedBytes ?? (plan.value?.UsedTraffic ?? 0) * GB)
 const planBytes = computed(() => plan.value?.PlanBytes ?? (plan.value?.PlanTraffic ?? 0) * GB)
 const day = computed(() => {
@@ -245,14 +252,20 @@ onMounted(load)
             <h3>我的套餐</h3>
             <span class="muted">流量配额与有效期</span>
           </div>
-          <NTag v-if="plan?.PlanName" type="primary" :bordered="false" round>{{ plan.PlanName }}</NTag>
+          <NTag v-if="hasPlan && plan?.PlanName" type="primary" :bordered="false" round>{{ plan.PlanName }}</NTag>
         </div>
         <NSkeleton v-if="planLoading" height="200px" :sharp="false" />
-        <template v-else-if="plan">
+        <template v-else-if="hasPlan && plan">
           <div class="plan-body">
             <UsageRing :used="usedBytes" :total="planBytes" />
             <div class="plan-meta">
-              <div class="kv"><span>本期已用</span><b class="num">{{ formatBytes(usedBytes) }}</b></div>
+              <div class="kv">
+                <span>本期已用</span>
+                <b class="num">
+                  <NTag v-if="exceeded" size="small" :type="PLAN_STATUS_TAG.exceeded.type" :bordered="false" style="margin-right: 6px">{{ PLAN_STATUS_TAG.exceeded.label }}</NTag>
+                  {{ formatBytes(usedBytes) }}
+                </b>
+              </div>
               <div class="kv"><span>套餐总量</span><b class="num">{{ formatBytes(planBytes) }}</b></div>
               <div class="kv"><span>剩余</span><b class="num">{{ formatBytes(Math.max(planBytes - usedBytes, 0)) }}</b></div>
             </div>
@@ -260,12 +273,15 @@ onMounted(load)
           <div class="plan-foot">
             <div>
               <NIcon :component="Calendar" />
-              {{ formatTime(plan.ExpirationTime, 'YYYY-MM-DD') }} 到期
-              <NTag v-if="daysLeft !== null" size="small" :type="daysLeft < 0 ? 'error' : daysLeft < 7 ? 'warning' : 'success'" :bordered="false">
-                {{ daysLeft < 0 ? '已过期' : `剩 ${daysLeft} 天` }}
-              </NTag>
+              <template v-if="daysLeft !== null">
+                {{ formatTime(plan.ExpirationTime, 'YYYY-MM-DD') }} 到期
+                <NTag size="small" :type="daysLeft < 0 ? 'error' : daysLeft < 7 ? 'warning' : 'success'" :bordered="false">
+                  {{ daysLeft < 0 ? '已过期' : `剩 ${daysLeft} 天` }}
+                </NTag>
+              </template>
+              <template v-else>永不过期</template>
             </div>
-            <div class="muted">{{ formatTime(plan.ResetTrafficTime, 'YYYY-MM-DD') }} 重置流量</div>
+            <div v-if="isValidTime(plan.ResetTrafficTime)" class="muted">{{ formatTime(plan.ResetTrafficTime, 'YYYY-MM-DD HH:mm') }} 重置流量</div>
           </div>
         </template>
         <EmptyState v-else :icon="Calendar" title="未绑定套餐" desc="管理员账号通常不绑定套餐，可在「用户与套餐」中为用户分配" />

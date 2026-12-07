@@ -97,13 +97,51 @@ create table rules
 
 create table user
 (
-    id         int          null,
-    username   varchar(50)  null,
-    password   varchar(255) null,
-    enable     tinyint      null,
-    createTime datetime(6)  null,
-    updateTime datetime(6)  null
+    id                 int          null,
+    username           varchar(50)  null,
+    password           varchar(255) null,
+    enable             tinyint      null,
+    createTime         datetime(6)  null,
+    updateTime         datetime(6)  null,
+    -- 套餐（spec 0013）：plan_id = 0 表示未绑定；expiration_time 为空表示永不过期；
+    -- reset_traffic_time 是当前流量周期的结束时刻；period_used 是当前周期已用计费流量（字节）。
+    -- period_used 由控制面启动时 model.Migrate 自动补齐（老库）。
+    plan_id            bigint       not null default 0,
+    expiration_time    datetime(3)  null,
+    reset_traffic_time datetime(3)  null,
+    period_used        bigint       not null default 0 comment '当前流量周期已用计费流量（字节）'
 );
+
+-- 流量套餐。period：0 月 / 1 季 / 2 半年 / 3 年；total_traffic 为每个周期的计费流量（字节）。
+create table traffic_plan
+(
+    id            bigint unsigned auto_increment
+        primary key,
+    created_at    datetime(3)  null,
+    updated_at    datetime(3)  null,
+    deleted_at    datetime(3)  null,
+    total_traffic bigint       not null comment '消耗',
+    period        int          null,
+    plan_name     varchar(255) null
+);
+
+create index idx_udt_deleted_at
+    on traffic_plan (deleted_at);
+
+-- 用户每日计费流量（spec 0011 写入），用于近 30 天流量图。
+create table user_daily_traffic
+(
+    created_at    datetime(3) null,
+    updated_at    datetime(3) null,
+    deleted_at    datetime(3) null,
+    date          date        not null,
+    total_traffic bigint      not null comment '消耗',
+    user_id       int         not null,
+    primary key (date, user_id)
+);
+
+create index idx_udt_deleted_at
+    on user_daily_traffic (deleted_at);
 
 create table user_roles_role
 (
@@ -116,7 +154,7 @@ INSERT INTO `permission` VALUES (1,'资源管理','Resource_Mgt','MENU',2,'/pms/
 INSERT INTO `profile` VALUES (1,0,'https://wpimg.wallstcn.com/f778738c-e4f8-4870-b634-56703b4acafe.gif?imageView2/1/w/80/h/80','123123',NULL,1,'admin'),(3,0,'https://api.dicebear.com/7.x/miniavs/svg?seed=412','asdas','lvgj1998@gmail.com',3,'user01');
 INSERT INTO `role` VALUES (1,'SUPER_ADMIN','超级管理员',1),(2,'ROLE_QA','质检员',1),(4,'USER','普通用户',1);
 INSERT INTO `role_permissions_permission` VALUES (2,1),(2,2),(2,3),(2,4),(2,5),(2,9),(2,10),(2,11),(2,12),(2,14),(2,15),(4,8),(4,21),(4,22),(4,23);
-INSERT INTO `user` VALUES (1,'admin','53d3c4c5c5f07891133f49250f6f13d9',1,'2023-11-18 16:18:59.150632','2024-10-12 08:07:01.652188'),(3,'user01','53d3c4c5c5f07891133f49250f6f13d9',1,'2024-10-13 22:55:16.601588','2024-10-13 22:55:16.601588');
+INSERT INTO `user` (id, username, password, enable, createTime, updateTime) VALUES (1,'admin','53d3c4c5c5f07891133f49250f6f13d9',1,'2023-11-18 16:18:59.150632','2024-10-12 08:07:01.652188'),(3,'user01','53d3c4c5c5f07891133f49250f6f13d9',1,'2024-10-13 22:55:16.601588','2024-10-13 22:55:16.601588');
 INSERT INTO `user_roles_role` VALUES (1,1),(1,2),(1,4),(3,4);
 -- 控制面通用键值配置。目前只有 relay_tls：节点间 relay+tls 隧道证书（见 pkg/relaytls）。
 -- 控制面启动时也会 CREATE TABLE IF NOT EXISTS，此处 DDL 须与 relaytls.createTableSQL 保持一致。

@@ -124,15 +124,23 @@ export interface TrafficPlan {
   period?: number
 }
 
+/** 套餐状态（spec 0013）：未绑定 / 正常 / 本期流量用尽 / 已过期 */
+export type PlanStatus = 'none' | 'active' | 'exceeded' | 'expired'
+
 export interface StanderUser {
   id: number
   username?: string
   enable?: number
   createTime?: string
+  /** 0 表示未绑定套餐 */
   planId: number
-  expirationTime?: string
-  resetTrafficTime?: string
+  /** 为空表示永不过期 */
+  expirationTime?: string | null
+  /** 当前流量周期结束 = 下次重置 */
+  resetTrafficTime?: string | null
   traffic_plan?: TrafficPlan
+  /** 套餐状态；旧控制面没有该字段 */
+  Status?: PlanStatus
   /** GB 取整（旧字段） */
   UsedTraffic: number
   /** 本期已用计费流量（字节） */
@@ -141,14 +149,20 @@ export interface StanderUser {
 
 export interface PlanInfo {
   Username: string
-  ExpirationTime: string
-  ResetTrafficTime: string
+  /** 0 表示未绑定套餐；旧控制面没有该字段 */
+  PlanId?: number
+  PlanName: string
+  PlanPeriod?: number
+  Status?: PlanStatus
+  /** null 表示永不过期 */
+  ExpirationTime: string | null
+  /** 当前流量周期结束 = 下次重置 */
+  ResetTrafficTime: string | null
   /** GB 取整（旧字段），新代码用 PlanBytes / UsedBytes */
   PlanTraffic: number
   UsedTraffic: number
   PlanBytes?: number
   UsedBytes?: number
-  PlanName: string
   /** Traffic 为 GB 取整（旧字段），Bytes 为字节 */
   DailyTraffics: { Date: string; Traffic: number; Bytes?: number }[]
 }

@@ -36,6 +36,7 @@ func newUser(db *gorm.DB, opts ...gen.DOOption) user {
 	_user.PlanID = field.NewInt64(tableName, "plan_id")
 	_user.ExpirationTime = field.NewTime(tableName, "expiration_time")
 	_user.ResetTrafficTime = field.NewTime(tableName, "reset_traffic_time")
+	_user.PeriodUsed = field.NewInt64(tableName, "period_used")
 	_user.TrafficPlan = userHasOneTrafficPlan{
 		db: db.Session(&gorm.Session{}),
 
@@ -60,6 +61,7 @@ type user struct {
 	PlanID           field.Int64
 	ExpirationTime   field.Time
 	ResetTrafficTime field.Time
+	PeriodUsed       field.Int64 // 当前流量周期已用计费流量（字节）
 	TrafficPlan      userHasOneTrafficPlan
 
 	fieldMap map[string]field.Expr
@@ -86,6 +88,7 @@ func (u *user) updateTableName(table string) *user {
 	u.PlanID = field.NewInt64(table, "plan_id")
 	u.ExpirationTime = field.NewTime(table, "expiration_time")
 	u.ResetTrafficTime = field.NewTime(table, "reset_traffic_time")
+	u.PeriodUsed = field.NewInt64(table, "period_used")
 
 	u.fillFieldMap()
 
@@ -110,7 +113,7 @@ func (u *user) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (u *user) fillFieldMap() {
-	u.fieldMap = make(map[string]field.Expr, 10)
+	u.fieldMap = make(map[string]field.Expr, 11)
 	u.fieldMap["id"] = u.ID
 	u.fieldMap["username"] = u.Username
 	u.fieldMap["password"] = u.Password
@@ -120,6 +123,7 @@ func (u *user) fillFieldMap() {
 	u.fieldMap["plan_id"] = u.PlanID
 	u.fieldMap["expiration_time"] = u.ExpirationTime
 	u.fieldMap["reset_traffic_time"] = u.ResetTrafficTime
+	u.fieldMap["period_used"] = u.PeriodUsed
 
 }
 

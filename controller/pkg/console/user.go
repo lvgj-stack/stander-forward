@@ -131,7 +131,7 @@ type addUserReq struct {
 	Password string `json:"password,required"`
 	Enable   bool   `json:"enable"`
 	RoleIDs  []int  `json:"roleIds"`
-	PlanID   int64  `json:"planId"`
+	PlanID   int64  `json:"planId"` // 0 表示不绑定套餐
 }
 
 func (s *Console) addUser(ctx context.Context, c *app.RequestContext) {
@@ -165,8 +165,9 @@ func (s *Console) addUser(ctx context.Context, c *app.RequestContext) {
 		fail(c, codeFailed, err.Error())
 		return
 	}
+	// PlanID 为 0 表示不绑定套餐（spec 0013）。绑定失败时用户已经建好，提示里说明，避免管理员重复创建
 	if err := s.associatePlan(ctx, int32(id), r.PlanID); err != nil {
-		fail(c, codeFailed, err.Error())
+		fail(c, codeFailed, "用户已创建，但绑定套餐失败："+err.Error())
 		return
 	}
 	succ(c, "")
