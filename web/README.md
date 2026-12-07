@@ -34,7 +34,7 @@ pnpm mock & pnpm dev
 
 1. **同源代理（默认）**：`VITE_API_BASE_URL` 留空，请求发往 `/api`，开发时由 Vite proxy、生产时由 nginx 转发。
 2. **直接跨域**：构建时设置 `VITE_API_BASE_URL=https://api.example.com`，前端直接请求 naive-admin-go。
-   后端需要带上 `feat/cors-stateless-captcha` 分支的改动（CORS 放行 `Authorization`/`PATCH`、验证码改为无状态），
+   后端需要包含 naive-admin-go 提交 `1217de6` 的改动（CORS 放行 `Authorization`/`PATCH`、验证码改为无状态），
    并在后端 `.env` 中设置 `CORS_ORIGINS=https://console.example.com`（留空表示允许任意来源）。
 
 验证码不再依赖 cookie：`GET /auth/captcha` 在响应头 `X-Captcha-Id` 中返回 id，登录时随 `captchaId` 一起提交。
