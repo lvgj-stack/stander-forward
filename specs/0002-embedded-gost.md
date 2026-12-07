@@ -122,3 +122,18 @@ type RelayTLSVO struct {
 - 附带发现（与本 spec 无关、未修改）：原生模式 `TLSConnector` 硬编码的 `byte.gs` 证书（`pkg/common/connector.go`，ZeroSSL）
   已于 2025-03-28 过期，原生模式 TLS 链路因此不通（v1.0.3 同样）；需要另开 spec 让原生模式也改用下发证书。
 - 以上集群验证基于整合 main（0001 接口层重构）之前的实现；整合后的代码经 `make check` 与本地端到端（假控制面 + 真实二进制）复验，待合并后在测试环境再跑一遍。
+
+## 发布记录
+
+- 2026-12-07 测试环境（`latest` = sha-453e105）复验：
+  - 新 agent `relay tls provided: true`；原生模式直连 TCP / UDP 转发与流量上报正常。
+  - v1.0.3 agent：注册响应不含 `RelayTLS`、日志无私钥；规则下发、TCP 转发、60s 流量上报计费正常。
+  - 验证用的节点 / 规则 / 链路及临时 Pod 已删除。
+- 2026-12-07 生产：控制面与 admin 升级到 `sha-453e105`，web 保持 `sha-cb347f3`（自 cb347f3 起无改动）。
+  - 生产没有 `stander-relay-tls` Secret，控制面走自动生成证书（`system_settings` 已自动建表）。
+  - 生产 agent 未动，仍是 v1.0.3；升级前后 `data/ReportNetworkTraffic` 均返回 200。
+  - 回滚：`deploy/k8s/kustomization.yaml` 中 controller / admin 改回 `sha-cb347f3` 后 `kubectl apply -k deploy/k8s`。
+    `system_settings` 表旧版不读，可保留；可选的证书挂载不影响旧版。
+- agent 升级（`deploy/k8s/README.md` 阶段 0–3）尚未进行：
+  - 需要发新 GitHub release，并更新 `install.sh` 里的下载地址。
+  - 需要逐台登录节点。若要保持与旧 gost 节点的隧道互通，先取出节点上的 `/etc/gost` 旧证书配置阶段 1。
