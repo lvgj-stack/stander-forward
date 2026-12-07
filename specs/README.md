@@ -16,7 +16,7 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 
 - 验收标准写成可检验的句子：「当 … 时，系统应 …」，避免「优化」「更好」这类不可验证的词。
 - 接口变更直接写成 `spec.Actions` 的条目（Group / Name / From / Req / Resp / View），实现时原样落到 `controller/pkg/api/spec/actions.go`。
-- 涉及 `From: agent / controller` 的协议必须说明对已部署 agent（v1.0.3）的兼容方式。
+- 涉及 `From: agent / controller` 的协议必须说明对已部署 agent（最低 v1.1.0）的兼容方式。
 - 任务按「可独立验证」切分，每项写明验证方式（哪个测试 / 哪条命令 / 哪个页面操作）。
 
 ## 索引
@@ -34,3 +34,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0009](0009-native-relay-rewrite.md) | 原生转发重写：参考 gost 重新实现 relay 场景 | 已完成 |
 | [0010](0010-agent-perf-tuning.md) | agent 性能调优：Go 1.26 + GC 参数 + 节点网络调优 | 已完成 |
 | [0011](0011-traffic-stats-refactor.md) | 流量统计与运行指标采集重构 | 已完成 |
+| [0012](0012-drop-v103-compat.md) | 删除 v1.0.3 兼容逻辑 | 已完成 |

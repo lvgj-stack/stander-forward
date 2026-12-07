@@ -28,9 +28,7 @@ import (
 const (
 	observerName = "obs-0"
 
-	// 控制面没有下发证书时（旧版控制面）使用的本地证书，与旧版 gost 部署一致
-	DefaultCertFile   = "/etc/gost/certFile.pem"
-	DefaultKeyFile    = "/etc/gost/key.pem"
+	// 控制面下发的证书没写 ServerName 时的默认值，与控制面 relaytls.LegacyServerName 一致
 	DefaultServerName = "sf.byte.gs"
 )
 
@@ -54,8 +52,9 @@ type TLSFiles struct {
 var (
 	initOnce sync.Once
 
-	tlsMu    sync.RWMutex
-	tlsFiles = TLSFiles{CertFile: DefaultCertFile, KeyFile: DefaultKeyFile, ServerName: DefaultServerName}
+	tlsMu sync.RWMutex
+	// 控制面下发证书后由 SetTLS 设置；没有下发时为空，relay+tls 服务 / 链路不可用
+	tlsFiles = TLSFiles{ServerName: DefaultServerName}
 
 	// gost 服务把统计事件交给 observer 的周期；只是汇入进程内统计，真正上报由 agent 的上报器按 60 秒进行
 	observerPeriod = 5 * time.Second

@@ -38,7 +38,7 @@ func RunController(c *config.Config) {
 		hlog.Errorf("[model] %v, traffic stats will not be recorded", err)
 	}
 	if err := relaytls.Init(context.Background(), c.RelayTLS, model.GetDb()); err != nil {
-		// 隧道证书不可用不影响控制面其它功能：不下发证书，agent 会退回使用本地证书文件
+		// 隧道证书不可用不影响控制面其它功能：不下发证书，agent 上的 TLS 规则 / 中转链不可用
 		hlog.Errorf("[relaytls] init failed, relay tls will not be provided to agents: %v", err)
 	}
 	if c.EnableRelay {
@@ -169,44 +169,29 @@ func initGost(a *config.Agent) error {
 	})
 }
 
-// applyRelayTLS 设置 relay+tls 隧道证书（原生转发与内置 gost 共用）：优先使用控制面下发的证书，
-// 控制面是旧版本（没有下发）时退回本地证书文件（--gost-cert-file 等，默认沿用旧版 /etc/gost）。
-// 原生转发拿不到证书时只记录告警：TLS 规则 / 中转链会返回错误，TCP 不受影响。
+// applyRelayTLS 设置控制面下发的 relay+tls 隧道证书（原生转发与内置 gost 共用）。
+// 控制面没有下发时只记录告警：TLS 规则 / 中转链不可用（原生返回 relay tls is not configured），TCP 不受影响。
 func applyRelayTLS(a *config.Agent, t *resp.RelayTLSVO) error {
-	if t != nil && t.Cert != "" && t.Key != "" {
-		serverName := t.ServerName
-		if serverName == "" {
-			serverName = gost.DefaultServerName
-		}
-		if rt, err := forward.NewRelayTLS([]byte(t.Cert), []byte(t.Key), []byte(t.CA), serverName); err != nil {
-			hlog.Errorf("[forward] invalid relay tls from controller, tls relay unavailable: %v", err)
-		} else {
-			forward.SetRelayTLS(rt)
-			hlog.Infof("[forward] relay tls from controller, serverName %s, mTLS %v", serverName, t.CA != "")
-		}
-		if a.EnableGost {
-			files, err := gost.WriteTLS(t.Cert, t.Key, t.CA, t.ServerName)
-			if err != nil {
-				return fmt.Errorf("write relay tls from controller: %w", err)
-			}
-			gost.SetTLS(files)
-		}
+	if t == nil || t.Cert == "" || t.Key == "" {
+		hlog.Warnf("controller did not provide relay tls, tls relay unavailable")
 		return nil
 	}
-
-	hlog.Warnf("controller did not provide relay tls, fallback to local files: %s", a.GostCertFile)
-	if rt, err := forward.LoadRelayTLSFiles(a.GostCertFile, a.GostKeyFile, a.GostCAFile, gost.DefaultServerName); err != nil {
-		hlog.Warnf("[forward] load local relay tls failed, tls relay unavailable: %v", err)
+	serverName := t.ServerName
+	if serverName == "" {
+		serverName = gost.DefaultServerName
+	}
+	if rt, err := forward.NewRelayTLS([]byte(t.Cert), []byte(t.Key), []byte(t.CA), serverName); err != nil {
+		hlog.Errorf("[forward] invalid relay tls from controller, tls relay unavailable: %v", err)
 	} else {
 		forward.SetRelayTLS(rt)
+		hlog.Infof("[forward] relay tls from controller, serverName %s, mTLS %v", serverName, t.CA != "")
 	}
 	if a.EnableGost {
-		gost.SetTLS(gost.TLSFiles{
-			CertFile:   a.GostCertFile,
-			KeyFile:    a.GostKeyFile,
-			CAFile:     a.GostCAFile,
-			ServerName: gost.DefaultServerName,
-		})
+		files, err := gost.WriteTLS(t.Cert, t.Key, t.CA, t.ServerName)
+		if err != nil {
+			return fmt.Errorf("write relay tls from controller: %w", err)
+		}
+		gost.SetTLS(files)
 	}
 	return nil
 }

@@ -7,7 +7,6 @@ import (
 
 	"github.com/Mr-LvGJ/stander/pkg/model/entity"
 	"github.com/Mr-LvGJ/stander/pkg/relaytls"
-	"github.com/Mr-LvGJ/stander/pkg/service/req"
 )
 
 func TestPageOf(t *testing.T) {
@@ -46,13 +45,10 @@ func TestAddPeriod(t *testing.T) {
 
 func TestRelayTLSFor(t *testing.T) {
 	b := &relaytls.Bundle{CA: "ca", Cert: "cert", Key: "key", ServerName: "stander-relay"}
-	if got := relayTLSFor(&req.RegisterNodeReq{}, b); got != nil {
-		t.Fatalf("agent without WantRelayTLS (v1.0.3) must not receive the key: %+v", got)
-	}
-	if got := relayTLSFor(&req.RegisterNodeReq{WantRelayTLS: true}, nil); got != nil {
+	if got := relayTLSFor(nil); got != nil {
 		t.Fatalf("no bundle: %+v", got)
 	}
-	got := relayTLSFor(&req.RegisterNodeReq{WantRelayTLS: true}, b)
+	got := relayTLSFor(b)
 	if got == nil || got.Key != "key" || got.CA != "ca" || got.ServerName != "stander-relay" {
 		t.Fatalf("unexpected: %+v", got)
 	}
@@ -69,7 +65,7 @@ func TestAgentAlreadyRemoved(t *testing.T) {
 		{nil, false},
 		{wrap(`{"Error":"service tcp-13302 not found"}`), true},  // 内置 gost 的 agent
 		{wrap(`{"Error":"service chain-8001 not found"}`), true}, // 内置 gost 的 agent，中转链
-		{wrap(`{"Error":"object not found"}`), true},             // v1.0.3 agent 经 gost API
+		{wrap(`{"Error":"object not found"}`), false},            // v1.0.3 经 gost API 的报错，不再兼容（spec 0012）
 		{wrap(`{"Error":"address already in use"}`), false},
 		{wrap(`{"Error":"action not found"}`), false},
 		{errors.New("dial tcp 1.2.3.4:18123: connect: connection refused"), false},

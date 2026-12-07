@@ -38,7 +38,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/lvgj-stack/stander-forward/m
 `--no-rollback`（健康检查失败时不自动回滚）、`--tune-net`（安装 / 升级成功后同时做网络调优，控制台安装弹窗可勾选）。
 新版本启动后 15 秒内退出会自动回滚到旧版本。
 
-v1.0.3 老脚本装的节点直接执行 `upgrade` 即可。完整行为见 `controller/scripts/install.sh` 文件头和 [spec 0004](../specs/0004-agent-install-upgrade.md)。
+完整行为见 `controller/scripts/install.sh` 文件头和 [spec 0004](../specs/0004-agent-install-upgrade.md)。
 执行 `stander-agent --version` 可以看到当前版本。
 
 > spec 里 `From` 为 `agent` / `controller` 的 action 是控制面与已部署 agent 之间的线上协议，
@@ -103,17 +103,15 @@ UDP 按客户端地址建会话（空闲 30 秒回收）、删除规则时断开
   没有这张证书的客户端无法使用 relay 端口。
 - 指定证书：在 `stander.yaml` 里配置 `RelayTLS`（见 [`controller/etc/stander.example.yaml`](../controller/etc/stander.example.yaml)），
   控制面改为下发这份证书。不配 `CAFile` 时与旧版 gost 部署行为一致（系统根证书校验、不开启 mTLS）。
-- 控制面是旧版本、没有下发证书时，agent 退回使用本地文件（下面的 `--gost-*-file` 参数）。
-  原生模式下本地文件也读不到时，TLS 规则 / 中转链会添加失败（`relay tls is not configured`），TCP 不受影响。
+- 控制面没有下发证书时（证书初始化失败），TLS 规则 / 中转链不可用（原生模式添加失败：`relay tls is not configured`），TCP 不受影响。
+  agent 不再读取本地证书文件（spec 0012）。
 
 agent 只在启动注册时获取证书，控制面换证书后需要重启所有 agent。
 
 | agent 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `--enable-gost` | `false` | 使用内置 gost 引擎转发 |
-| `--gost-cert-file` | `/etc/gost/certFile.pem` | 控制面未下发证书时使用的本地证书（原生与内置 gost 共用） |
-| `--gost-key-file` | `/etc/gost/key.pem` | 同上，私钥 |
-| `--gost-ca-file` | 空 | 同上，CA；留空使用系统根证书 |
+| `--gost-cert-file` / `--gost-key-file` / `--gost-ca-file` | — | 已废弃并忽略（spec 0012），保留只为带着它们的旧 unit 仍能启动 |
 | `--gost-log-level` | `warn` | 内置 gost 的日志级别 |
 
 ### 从旧版本（agent + 独立 gost 进程）升级

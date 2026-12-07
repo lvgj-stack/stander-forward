@@ -24,7 +24,7 @@ func TestRegisterNodeReqAgentVersion(t *testing.T) {
 		t.Errorf("AgentVersion missing: %s", b)
 	}
 
-	// v1.0.3 的请求体没有该字段，解析后为空
+	// v1.1.0 的请求体没有该字段，解析后为空
 	var r RegisterNodeReq
 	if err := json.Unmarshal([]byte(`{"Port":8123,"IP":"1.2.3.4","Ipv4":"1.2.3.4","Ipv6":"","PreferIpv6":false,"ManagerIp":"1.2.3.4"}`), &r); err != nil {
 		t.Fatal(err)

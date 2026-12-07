@@ -5,7 +5,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"os"
 	"sync/atomic"
 )
 
@@ -15,7 +14,7 @@ type RelayTLS struct {
 	Client *tls.Config
 }
 
-// ErrRelayTLSNotConfigured 表示没有可用的隧道证书（控制面未下发且本地文件不可用）。
+// ErrRelayTLSNotConfigured 表示没有可用的隧道证书（控制面未下发）。
 var ErrRelayTLSNotConfigured = errors.New("relay tls is not configured")
 
 var relayTLS atomic.Pointer[RelayTLS]
@@ -51,25 +50,6 @@ func NewRelayTLS(certPEM, keyPEM, caPEM []byte, serverName string) (*RelayTLS, e
 		client.RootCAs = pool
 	}
 	return &RelayTLS{Server: server, Client: client}, nil
-}
-
-// LoadRelayTLSFiles 从本地文件构造隧道 TLS 配置，caFile 可为空。
-func LoadRelayTLSFiles(certFile, keyFile, caFile, serverName string) (*RelayTLS, error) {
-	cert, err := os.ReadFile(certFile)
-	if err != nil {
-		return nil, err
-	}
-	key, err := os.ReadFile(keyFile)
-	if err != nil {
-		return nil, err
-	}
-	var ca []byte
-	if caFile != "" {
-		if ca, err = os.ReadFile(caFile); err != nil {
-			return nil, err
-		}
-	}
-	return NewRelayTLS(cert, key, ca, serverName)
 }
 
 // SetRelayTLS 设置之后创建的 TLS 中转服务 / 规则使用的配置，已创建的不受影响。
