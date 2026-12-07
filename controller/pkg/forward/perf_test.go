@@ -122,7 +122,7 @@ func TestPoolWithGostRelay(t *testing.T) {
 
 // ---- benchmarks ----
 
-// BenchmarkThroughput 测单连接吞吐：direct / relay+tcp 在 Linux 上走 splice 零拷贝，relay+tls 走 64KB 缓冲。
+// BenchmarkThroughput 测单连接吞吐：direct / relay+tcp 在 Linux 上走 splice 零拷贝，relay+tls 走 16KB 池化缓冲。
 func BenchmarkThroughput(b *testing.B) {
 	sink, received := startSink(b)
 	for _, tc := range []struct {
