@@ -6,6 +6,8 @@ export interface InstallOptions {
   preferIpv6: boolean
   /** 关闭 UDP 转发：--enable-udp=false */
   disableUdp: boolean
+  /** 节点网络调优（BBR + TCP 窗口，spec 0010）：--tune-net，由安装脚本执行，不写进 agent 参数 */
+  tuneNet: boolean
   /** 安装指定 release（如 v1.2.0），空为 latest：--version */
   version: string
   /** 其他 agent 参数，原样追加 */
@@ -16,6 +18,7 @@ export const defaultInstallOptions = (): InstallOptions => ({
   gost: false,
   preferIpv6: false,
   disableUdp: false,
+  tuneNet: false,
   version: '',
   extra: '',
 })
@@ -27,7 +30,7 @@ const RESERVED_RE = /(^|\s)(-a|-k|--controller-addr|--node-key)(=|\s|$)/
 export interface InstallArgs {
   /** 安装命令追加的参数 */
   install: string[]
-  /** 升级命令追加的参数（升级保留现有 unit，只有 --version 有意义） */
+  /** 升级命令追加的参数（升级保留现有 unit，只有 --version 与 --tune-net 有意义） */
   upgrade: string[]
   errors: string[]
 }
@@ -49,6 +52,10 @@ export function buildInstallArgs(o: InstallOptions): InstallArgs {
   if (o.gost) install.push('--enable-gost')
   if (o.preferIpv6) install.push('--prefer-ipv6')
   if (o.disableUdp) install.push('--enable-udp=false')
+  if (o.tuneNet) {
+    install.push('--tune-net')
+    upgrade.push('--tune-net')
+  }
 
   const extra = o.extra.trim().replace(/\s+/g, ' ')
   if (extra) {

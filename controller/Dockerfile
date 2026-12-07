@@ -1,5 +1,5 @@
 # stander 控制面镜像（同一个二进制也可用 -a/-k 参数作为 agent 运行）
-FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 ARG TARGETOS TARGETARCH
 ARG VERSION=dev
 WORKDIR /src

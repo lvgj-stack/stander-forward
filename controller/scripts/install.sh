@@ -6,13 +6,16 @@
 #   install.sh install -a <地址> -k <密钥> [--extra "<额外 agent 参数>"]
 #   install.sh upgrade                                   只升级二进制，保留现有 systemd unit
 #   install.sh rollback                                  恢复上一次安装 / 升级之前的二进制、unit 与 gost 状态
-#   install.sh uninstall                                 停用并删除 agent（不动 gost）
+#   install.sh uninstall                                 停用并删除 agent（不动 gost），并撤销网络调优
+#   install.sh tune-net                                  只做节点网络调优（BBR + fq + TCP 窗口等 sysctl，spec 0010）
+#   install.sh untune-net                                撤销网络调优，按记录的原值恢复
 #
 # 通用选项：
 #   --version vX.Y.Z   安装指定 release（默认 latest）
 #   --base-url URL     release 地址前缀（默认 https://github.com/lvgj-stack/stander-forward/releases，可换镜像）
 #   --force            二进制未变化也重启
 #   --no-rollback      健康检查失败时不自动回滚
+#   --tune-net         安装 / 升级成功后同时做网络调优（不会写进 agent 启动参数）
 #
 # 一键执行：bash <(curl -fsSL <本脚本地址>) <控制端地址> <节点密钥>
 #           bash <(curl -fsSL <本脚本地址>) upgrade
@@ -28,11 +31,14 @@ BIN="$INSTALL_DIR/$BIN_NAME"
 UNIT="$SYSTEMD_DIR/$SERVICE_NAME.service"
 BACKUP_DIR="$STATE_DIR/backup"
 GOST_MARK="$BACKUP_DIR/gost-disabled"
+SYSCTL_FILE="${STANDER_SYSCTL_DIR:-/etc/sysctl.d}/99-stander-net.conf"
+MODULES_FILE="${STANDER_MODULES_DIR:-/etc/modules-load.d}/stander-bbr.conf"
 
 BASE_URL="https://github.com/lvgj-stack/stander-forward/releases"
 VERSION="latest"
 FORCE=0
 NO_ROLLBACK=0
+TUNE_NET=0
 CONTROLLER_ADDR=""
 NODE_KEY=""
 EXTRA_ARGS=""
@@ -52,8 +58,11 @@ usage() {
   install.sh install -a <地址> -k <密钥> [--extra "<额外 agent 参数>"]
   install.sh upgrade                                   只升级二进制，保留现有 systemd unit
   install.sh rollback                                  恢复上一次安装 / 升级之前的状态
-  install.sh uninstall                                 停用并删除 agent（不动 gost）
+  install.sh uninstall                                 停用并删除 agent（不动 gost），并撤销网络调优
+  install.sh tune-net                                  只做节点网络调优（BBR + fq + TCP 窗口）
+  install.sh untune-net                                撤销网络调优
 通用选项：--version vX.Y.Z（默认 latest）  --base-url URL  --force  --no-rollback
+          --tune-net（安装 / 升级成功后同时做网络调优）
 USAGE
 }
 
@@ -85,6 +94,7 @@ parse_common() {
 	--base-url=*) BASE_URL="${1#*=}" ;;
 	--force) FORCE=1 ;;
 	--no-rollback) NO_ROLLBACK=1 ;;
+	--tune-net) TUNE_NET=1 ;;
 	*) return 1 ;;
 	esac
 	return 0
@@ -184,7 +194,7 @@ EOF
 }
 
 unit_wants_gost() {
-	grep -E '^ExecStart=' "$1" | grep -q -- '--enable-gost'
+	grep -q -- '--enable-gost' <<<"$(grep -E '^ExecStart=' "$1")"
 }
 
 gost_active() {
@@ -291,6 +301,105 @@ unchanged() {
 	systemctl is-active --quiet "$SERVICE_NAME"
 }
 
+# ---- 节点网络调优（spec 0010）----
+
+# 「key = value」，value 中的多个数字用单个空格分隔
+NET_SYSCTLS="net.core.rmem_max = 33554432
+net.core.wmem_max = 33554432
+net.ipv4.tcp_rmem = 4096 131072 33554432
+net.ipv4.tcp_wmem = 4096 65536 33554432
+net.ipv4.tcp_slow_start_after_idle = 0
+net.ipv4.tcp_mtu_probing = 1
+net.core.somaxconn = 4096
+net.ipv4.tcp_max_syn_backlog = 8192"
+BBR_SYSCTLS="net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr"
+
+require_root() {
+	if [ "${STANDER_SKIP_ROOT_CHECK:-0}" != "1" ] && [ "$(id -u)" -ne 0 ]; then
+		die "请以 root 用户运行该脚本"
+	fi
+	command -v sysctl >/dev/null 2>&1 || die "需要 sysctl"
+}
+
+sysctl_get() {
+	{ sysctl -n "$1" 2>/dev/null || true; } | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'
+}
+
+bbr_available() {
+	modprobe tcp_bbr >/dev/null 2>&1 || true
+	grep -qx bbr <<<"$(sysctl_get net.ipv4.tcp_available_congestion_control | tr ' ' '\n')"
+}
+
+# 生成配置文件：头部以注释记录原值（已有本脚本的配置时沿用其中记录的原值），便于 untune-net 恢复
+render_sysctl() {
+	local lines="$1" key old
+	echo "# stander agent 网络调优（install.sh tune-net 生成，install.sh untune-net 撤销，spec 0010）"
+	printf '%s\n' "$lines" | while IFS= read -r line; do
+		key="${line%% = *}"
+		old=""
+		if [ -f "$SYSCTL_FILE" ]; then
+			old="$({ grep -m1 "^# 原值 $key = " "$SYSCTL_FILE" || true; } | sed "s/^# 原值 $key = //")"
+		fi
+		[ -n "$old" ] || old="$(sysctl_get "$key")"
+		[ -z "$old" ] || echo "# 原值 $key = $old"
+	done
+	printf '%s\n' "$lines"
+}
+
+cmd_tune_net() {
+	require_root
+	local lines="$NET_SYSCTLS" tmp
+	if bbr_available; then
+		lines="$BBR_SYSCTLS
+$lines"
+		mkdir -p "$(dirname "$MODULES_FILE")"
+		echo tcp_bbr >"$MODULES_FILE"
+	else
+		warn "内核不支持 BBR（需要 4.9+ 且有 tcp_bbr 模块），跳过拥塞控制，只调整 TCP 窗口等参数"
+	fi
+	mkdir -p "$(dirname "$SYSCTL_FILE")"
+	tmp="$SYSCTL_FILE.tmp"
+	render_sysctl "$lines" >"$tmp"
+	mv "$tmp" "$SYSCTL_FILE"
+	chmod 0644 "$SYSCTL_FILE"
+	sysctl -e -p "$SYSCTL_FILE" >/dev/null 2>&1 || true
+	# 逐项读回校验：busybox 等实现写入失败时退出码仍为 0
+	local failed
+	failed="$(printf '%s\n' "$lines" | while IFS= read -r line; do
+		[ "$(sysctl_get "${line%% = *}")" = "${line#* = }" ] || printf ' %s' "${line%% = *}"
+	done)"
+	if [ -z "$failed" ]; then
+		log "网络调优已生效（${SYSCTL_FILE}）"
+	else
+		warn "以下参数未能生效（容器 / OpenVZ 等环境可能没有权限）:${failed}；配置已写入 $SYSCTL_FILE"
+	fi
+	log "当前拥塞控制: $(sysctl_get net.ipv4.tcp_congestion_control)"
+}
+
+cmd_untune_net() {
+	require_root
+	if [ ! -f "$SYSCTL_FILE" ]; then
+		rm -f "$MODULES_FILE"
+		log "未做过网络调优，无需撤销"
+		return 0
+	fi
+	local restore
+	restore="$({ grep "^# 原值 " "$SYSCTL_FILE" || true; } | sed 's/^# 原值 //')"
+	rm -f "$SYSCTL_FILE" "$MODULES_FILE"
+	printf '%s\n' "$restore" | while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		sysctl -w "${line%% = *}=${line#* = }" >/dev/null 2>&1 || warn "恢复 ${line%% = *} 失败"
+	done
+	log "已撤销网络调优（删除配置文件并按原值恢复）"
+}
+
+# 安装 / 升级带 --tune-net 时执行；失败不影响已经成功的安装
+maybe_tune_net() {
+	[ "$TUNE_NET" = "1" ] || return 0
+	(cmd_tune_net) || warn "网络调优失败，可稍后执行 install.sh tune-net 重试"
+}
+
 cmd_install() {
 	[ -n "$CONTROLLER_ADDR" ] || die "缺少控制端地址"
 	[ -n "$NODE_KEY" ] || die "缺少节点密钥"
@@ -303,9 +412,11 @@ cmd_install() {
 	fi
 	if unchanged "$TMP_DIR/unit"; then
 		log "二进制与配置均未变化，无需重启（$(version_of "$BIN")）；如需强制重启请加 --force"
+		maybe_tune_net
 		return 0
 	fi
 	deploy "$TMP_DIR/unit"
+	maybe_tune_net
 }
 
 cmd_upgrade() {
@@ -317,9 +428,11 @@ cmd_upgrade() {
 	download
 	if unchanged ""; then
 		log "已是该版本，无需升级；如需强制重启请加 --force"
+		maybe_tune_net
 		return 0
 	fi
 	deploy ""
+	maybe_tune_net
 }
 
 cmd_rollback() {
@@ -339,6 +452,9 @@ cmd_uninstall() {
 	rm -f "$UNIT" "$BIN"
 	rm -rf "$STATE_DIR"
 	systemctl daemon-reload
+	if [ -f "$SYSCTL_FILE" ] || [ -f "$MODULES_FILE" ]; then
+		(cmd_untune_net) || warn "撤销网络调优失败"
+	fi
 	log "已卸载 agent（独立 gost 服务如有需要请自行处理）"
 }
 
@@ -387,13 +503,17 @@ main() {
 		done
 		cmd_install
 		;;
-	upgrade | rollback | uninstall)
+	upgrade | rollback | uninstall | tune-net | untune-net)
 		shift
 		while [ $# -gt 0 ]; do
 			parse_common "$@" || die "未知参数: $1"
 			shift "$SHIFT_N"
 		done
-		"cmd_$cmd"
+		case "$cmd" in
+		tune-net) cmd_tune_net ;;
+		untune-net) cmd_untune_net ;;
+		*) "cmd_$cmd" ;;
+		esac
 		;;
 	-*)
 		die "未知参数: $1（安装请使用: install.sh <控制端地址> <节点密钥>）"
