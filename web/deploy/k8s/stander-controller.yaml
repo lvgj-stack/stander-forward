@@ -1,0 +1,51 @@
+# stander 控制面：只在集群内暴露（ClusterIP）。它的 /api/v1 没有鉴权，不能直接对公网开放。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stander-controller
+  namespace: stander
+  labels: { app: stander-controller }
+spec:
+  replicas: 1                 # 内置定时任务（流量周期重置），只能单实例
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: stander-controller }
+  template:
+    metadata:
+      labels: { app: stander-controller }
+    spec:
+      containers:
+        - name: controller
+          image: ghcr.io/lvgj-stack/stander-forward:latest
+          imagePullPolicy: Always
+          args: ["-c", "/etc/stander/stander.yaml"]
+          ports:
+            - { name: http, containerPort: 8123 }
+          volumeMounts:
+            - { name: config, mountPath: /etc/stander, readOnly: true }
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 512Mi }
+      volumes:
+        - name: config
+          secret:
+            secretName: stander-secrets
+            items:
+              - { key: stander.yaml, path: stander.yaml }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: stander-controller
+  namespace: stander
+spec:
+  selector: { app: stander-controller }
+  ports:
+    - { name: http, port: 8123, targetPort: http }

@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: naive-admin-go
+  namespace: stander
+  labels: { app: naive-admin-go }
+spec:
+  replicas: 1                 # 验证码存在进程内存里，多副本会导致验证码校验失败
+  selector:
+    matchLabels: { app: naive-admin-go }
+  template:
+    metadata:
+      labels: { app: naive-admin-go }
+    spec:
+      containers:
+        - name: api
+          image: ghcr.io/lvgj-stack/naive-admin-go:latest
+          imagePullPolicy: Always
+          ports:
+            - { name: http, containerPort: 8085 }
+          env:
+            - { name: APP_PORT, value: "8085" }
+            - { name: STANDER_URL, value: "http://stander-controller.stander.svc.cluster.local:8123" }
+            - { name: CORS_ORIGINS, value: "" }
+            - name: Mysql
+              valueFrom: { secretKeyRef: { name: stander-secrets, key: Mysql } }
+            - name: JWT_SIGNING_KEY
+              valueFrom: { secretKeyRef: { name: stander-secrets, key: JWT_SIGNING_KEY } }
+          readinessProbe:
+            httpGet: { path: /auth/captcha, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: naive-admin-go
+  namespace: stander
+spec:
+  selector: { app: naive-admin-go }
+  ports:
+    - { name: http, port: 8085, targetPort: http }
