@@ -5,13 +5,10 @@ resources:
   - namespace.yaml
   - stander-controller.yaml
   - stander-gateway.yaml
-  - naive-admin-go.yaml
   - stander-web.yaml
 # 生产固定版本。发布新版本：先在测试环境（deploy/k8s-test）验证，再把这里改成对应的 sha-xxxxxxx 标签后 kubectl apply -k deploy/k8s
 images:
   - name: ghcr.io/lvgj-stack/stander-forward
-    newTag: sha-453e105
-  - name: ghcr.io/lvgj-stack/stander-forward/admin
     newTag: sha-453e105
   - name: ghcr.io/lvgj-stack/stander-forward/web
     newTag: sha-17c2dee

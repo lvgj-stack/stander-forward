@@ -18,7 +18,7 @@ var permissionDenyError = errors.New("permission deny")
 
 const gb = 1 << 30
 
-// caller 是 admin 透传过来的登录用户（见 api.InitControllerRoute）。
+// caller 是当前登录用户：控制台按 JWT 写入（console.stander），/api/v1 按请求头写入（api.InitControllerRoute）。
 type caller struct {
 	UserID int32
 	Role   string

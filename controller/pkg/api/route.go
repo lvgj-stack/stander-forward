@@ -13,12 +13,15 @@ import (
 	"github.com/Mr-LvGJ/stander/pkg/api/spec"
 	"github.com/Mr-LvGJ/stander/pkg/common"
 	"github.com/Mr-LvGJ/stander/pkg/config"
+	"github.com/Mr-LvGJ/stander/pkg/console"
+	"github.com/Mr-LvGJ/stander/pkg/model"
 	"github.com/Mr-LvGJ/stander/pkg/rpc"
 	"github.com/Mr-LvGJ/stander/pkg/service"
 )
 
-// InitControllerRoute 挂载控制面接口。控制面只在集群内暴露，除 agent 调用的接口外都要求内部令牌（见 auth.go）；
-// 登录用户由 admin 通过 X-User-Id / X-Role-Id 透传，这里放进 RequestContext 供 service 读取。
+// InitControllerRoute 挂载控制面接口 /api/v1。控制面只在集群内暴露，除 agent 调用的接口外都要求内部令牌（见 auth.go）；
+// 调用方通过 X-User-Id / X-Role-Id 透传身份，这里放进 RequestContext 供 service 读取。
+// 前端不走这里，而是走 InitConsoleRoute 注册的控制台路由。
 func InitControllerRoute(h *server.Hertz) {
 	identity := func(_ context.Context, c *app.RequestContext) {
 		uid, _ := strconv.Atoi(string(c.GetHeader(common.HeaderUserKey)))
@@ -29,6 +32,24 @@ func InitControllerRoute(h *server.Hertz) {
 	if err := rpc.Mount(g, spec.For(spec.OnController), service.ControllerHandlers(), nil); err != nil {
 		panic(err)
 	}
+}
+
+// InitConsoleRoute 挂载控制台（web 前端）路由：登录 / 用户 / 角色与 POST /stander/{group}（见 pkg/console）。
+// 未设置 JWT_SIGNING_KEY 时拒绝启动。必须在 InitControllerRoute 之后调用，CORS 中间件只作用于之后注册的路由。
+func InitConsoleRoute(h *server.Hertz) {
+	if m := console.CORS(os.Getenv(console.CORSOriginsEnv)); m != nil {
+		h.Use(m)
+	}
+	s, err := console.New(console.Options{
+		SigningKey:    os.Getenv(console.SigningKeyEnv),
+		Handlers:      service.ControllerHandlers(),
+		DB:            model.GetDb,
+		AssociatePlan: service.AssociatePlan,
+	})
+	if err != nil {
+		panic(err)
+	}
+	s.Register(&h.RouterGroup)
 }
 
 // InitAgentRoute 挂载 agent 接口。请求必须携带本节点的 X-Key。

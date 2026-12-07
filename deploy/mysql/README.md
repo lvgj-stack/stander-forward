@@ -34,7 +34,7 @@ ssh k8s-02 ls -l /var/backups/mysql                                         # �
 cd /var/backups/mysql/<时间戳> && sha256sum -c SHA256SUMS
 ```
 
-恢复单个库（例如 `stander`）。建议先停掉写入方（`kubectl -n stander-forward scale deploy/stander-controller deploy/naive-admin-go --replicas=0`）：
+恢复单个库（例如 `stander`）。建议先停掉写入方（`kubectl -n stander-forward scale deploy/stander-controller --replicas=0`）：
 
 ```bash
 ssh k8s-02 cat /var/backups/mysql/<时间戳>/stander.sql.gz | gunzip | \

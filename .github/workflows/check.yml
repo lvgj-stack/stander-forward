@@ -18,9 +18,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: controller/go.mod
-          cache-dependency-path: |
-            controller/go.sum
-            admin/go.sum
+          cache-dependency-path: controller/go.sum
       - uses: pnpm/action-setup@v4
         with:
           version: 10

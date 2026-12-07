@@ -1,5 +1,5 @@
-// 本地演示用 mock 后端：模拟 naive-admin-go + stander 接口，便于在无数据库环境下预览前端
-// 用法：node mock/server.mjs  然后 VITE_PROXY_TARGET=http://localhost:8085 pnpm dev
+// 本地演示用 mock 后端：模拟控制面的控制台接口，便于在无数据库环境下预览前端
+// 用法：node mock/server.mjs  然后 pnpm dev（默认代理到 :8123）
 import http from 'node:http'
 
 const now = Date.now()
@@ -150,4 +150,4 @@ http.createServer(async (req, res) => {
     try { return ok(res, await h(b), p) } catch (e) { return err(res, String(e)) }
   }
   err(res, 'not found', 404)
-}).listen(8085, () => console.log('mock backend on :8085'))
+}).listen(8123, () => console.log('mock backend on :8123'))

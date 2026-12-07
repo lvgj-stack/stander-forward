@@ -21,7 +21,7 @@ spec:
           image: ghcr.io/lvgj-stack/stander-forward/web:latest
           imagePullPolicy: Always
           env:
-            - { name: BACKEND_HOST, value: "naive-admin-go.stander-forward.svc.cluster.local:8085" }
+            - { name: BACKEND_HOST, value: "stander-controller.stander-forward.svc.cluster.local:8123" }
           ports:
             - { name: http, containerPort: 80, hostPort: 30080, hostIP: 10.200.0.1 }
           readinessProbe:

@@ -7,7 +7,7 @@ description: 在 stander-forward 中按 spec 驱动开发——把需求写成 s
 
 ## 判断是否需要 spec
 
-需要：新功能、新增 / 修改接口、改表结构、跨 controller / admin / web 的改动、改变现有行为。
+需要：新功能、新增 / 修改接口、改表结构、跨 controller / web / deploy 的改动、改变现有行为。
 不需要：拼写、样式、单文件小修复、纯重构且行为不变（直接改并 `make check`）。
 
 ## A. 起草 spec
@@ -26,7 +26,7 @@ description: 在 stander-forward 中按 spec 驱动开发——把需求写成 s
 ## B. 实现 spec
 
 1. 读整份 spec，状态改为 `进行中`。
-2. 按任务顺序实现。接口类任务遵循 skill `add-action`。每完成一项：跑相关测试（`cd controller && go test ./pkg/...`、`cd admin && go test ./...`、`make web-check`），通过后在 spec 里勾选。
+2. 按任务顺序实现。接口类任务遵循 skill `add-action`。每完成一项：跑相关测试（`cd controller && go test ./pkg/...`、`make web-check`），通过后在 spec 里勾选。
 3. 实现中发现设计需要调整：先改 spec 对应章节（写明原因），再改代码。
 4. 收尾：
    - `make gen && make check` 必须全绿，失败就修，不要跳过；

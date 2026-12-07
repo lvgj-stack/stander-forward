@@ -1,8 +1,8 @@
 # 统一入口：人和 agent 都用这些命令开发与自检。改完代码先跑 `make check`。
 .DEFAULT_GOAL := help
-GO_MODULES := controller admin
+GO_MODULES := controller
 
-.PHONY: help check gen gen-check test vet build web-check fmt dal dev-controller dev-admin dev-web
+.PHONY: help check gen gen-check test vet build web-check fmt dal dev-controller dev-web
 
 help: ## 列出可用命令
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -22,7 +22,7 @@ vet: ## go vet + gofmt 检查
 test: ## Go 单元测试（不依赖数据库 / 网络）
 	@for m in $(GO_MODULES); do (cd $$m && go test ./... ) || exit 1; done
 
-build: ## 编译两个 Go 模块
+build: ## 编译 Go 模块
 	@for m in $(GO_MODULES); do (cd $$m && go build ./... ) || exit 1; done
 
 web-check: ## 前端类型检查
@@ -34,11 +34,8 @@ fmt: ## gofmt 全部 Go 代码
 dal: ## 按表结构重新生成 controller/pkg/model（需要 MySQL，读取 STANDER_DB_USER / STANDER_DB_PASSWORD / STANDER_DB_ADDR）
 	cd controller && go run ./dal/cmd
 
-dev-controller: ## 本地运行控制面（etc/stander.yaml）
-	cd controller && go run . -c etc/stander.yaml
+dev-controller: ## 本地运行控制面 + 控制台接口（etc/stander.yaml；未设置 JWT_SIGNING_KEY 时使用仅限本地的开发密钥）
+	cd controller && JWT_SIGNING_KEY=$${JWT_SIGNING_KEY:-local-dev-only} go run . -c etc/stander.yaml
 
-dev-admin: ## 本地运行 admin（.env）
-	cd admin && go run .
-
-dev-web: ## 本地运行前端（默认代理到 localhost:8085）
+dev-web: ## 本地运行前端（默认代理到 localhost:8123）
 	cd web && pnpm dev

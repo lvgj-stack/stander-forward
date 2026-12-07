@@ -5,12 +5,12 @@ description: 在 stander-forward 中新增或修改一个后端接口（action�
 
 # 新增 / 修改 action
 
-接口的唯一事实来源是 `controller/pkg/api/spec/actions.go`。admin 代理和文档都从它派生，**admin 不需要改**。
+接口的唯一事实来源是 `controller/pkg/api/spec/actions.go`。控制台的 `/stander/{group}`（`controller/pkg/console`）和文档都从它派生，**控制台代码不需要改**。
 
 ## 0. 先确定
 
 - **Group / Name**：沿用现有分组（node / chain / chain-group / rule / user / plan / data），Name 用 `动词+名词` 的 PascalCase（`ListXxx`、`AddXxx`、`EditXxx`、`DeleteXxx`）。
-- **From**：前端调用 → `Web`；admin 后端内部调用 → `Internal`；agent 调控制面 → `Agent`；控制面调 agent → `Controller`。
+- **From**：前端调用 → `Web`；控制面进程内 / 运维调用 → `Internal`；agent 调控制面 → `Agent`；控制面调 agent → `Controller`。
 - **View**（仅 Web）：分页列表 `Page("Items", "TotalCount")`；只要一个字段 `Field("X")`；不需要返回 `Empty()`；否则省略（原样）。
 - 修改已有 action 时：`From` 为 `Agent` / `Controller` / `Gost` 的是与已部署 agent 的线上协议，**不要改字段名或语义**，改为新增 action。Web 接口改字段要同步前端调用。
 
@@ -82,5 +82,5 @@ archive: (ID: number) => http.action('rule', 'ArchiveRule', { ID }),
 
 ## 7. 测试与收尾
 
-- 纯逻辑抽成不依赖 `dal` 的函数写表驱动单测；HTTP 层可参考 `controller/pkg/rpc/rpc_test.go`、`admin/api/stander_test.go`。
+- 纯逻辑抽成不依赖 `dal` 的函数写表驱动单测；HTTP 层可参考 `controller/pkg/rpc/rpc_test.go`、`controller/pkg/console/console_test.go`。
 - `make check` 全绿后再汇报；需要数据库 / agent 才能验证的行为，写明手工验证步骤，不要声称已验证。

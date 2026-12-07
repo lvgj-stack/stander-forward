@@ -4,12 +4,12 @@
 
 所有接口均为 `POST /api/v1/{group}?Action={name}`，body 为请求 JSON；成功返回 `200 {"Result": ...}`，失败返回 `500 {"Error": "..."}`。
 
-前端通过 admin 访问 `POST /api/stander/{group}?Action={name}`（仅「调用方 = web」的接口），admin 透传登录用户并把 Result 按「前端返回」一列整形后包进 `{code, message, data}`。
+前端通过控制台接口 `POST /api/stander/{group}?Action={name}` 访问（仅「调用方 = web」的接口，同一个控制面进程，见 `controller/pkg/console`），以登录用户身份在进程内执行，并把结果按「前端返回」一列整形后包进 `{code, message, data}`。
 
 | 调用方 | 实现方 | 鉴权 |
 | --- | --- | --- |
-| web | controller | admin JWT；admin 透传 `X-User-Id` / `X-Role-Id` 并携带 `X-Internal-Token` |
-| internal | controller | `X-Internal-Token`（集群内调用） |
+| web | controller | 控制台 JWT（`Authorization: Bearer`）；经 `/api/v1` 调用时同 internal |
+| internal | controller | 控制面进程内调用；经 `/api/v1` 时需 `X-Internal-Token` 并透传 `X-User-Id` / `X-Role-Id` |
 | agent | controller | `X-Key` = 节点 key |
 | controller | agent | `X-Key` 必须等于 agent 的节点 key |
 
@@ -48,7 +48,7 @@
 | user | [ListUsers](#listusers-controller) | web → controller | `{pageData: Result.Users, total: Result.TotalCount}` | 分页查询用户及当前周期已用流量（GB）。 |
 | user | [EditUser](#edituser-controller) | web → controller | `null` | 修改用户到期时间。 |
 | plan | [ListPlans](#listplans-controller) | web → controller | `Result` | 列出全部流量套餐。 |
-| plan | [AssociatePlan](#associateplan-controller) | internal → controller | — | 给用户绑定套餐，并把到期时间 / 流量重置时间设为一个周期之后（admin 创建用户时调用）。 |
+| plan | [AssociatePlan](#associateplan-controller) | internal → controller | — | 给用户绑定套餐，并把到期时间 / 流量重置时间设为一个周期之后（控制台新建用户时在进程内调用）。 |
 | data | [ReportNetworkTraffic](#reportnetworktraffic-controller) | agent → controller | — | agent 上报某个监听端口的流量（字节），按入口与中转节点倍率计入规则与用户每日流量。 |
 
 ## node
@@ -726,7 +726,7 @@ agent：对 Destination 做一次 TCP ping，返回 ping（毫秒）。
 
 `POST /api/v1/plan?Action=AssociatePlan` · internal → controller
 
-给用户绑定套餐，并把到期时间 / 流量重置时间设为一个周期之后（admin 创建用户时调用）。
+给用户绑定套餐，并把到期时间 / 流量重置时间设为一个周期之后（控制台新建用户时在进程内调用）。
 
 **请求** `req.AssociatePlanReq`
 

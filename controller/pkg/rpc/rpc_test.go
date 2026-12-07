@@ -101,3 +101,28 @@ func TestCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestInvoke(t *testing.T) {
+	ctx := func(body string) *app.RequestContext {
+		return ut.CreateUtRequestContext(http.MethodPost, "/stander/demo?Action=Echo",
+			&ut.Body{Body: strings.NewReader(body), Len: len(body)}, ut.Header{Key: "Content-Type", Value: "application/json"})
+	}
+	c := ctx(`{"Name":"x"}`)
+	res, err := Invoke(context.Background(), c, H(echo))
+	if err != nil || res.(*echoResp).Hello != "x" {
+		t.Fatalf("Invoke: %v %v", res, err)
+	}
+	if len(c.Response.Body()) != 0 {
+		t.Fatalf("Invoke should not write a response, got %s", c.Response.Body())
+	}
+
+	if _, err := Invoke(context.Background(), ctx(`{}`), H(echo)); err == nil {
+		t.Fatal("missing required field should fail validation")
+	}
+	if _, err := Invoke(context.Background(), ctx(`{"Name":"x"}`), H(fail)); err == nil || err.Error() != "boom" {
+		t.Fatalf("handler error should be returned, got %v", err)
+	}
+	if _, err := Invoke(context.Background(), ctx(`{}`), Raw[echoReq, echoResp](func(context.Context, *app.RequestContext) {})); !errors.Is(err, ErrNotInvokable) {
+		t.Fatalf("raw handler: %v", err)
+	}
+}

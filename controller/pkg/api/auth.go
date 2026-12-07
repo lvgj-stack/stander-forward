@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	// InternalTokenEnv 控制面内部令牌的环境变量。naive-admin-go 调用控制面时需在 InternalTokenHeader 里带上同一个值。
+	// InternalTokenEnv 控制面内部令牌的环境变量。调用 /api/v1 管理接口（运维脚本等）时需在 InternalTokenHeader 里带上同一个值。
 	InternalTokenEnv    = "STANDER_INTERNAL_TOKEN"
 	InternalTokenHeader = "X-Internal-Token"
 )
@@ -34,7 +34,7 @@ var agentActions = func() map[string]map[string]bool {
 	return m
 }()
 
-// internalAuth 校验内部令牌：/api/v1 信任 X-Role-Id / X-User-Id 请求头，只能由持有令牌的 naive-admin-go 调用。
+// internalAuth 校验内部令牌：/api/v1 信任 X-Role-Id / X-User-Id 请求头，只能由持有令牌的调用方使用。前端不走 /api/v1，而是走控制台路由（pkg/console，JWT 鉴权）。
 // token 为空时不校验（兼容未配置令牌的旧部署），并打印警告。
 func internalAuth(token string) app.HandlerFunc {
 	if token == "" {

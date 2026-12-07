@@ -3,15 +3,14 @@
 端口转发系统 mono 仓库。先读这一页，再按需读模块内的 `CLAUDE.md`。
 
 ```
-web (Vue3) ──/api/stander/{group}?Action=──► admin (Gin) ──/api/v1/{group}?Action=──► controller (Hertz) ──► MySQL
-                                                                                       │  ▲
-                                               controller ──下发 AddRule/AddChain…──► agent（同一个二进制，带 -a 参数启动）
+web (Vue3) ──/api/auth|user|role|stander/{group}?Action=──► controller (Hertz：控制台 pkg/console + 控制面) ──► MySQL
+                                                                     │  ▲ /api/v1（RegisterNode / ReportNetworkTraffic）
+                                          下发 AddRule/AddChain… ──► agent（同一个二进制，带 -a 参数启动）
 ```
 
 | 目录 | 内容 | 细则 |
 | --- | --- | --- |
-| `controller/` | 控制面 + agent（Go，module `github.com/Mr-LvGJ/stander`） | [controller/CLAUDE.md](controller/CLAUDE.md) |
-| `admin/` | 登录 / 用户 / 角色 + 控制面接口代理（Go，引用 `../controller`） | [admin/CLAUDE.md](admin/CLAUDE.md) |
+| `controller/` | 控制面 + 控制台接口（登录 / 用户 / 角色）+ agent（Go，module `github.com/Mr-LvGJ/stander`） | [controller/CLAUDE.md](controller/CLAUDE.md) |
 | `web/` | 控制台前端（Vue 3 + Naive UI） | [web/CLAUDE.md](web/CLAUDE.md) |
 | `specs/` | 功能 spec（需求 → 设计 → 任务），开发从这里开始 | [specs/README.md](specs/README.md) |
 | `docs/api.md` | **生成的**接口文档（全部 action、字段、调用方、前端返回形状） | 不要手改 |
@@ -22,10 +21,10 @@ web (Vue3) ──/api/stander/{group}?Action=──► admin (Gin) ──/api/v1
 所有接口都登记在 `controller/pkg/api/spec/actions.go`（`spec.Actions`）。由它派生：
 
 - controller / agent 路由：`rpc.Mount` 按 spec 挂载，启动时和单测里都校验「spec ⇔ 实现」一一对应、类型一致；
-- admin 代理：`admin/api/stander.go` 只放行 `From: spec.Web` 的 action，并按 `View` 整形返回值；
+- 控制台 `/stander/{group}`：`controller/pkg/console/stander.go` 只放行 `From: spec.Web` 的 action，进程内执行并按 `View` 整形返回值；
 - `docs/api.md` 与 `web/src/api/actions.gen.ts`：`make gen` 生成，`make check` 校验是否最新。
 
-因此**加 / 改接口 = 改 spec + 写 handler + 登记一行**，admin 无需改动，前端只加一行调用。完整步骤见 skill `add-action`（`.claude/skills/add-action/SKILL.md`）。
+因此**加 / 改接口 = 改 spec + 写 handler + 登记一行**，控制台无需改动，前端只加一行调用。完整步骤见 skill `add-action`（`.claude/skills/add-action/SKILL.md`）。
 
 ## 工作流（spec 驱动）
 
@@ -39,7 +38,7 @@ web (Vue3) ──/api/stander/{group}?Action=──► admin (Gin) ──/api/v1
 make check          # 提交前必跑：生成物最新 + go vet/gofmt + 单测 + 构建 + 前端 typecheck
 make gen            # spec 改动后重新生成 docs/api.md 与 actions.gen.ts
 make test / vet / build / web-check
-make dev-controller / dev-admin / dev-web
+make dev-controller / dev-web
 ```
 
 单测不依赖 MySQL 和外网；需要数据库的验证请在 spec 里写清手工步骤。
@@ -47,7 +46,7 @@ make dev-controller / dev-admin / dev-web
 ## 不可破坏的约束
 
 - **agent 线上协议兼容**：spec 中 `From` 为 `agent` / `controller` 的 action 是控制面与已部署 agent（安装脚本固定 release v1.0.3）之间的协议。不要改名字、字段名、JSON 结构和语义；需要新能力时新增 action。
-- **响应格式**：控制面成功 `200 {"Result": ...}`、失败 `500 {"Error": "..."}`；admin 对前端统一 `{code, message, data}`，`code == 0` 为成功。
-- **身份**：控制面不做登录鉴权，信任 admin 透传的 `X-User-Id` / `X-Role-Id`，靠内部令牌 `X-Internal-Token`（环境变量 `STANDER_INTERNAL_TOKEN`，见 `controller/pkg/api/auth.go`）限制只有 admin 能调用；`From: Agent` 的接口免令牌、用 `X-Key`（节点 key）鉴权。新增 `From: Agent` 的接口会自动免令牌，务必确认确有必要。权限判断用 `callerOf(c)`，超级管理员角色为 `SUPER_ADMIN`。
+- **响应格式**：`/api/v1` 成功 `200 {"Result": ...}`、失败 `500 {"Error": "..."}`；控制台接口对前端统一 HTTP 200 + `{code, message, data}`，`code == 0` 为成功。
+- **身份**：前端走控制台路由（`controller/pkg/console`），用 JWT（`JWT_SIGNING_KEY`）鉴权，用户 / 角色管理接口只允许当前角色为 `SUPER_ADMIN` 的用户调用，切换角色只能切到自己拥有的角色。`/api/v1` 不做登录鉴权，信任请求头 `X-User-Id` / `X-Role-Id`，靠内部令牌 `X-Internal-Token`（环境变量 `STANDER_INTERNAL_TOKEN`，见 `controller/pkg/api/auth.go`）限制调用方；`From: Agent` 的接口免令牌、用 `X-Key`（节点 key）鉴权。新增 `From: Agent` 的接口会自动免令牌，务必确认确有必要。权限判断用 `callerOf(c)`，超级管理员角色为 `SUPER_ADMIN`。
 - 不要手改生成的文件：`docs/api.md`、`web/src/api/actions.gen.ts`、`controller/pkg/model/**/*.gen.go`（表结构变化用 `make dal` 重新生成）。
 - 不要提交 `.env`、`controller/etc/stander.yaml` 等含密钥的本地配置。

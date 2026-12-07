@@ -28,7 +28,6 @@ data:
     stander-controller lvgj-stack/stander-forward
     test-agent-in      lvgj-stack/stander-forward
     test-agent-out     lvgj-stack/stander-forward
-    naive-admin-go     lvgj-stack/stander-forward/admin
     stander-web        lvgj-stack/stander-forward/web
   update.sh: |
     #!/bin/sh

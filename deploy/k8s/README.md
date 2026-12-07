@@ -1,14 +1,14 @@
 # Kubernetes 部署
 
-在集群里运行 stander 控制面、naive-admin-go 和前端（命名空间 `stander-forward`），数据库使用集群内已有的
+在集群里运行 stander 控制面（含控制台接口）和前端（命名空间 `stander-forward`），数据库使用集群内已有的
 MySQL（`mysql.mysql.svc.cluster.local:3306`，专用账号 `stander_forward`，只有 `stander` 库权限）。
 
 ```
                     公网
   浏览器 ──► 宿主机 nginx (sf.byte.gs :80/:443) ──► 10.200.0.1:30080 ──► stander-web (nginx)
-                                                                            │ /api
+                                                                            │ /api（控制台接口）
                                                                             ▼
-                                                     naive-admin-go ──► stander-controller ──► MySQL
+                                                                   stander-controller ──► MySQL
                                                                             ▲
   转发 agent ──► sf.byte.gs:8123 (hostPort) ──► stander-gateway (nginx) ────┘
                                  只放行 RegisterNode / ReportNetworkTraffic
@@ -17,11 +17,10 @@ MySQL（`mysql.mysql.svc.cluster.local:3306`，专用账号 `stander_forward`，
 | 组件 | 镜像 | 暴露方式 |
 | --- | --- | --- |
 | stander-web | `ghcr.io/lvgj-stack/stander-forward/web` | k8s-01 hostPort **30080**，只绑定 WireGuard 内网地址 `10.200.0.1`，由宿主机 nginx 反代 |
-| naive-admin-go | `ghcr.io/lvgj-stack/stander-forward/admin` | 集群内 ClusterIP 8085 |
-| stander-controller | `ghcr.io/lvgj-stack/stander-forward` | 集群内 ClusterIP 8123 |
+| stander-controller | `ghcr.io/lvgj-stack/stander-forward` | 集群内 ClusterIP 8123（控制台接口 + `/api/v1`） |
 | stander-gateway | `nginx:1.27-alpine` | k8s-01 hostPort **8123**（agent 注册与流量上报，沿用旧控制面端口，agent 无需改动） |
 
-镜像由本仓库 `.github/workflows/` 下的三个 workflow 构建（amd64 + arm64），推送到 main 且对应目录有改动时触发。
+镜像由本仓库 `.github/workflows/` 下的 workflow 构建（amd64 + arm64），推送到 main 且对应目录有改动时触发。
 
 ## 为什么要有 stander-gateway
 
@@ -30,7 +29,8 @@ stander 控制面的 `/api/v1/*` 没有鉴权，直接信任请求头 `X-Role-Id
 固定值，防止用重复参数或编码参数绕过检查；其他请求一律返回 403。控制面本身只在集群内可访问。
 
 集群内部还有第二道防线：控制面要求所有 `/api/v1` 请求带 `X-Internal-Token`（值来自 Secret
-`stander-secrets` 的 `INTERNAL_TOKEN`，只有 naive-admin-go 持有）。只有 agent 用的 `RegisterNode` 和
+`stander-secrets` 的 `INTERNAL_TOKEN`，只有运维脚本持有）。前端不走 `/api/v1`，而是走控制台接口（JWT 鉴权），
+stander-web 的 nginx 也拒绝 `/api/api/*`，所以经控制台入口无法触达 `/api/v1`。只有 agent 用的 `RegisterNode` 和
 `ReportNetworkTraffic` 不需要它，这两个接口靠节点密钥鉴权。集群网络插件是 flannel，不执行 NetworkPolicy，
 所以不能靠网络隔离挡住其他命名空间（例如测试环境）的 Pod。
 
@@ -66,7 +66,7 @@ location / {
 
 - **固定节点**：stander-web 和 stander-gateway 用 hostPort，通过 `nodeSelector` 固定在 k8s-01（持有公网 IP），
   并使用 `Recreate` 策略避免滚动更新时端口冲突。
-- **单副本**：stander-controller 内置流量周期重置的定时任务，只能运行 1 个副本。
+- **单副本**：stander-controller 内置流量周期重置的定时任务，登录验证码也存在进程内存里，只能运行 1 个副本。
 - **时区**：旧控制面运行在 UTC，数据库连接使用 `loc=Local`，所以控制面 Pod 设置 `TZ=UTC` 保持时间一致。
 - **控制面调用 agent**：控制面会主动连接各 agent 的管理端口（默认 18123）下发规则，集群需要能访问外网。
 - **更新镜像**：生产在 `kustomization.yaml` 里固定 `sha-xxxxxxx` 标签。新代码推送后先自动部署到测试环境
