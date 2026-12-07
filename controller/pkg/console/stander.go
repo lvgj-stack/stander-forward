@@ -21,11 +21,7 @@ func (s *Console) stander(ctx context.Context, c *app.RequestContext) {
 		fail(c, codeFailed, "action not found: "+group+"/"+name)
 		return
 	}
-	// 与 /api/v1 的身份中间件写入同样的键，service 层用 callerOf(c) 读取
-	claims := claimsOf(c)
-	c.Set(common.HeaderUserKey, int32(claims.UID))
-	c.Set(common.HeaderRoleKey, claims.CurrentRoleCode)
-
+	setCaller(c)
 	result, err := rpc.Invoke(ctx, c, h)
 	if err != nil {
 		fail(c, codeFailed, err.Error())
@@ -42,4 +38,11 @@ func (s *Console) stander(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	succ(c, data)
+}
+
+// setCaller 把登录身份写成与 /api/v1 身份中间件相同的键，service 层用 callerOf(c) 读取。
+func setCaller(c *app.RequestContext) {
+	claims := claimsOf(c)
+	c.Set(common.HeaderUserKey, int32(claims.UID))
+	c.Set(common.HeaderRoleKey, claims.CurrentRoleCode)
 }

@@ -430,6 +430,19 @@ func listNodeStatus(ctx context.Context, c *app.RequestContext, _ *req.EmptyReq)
 		return nil, err
 	}
 	out := &resp.ListNodeStatusResp{Nodes: []resp.NodeStatusVO{}}
+	reported, err := reportedNodeStatus(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		out.Nodes = append(out.Nodes, reported[id])
+	}
+	return out, nil
+}
+
+// reportedNodeStatus 返回节点按上报数据（node_status）得出的状态；从未上报的节点为 unknown。
+func reportedNodeStatus(ctx context.Context, ids []int64) (map[int64]resp.NodeStatusVO, error) {
+	out := make(map[int64]resp.NodeStatusVO, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
@@ -439,11 +452,11 @@ func listNodeStatus(ctx context.Context, c *app.RequestContext, _ *req.EmptyReq)
 	}
 	now := time.Now()
 	for _, id := range ids {
-		vo := resp.NodeStatusVO{NodeId: id, Status: nodeStatusOf(nil, now)}
+		vo := resp.NodeStatusVO{NodeId: id, Status: nodeStatusOf(nil, now), Source: sourceReport}
 		if s, ok := rows[id]; ok {
 			vo = s.vo(now)
 		}
-		out.Nodes = append(out.Nodes, vo)
+		out[id] = vo
 	}
 	return out, nil
 }

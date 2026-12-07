@@ -12,6 +12,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/common/hlog"
 
+	"github.com/Mr-LvGJ/stander/pkg/agentlink"
 	"github.com/Mr-LvGJ/stander/pkg/buildinfo"
 	"github.com/Mr-LvGJ/stander/pkg/client"
 	"github.com/Mr-LvGJ/stander/pkg/config"
@@ -106,6 +107,7 @@ func RunAgent(c *config.Config) {
 	}
 	// 原生转发与内置 gost 的统计都汇入 forward 的端口统计，由同一个上报器每周期批量上报（spec 0011）
 	forward.StartStatsReporter(statsReportPeriod, reportStats(c.Agent), reportTraffic(c.Agent))
+	startAgentLink(c.Agent)
 	manager.InitAgent(initInfo)
 	server.InitAgent(c)
 }
@@ -114,6 +116,32 @@ func RunAgent(c *config.Config) {
 const statsReportPeriod = 60 * time.Second
 
 var agentStartedAt = time.Now()
+
+// startAgentLink 与控制面建立常驻 WebSocket（spec 0016）：有控制台在看本节点时按要求推送实时状态。
+// 控制面不支持（旧版本 / 网关未放行）时客户端自己长间隔重试，不影响注册、规则与上报。
+func startAgentLink(a *config.Agent) {
+	u, err := agentlink.URL(a.ControllerAddr)
+	if err != nil {
+		hlog.Errorf("[agentlink] %v, live status disabled", err)
+		return
+	}
+	cl := &agentlink.Client{URL: u, Key: a.NodeKey, Sample: liveStatus()}
+	go cl.Run(context.Background())
+}
+
+// liveStatus 采集推给控制台的实时状态；与上报用的采集器相互独立，不影响 60 秒统计窗口。
+func liveStatus() func() agentlink.Status {
+	var live sysinfo.Live
+	return func() agentlink.Status {
+		s := live.Sample()
+		active, udp := forward.PortGauges()
+		return agentlink.Status{
+			AgentVersion: buildinfo.Version, Uptime: int64(time.Since(agentStartedAt) / time.Second),
+			CPUs: s.CPUs, CPUPercent: s.CPUPercent, Load1: s.Load1, MemTotal: s.MemTotal, MemUsed: s.MemUsed,
+			RxRate: s.RxRate, TxRate: s.TxRate, ActiveConns: active, UDPSessions: udp, Goroutines: runtime.NumGoroutine(),
+		}
+	}
+}
 
 // reportStats 把一个批次连同节点运行指标上报给控制面；控制面没有 ReportStats（旧版本）时返回 ErrStatsUnsupported。
 func reportStats(a *config.Agent) forward.StatsReportFunc {

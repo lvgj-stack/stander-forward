@@ -78,6 +78,10 @@ body { background: var(--bg); color: var(--text-1); font-family: var(--font-ui);
 .status-dot.off { background: var(--text-3); box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-3) 18%, transparent); }
 /* 已接入但状态未知：旧版 agent 不上报运行指标（spec 0011） */
 .status-dot.unknown { background: transparent; border: 1.5px dashed var(--text-3); box-sizing: border-box; }
+/* 正在获取实时状态（spec 0016） */
+.status-dot.pending { background: transparent; border: 1.5px solid var(--text-3); box-sizing: border-box; animation: status-dot-wait 1.2s ease-in-out infinite; }
+@keyframes status-dot-wait { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .status-dot.pending { animation: none; } }
 
 /* 站点小标：入口 / 出口 */
 .stop-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); white-space: nowrap; }

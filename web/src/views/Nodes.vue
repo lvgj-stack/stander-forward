@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { h, onMounted, reactive, ref, watch } from 'vue'
+import { computed, h, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NButton, NDataTable, NIcon, NInput, NInputNumber, NModal, NForm, NFormItem, NRadioGroup, NRadioButton,
   NPopconfirm, NSpace, NTooltip, NSpin, useMessage, type DataTableColumns, type FormInst,
 } from 'naive-ui'
 import { Plus, Search, Refresh, Terminal2, Pencil, Trash, Server, ChartBar } from '@vicons/tabler'
-import { nodeApi, statsApi } from '@/api'
-import type { Chain, NodeStatus, NodeType, StanderNode } from '@/api/types'
+import { nodeApi } from '@/api'
+import type { Chain, NodeType, StanderNode } from '@/api/types'
+import { useNodeStatus } from '@/composables/useNodeStatus'
 import { useTable } from '@/composables/useTable'
 import { formatBytes, formatDuration, formatRate, fromNow, formatTime, nodeAddress } from '@/utils/format'
 import CopyText from '@/components/CopyText.vue'
@@ -23,24 +24,40 @@ const { rows, loading, pagination, load, search } = useTable<StanderNode>((PageN
   nodeApi.list({ PageNo, PageSize, NodeName: filter.name || undefined, nodeType: filter.type || undefined }),
 )
 
-/* ---------- 运行状态（spec 0011） ---------- */
-// 列表刷新时一起刷新；接口不可用（旧控制面）时退回按地址判断接入
-const status = ref(new Map<number, NodeStatus>())
-async function loadStatus() {
-  try {
-    status.value = new Map((await statsApi.nodes()).map((s) => [s.NodeId, s]))
-  } catch {
-    status.value = new Map()
-  }
-}
-watch(rows, loadStatus)
+/* ---------- 运行状态 ---------- */
+// 当前页节点经 SSE 订阅实时状态（spec 0016）；取不到实时状态的节点显示上报数据（spec 0011）
+const pageIds = computed(() => rows.value.map((r) => r.id))
+const { status, mode, reconnect } = useNodeStatus(pageIds)
 
-function stateOf(r: StanderNode): { cls: string; text: string } {
+const MODE_TEXT = {
+  connecting: ['连接中', '正在建立实时连接…'],
+  live: ['实时', '已建立实时连接：agent 在线的节点约每 5 秒刷新一次；其余节点显示最近一次上报的数据。'],
+  report: ['上报数据', '实时连接不可用，显示 agent 每分钟上报的数据，正在后台重连。'],
+} as const
+
+const LIVE_ERROR_TEXT: Record<string, string> = {
+  'not-connected': 'agent 未与控制面建立实时连接（旧版本 agent、节点离线或网关未放行），显示最近一次上报的数据',
+  'no-data': 'agent 已连接但没有推送实时状态，显示最近一次上报的数据',
+}
+
+function stateOf(r: StanderNode): { cls: string; text: string; tip?: string } {
   const s = status.value.get(r.id)
-  if (s?.Status === 'online') return { cls: 'on', text: `在线 · 运行 ${formatDuration(s.AgentUptime)}` }
-  if (s?.Status === 'offline') return { cls: 'off', text: `离线 · ${fromNow(s.LastReportAt)}上报` }
-  if (nodeAddress(r)) return { cls: 'unknown', text: s?.LastReportAt ? `已接入 · ${fromNow(s.LastReportAt)}上报流量` : '已接入（旧版 agent 无运行指标）' }
+  const addr = !!nodeAddress(r)
+  if (!s) {
+    if (addr && mode.value !== 'report') return { cls: 'pending', text: '获取中…' }
+    return addr ? { cls: 'unknown', text: '已接入（旧版 agent 无运行指标）' } : { cls: 'off', text: '等待 agent 接入' }
+  }
+  if (s.Source === 'live') return { cls: 'on', text: `在线 · 运行 ${formatDuration(s.AgentUptime)}` }
+  const tip = s.LiveError ? LIVE_ERROR_TEXT[s.LiveError] : undefined
+  if (s.Status === 'online') return { cls: 'on', text: `在线 · ${fromNow(s.LastReportAt)}上报`, tip }
+  if (s.Status === 'offline') return { cls: 'off', text: `离线 · ${fromNow(s.LastReportAt)}上报`, tip }
+  if (addr) return { cls: 'unknown', text: s.LastReportAt ? `已接入 · ${fromNow(s.LastReportAt)}上报流量` : '已接入（旧版 agent 无运行指标）', tip }
   return { cls: 'off', text: '等待 agent 接入' }
+}
+
+function refresh() {
+  load()
+  if (mode.value === 'report') reconnect()
 }
 
 function meter(label: string, pct: number, text: string) {
@@ -140,14 +157,17 @@ const columns: DataTableColumns<StanderNode> = [
     title: '节点',
     key: 'nodeName',
     minWidth: 200,
-    render: (r) =>
-      h('div', { style: 'display:flex;align-items:center;gap:10px' }, [
-        h('span', { class: ['status-dot', stateOf(r).cls] }),
+    render: (r) => {
+      const st = stateOf(r)
+      const sub = h('div', { class: 'cell-sub' }, st.text)
+      return h('div', { style: 'display:flex;align-items:center;gap:10px' }, [
+        h('span', { class: ['status-dot', st.cls] }),
         h('div', [
           h('div', { class: 'cell-title' }, r.nodeName || `#${r.id}`),
-          h('div', { class: 'cell-sub' }, stateOf(r).text),
+          st.tip ? h(NTooltip, null, { trigger: () => sub, default: () => st.tip }) : sub,
         ]),
-      ]),
+      ])
+    },
   },
   {
     title: '类型',
@@ -281,7 +301,13 @@ onMounted(() => {
           <NRadioButton value="outbound">出口</NRadioButton>
         </NRadioGroup>
         <div class="spacer" />
-        <NButton quaternary @click="load"><template #icon><NIcon :component="Refresh" /></template></NButton>
+        <NTooltip v-if="rows.length">
+          <template #trigger>
+            <span class="live-chip" :class="mode"><i />{{ MODE_TEXT[mode][0] }}</span>
+          </template>
+          {{ MODE_TEXT[mode][1] }}
+        </NTooltip>
+        <NButton quaternary @click="refresh"><template #icon><NIcon :component="Refresh" /></template></NButton>
       </div>
       <NDataTable
         remote
@@ -356,4 +382,15 @@ onMounted(() => {
 :deep(.meter-bar) { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
 :deep(.meter-bar i) { display: block; height: 100%; border-radius: 3px; }
 :deep(.meter-v) { text-align: right; }
+/* 数据来源（spec 0016） */
+.live-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); padding: 2px 10px; border: 1px solid var(--line); border-radius: 12px; white-space: nowrap; cursor: default; }
+.live-chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+.live-chip.live { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.live-chip.live i { background: var(--ok); animation: live-pulse 1.6s ease-out infinite; }
+.live-chip.connecting i { background: transparent; border: 1.5px dashed var(--text-3); box-sizing: border-box; }
+@keyframes live-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); }
+  100% { box-shadow: 0 0 0 7px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .live-chip.live i { animation: none; } }
 </style>

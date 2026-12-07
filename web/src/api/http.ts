@@ -26,6 +26,11 @@ let onUnauthorized: (() => void) | null = null
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn
 }
+/** 登录失效：清掉令牌并跳登录页（fetch 发起的请求也走这里，见 stream.ts） */
+export function handleUnauthorized() {
+  clearToken()
+  onUnauthorized?.()
+}
 
 async function request<T>(cfg: AxiosRequestConfig): Promise<T> {
   let res
@@ -34,8 +39,7 @@ async function request<T>(cfg: AxiosRequestConfig): Promise<T> {
   } catch (e: any) {
     const status = e?.response?.status
     if (status === 401) {
-      clearToken()
-      onUnauthorized?.()
+      handleUnauthorized()
       throw new ApiError(401, '登录已失效，请重新登录')
     }
     throw new ApiError(status || -1, e?.response?.data?.message || e?.message || '网络异常')
@@ -43,10 +47,7 @@ async function request<T>(cfg: AxiosRequestConfig): Promise<T> {
   const body = res.data
   if (body && typeof body === 'object' && 'code' in body) {
     if (body.code === 0) return body.data
-    if (body.code === 401 || body.code === 10002) {
-      clearToken()
-      onUnauthorized?.()
-    }
+    if (body.code === 401 || body.code === 10002) handleUnauthorized()
     throw new ApiError(body.code, body.message || '请求失败')
   }
   return body as unknown as T

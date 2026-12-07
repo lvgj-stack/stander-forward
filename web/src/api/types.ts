@@ -215,6 +215,11 @@ export interface NodeStatus {
   ActiveConns: number
   UDPSessions: number
   Goroutines: number
+  /** live：agent 经常驻连接推送的实时状态；report：来自上报（spec 0016） */
+  Source?: 'live' | 'report'
+  /** Source = report 时实时状态不可用的原因 */
+  LiveError?: 'not-connected' | 'no-data' | string
+  AgentVersion?: string
 }
 
 export interface TestRuleResult {

@@ -10,6 +10,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 
+	"github.com/Mr-LvGJ/stander/pkg/agentlink"
 	"github.com/Mr-LvGJ/stander/pkg/api/spec"
 	"github.com/Mr-LvGJ/stander/pkg/common"
 	"github.com/Mr-LvGJ/stander/pkg/config"
@@ -32,6 +33,8 @@ func InitControllerRoute(h *server.Hertz) {
 	if err := rpc.Mount(g, spec.For(spec.OnController), service.ControllerHandlers(), nil); err != nil {
 		panic(err)
 	}
+	// agent 常驻 WebSocket（spec 0016）：不在 action 分组内，不要求内部令牌，用节点 key（X-Key）鉴权
+	h.GET(agentlink.Path, agentlink.Handler(service.AgentHub(), service.NodeIDByKey))
 }
 
 // InitConsoleRoute 挂载控制台（web 前端）路由：登录 / 用户 / 角色与 POST /stander/{group}（见 pkg/console）。
@@ -45,6 +48,7 @@ func InitConsoleRoute(h *server.Hertz) {
 		Handlers:      service.ControllerHandlers(),
 		DB:            model.GetDb,
 		AssociatePlan: service.AssociatePlan,
+		Streams:       service.ConsoleStreams(),
 	})
 	if err != nil {
 		panic(err)

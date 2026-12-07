@@ -227,6 +227,34 @@ function hourTraffic(t, share, k) {
   return { Up: up, Down: down, Raw: up + down + legacy, Billed: Math.round((up + down + legacy) * 1.3), Conns: conns, DialFails: Math.round(conns * (h === 3 ? 0.09 : 0.006)) }
 }
 
+// 节点实时状态流（spec 0016）：节点 1、3 的 agent 在线（约 0.8 秒后首次推送，之后每 2 秒），其余节点给上报数据。
+// MOCK_STREAM=off 时返回 404，模拟旧控制面（前端退回上报数据）。
+function streamNodeStatus(req, res, url) {
+  if (process.env.MOCK_STREAM === 'off') return err(res, 'not found', 404)
+  const ids = (url.searchParams.get('ids') || '').split(',').map(Number).filter(Boolean)
+  const reported = new Map(handlers.stats.ListNodeStatus().map((s) => [s.NodeId, s]))
+  const liveIds = ids.filter((id) => id === 1 || id === 3)
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' })
+  res.write(': ok\n\n')
+  const send = (vo) => res.write(`event: status\ndata: ${JSON.stringify(vo)}\n\n`)
+  const sendReported = () => ids.filter((id) => !liveIds.includes(id)).forEach((id) =>
+    send({ ...(reported.get(id) || { NodeId: id, Status: 'unknown' }), Source: 'report', LiveError: 'not-connected' }))
+  const jitter = (v, r) => Math.max(0, v * (1 + (Math.random() - 0.5) * r))
+  const sendLive = () => liveIds.forEach((id) => {
+    const b = reported.get(id) || {}
+    send({ ...b, Status: 'online', Source: 'live', LiveError: undefined, AgentVersion: id === 1 ? 'v1.3.0' : 'v1.3.0-rc1',
+      AgentUptime: (b.AgentUptime || 0) + Math.round((Date.now() - now) / 1000),
+      CPUPercent: Math.min(100, jitter(b.CPUPercent || 10, 0.6)), Load1: jitter(b.Load1 || 0.2, 0.3),
+      RxRate: Math.round(jitter(b.RxRate || 1e5, 0.5)), TxRate: Math.round(jitter(b.TxRate || 1e5, 0.5)),
+      ActiveConns: Math.round(jitter(b.ActiveConns || 3, 0.3)) })
+  })
+  sendReported()
+  const first = setTimeout(sendLive, 800)
+  const liveTimer = setInterval(sendLive, 2000)
+  const reportTimer = setInterval(sendReported, 15000)
+  req.on('close', () => { clearTimeout(first); clearInterval(liveTimer); clearInterval(reportTimer) })
+}
+
 const CAPTCHA = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#f1f5f9"/><text x="60" y="27" font-family="monospace" font-size="22" text-anchor="middle" fill="#334155" letter-spacing="6">8K2M</text></svg>'
 
 http.createServer(async (req, res) => {
@@ -252,6 +280,7 @@ http.createServer(async (req, res) => {
   if (p.startsWith('/user') && req.method === 'PATCH') { const u = users.find((x) => x.id === b.id); if (u && b.enable !== undefined) u.enable = b.enable; return ok(res, null, p) }
   if (p.startsWith('/user/') && req.method === 'DELETE') return ok(res, null, p)
   if (p === '/role') return ok(res, roles, p)
+  if (p === '/stream/node-status' && req.method === 'GET') return streamNodeStatus(req, res, url)
   const m = p.match(/^\/stander\/([\w-]+)$/)
   if (m) {
     const h = handlers[m[1]]?.[url.searchParams.get('Action')]

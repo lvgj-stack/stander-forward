@@ -233,6 +233,9 @@ type NodeStatusVO struct {
 	ActiveConns  int64
 	UDPSessions  int64
 	Goroutines   int
+	Source       string // live：agent 经常驻 WebSocket 推送的实时状态；report：来自上报（ListNodeStatus 恒为 report）。spec 0016
+	LiveError    string `json:",omitempty"` // Source = report 时的原因：not-connected（agent 未建立实时连接）/ no-data（已连接但没有推送）
+	AgentVersion string `json:",omitempty"` // 仅 live
 }
 
 type ListNodeStatusResp struct {

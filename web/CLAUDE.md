@@ -11,6 +11,7 @@ Vue 3 + TypeScript + Vite + Naive UI + Pinia + ECharts。所有请求发往控�
 | `src/api/types.ts` | 返回数据的 TS 类型（字段名与 controller `entity` 的 json tag 一致，camelCase） |
 | `src/api/actions.gen.ts` | **生成的**可调用 action 清单（来自 controller spec），勿手改 |
 | `src/composables/useTable.ts` | 分页表格通用逻辑 |
+| `src/api/stream.ts`、`src/composables/useNodeStatus.ts` | 控制台 SSE（`GET /stream/{name}`，fetch 读流、空闲看门狗）；节点页实时状态订阅与上报兜底（spec 0016） |
 | `src/views/` | 页面；`src/components/` 通用组件；`src/stores/` Pinia |
 | `mock/server.mjs` | 无后端时的 mock（`pnpm mock`） |
 

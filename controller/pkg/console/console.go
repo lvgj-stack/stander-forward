@@ -38,6 +38,8 @@ type Options struct {
 	DB func() *gorm.DB
 	// AssociatePlan 给用户绑定套餐（新建用户时调用），planID 为 0 时不绑定。
 	AssociatePlan func(ctx context.Context, userID int32, planID int64) error
+	// Streams 是 GET /stream/{name} 提供的 SSE 流（service.ConsoleStreams()，spec 0016）。
+	Streams map[string]StreamFunc
 }
 
 // Console 持有控制台路由需要的依赖。
@@ -46,6 +48,7 @@ type Console struct {
 	handlers      rpc.Handlers
 	db            func() *gorm.DB
 	associatePlan func(ctx context.Context, userID int32, planID int64) error
+	streams       map[string]StreamFunc
 }
 
 // ErrNoSigningKey 在未配置签名密钥时返回：空密钥签出的令牌任何人都能伪造。
@@ -55,7 +58,7 @@ func New(o Options) (*Console, error) {
 	if o.SigningKey == "" {
 		return nil, ErrNoSigningKey
 	}
-	return &Console{signer: signer{key: []byte(o.SigningKey)}, handlers: o.Handlers, db: o.DB, associatePlan: o.AssociatePlan}, nil
+	return &Console{signer: signer{key: []byte(o.SigningKey)}, handlers: o.Handlers, db: o.DB, associatePlan: o.AssociatePlan, streams: o.Streams}, nil
 }
 
 // Register 在 r 上注册控制台路由。
@@ -78,6 +81,8 @@ func (s *Console) Register(r *route.RouterGroup) {
 
 	// 控制面 action，可用 action 见 pkg/api/spec/actions.go（From: spec.Web）
 	g.POST("/stander/:group", s.stander)
+	// SSE 流，可用流见 Options.Streams
+	g.GET("/stream/:name", s.stream)
 }
 
 // requireLogin 校验 Authorization: Bearer <token>，把载荷放进上下文。
