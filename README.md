@@ -13,7 +13,7 @@ English · [简体中文](README.zh-CN.md)
 [![release](https://img.shields.io/github/v/release/lvgj-stack/stander-forward?label=agent)](https://github.com/lvgj-stack/stander-forward/releases/latest)
 [![Go](https://img.shields.io/github/go-mod/go-version/lvgj-stack/stander-forward?filename=controller%2Fgo.mod)](controller/go.mod)
 [![Vue 3](https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white)](web)
-[![gost v3](https://img.shields.io/badge/engine-gost%20v3-6366f1)](docs/agent.md#转发引擎内置-gost)
+[![gost v3](https://img.shields.io/badge/engine-gost%20v3-6366f1)](docs/agent.md#转发引擎)
 [![Kubernetes](https://img.shields.io/badge/deploy-Kubernetes-326ce5?logo=kubernetes&logoColor=white)](deploy/k8s/README.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -51,7 +51,7 @@ English · [简体中文](README.zh-CN.md)
 
 - **Entry → relay → exit, in a few clicks.** A rule listens on a port of an entry node and forwards, optionally through a tunnel to an exit node, to any `host:port` (IPv4, IPv6 or domain). [Concepts](#how-it-works)
 - **Tunnels and load-balanced groups.** Tunnels are TLS or TCP listeners on exit nodes; group them with weights, failure thresholds and backup tunnels that take over automatically.
-- **Embedded gost v3 with automatic mTLS.** Turn on `--enable-gost` and the agent forwards with gost compiled in. The controller issues the tunnel certificate when a node registers, so there are no certificate files to copy around. [Agent](docs/agent.md#转发引擎内置-gost)
+- **Embedded gost v3 with automatic mTLS.** Turn on `--enable-gost` and the agent forwards with gost compiled in. The controller issues the tunnel certificate when a node registers, so there are no certificate files to copy around. [Agent](docs/agent.md#转发引擎)
 - **Rules reach the node before the database.** New and edited rules are pushed to the agent first and saved only once the agent accepts them. Each rule has a speed test that reports latency at each hop.
 - **One-line install, safe upgrades.** linux amd64 / arm64, checksum verification, a health check after start and automatic rollback; nodes installed by older scripts upgrade in place. [Agent](docs/agent.md)
 - **Users, plans and per-node rates.** Traffic is metered × each node's rate and counted against the user's plan; regular users only see the nodes, tunnels and rules they've been granted.

@@ -3,12 +3,14 @@ package pkg
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/cloudwego/hertz/pkg/common/hlog"
 
 	"github.com/Mr-LvGJ/stander/pkg/buildinfo"
 	"github.com/Mr-LvGJ/stander/pkg/client"
 	"github.com/Mr-LvGJ/stander/pkg/config"
+	"github.com/Mr-LvGJ/stander/pkg/forward"
 	"github.com/Mr-LvGJ/stander/pkg/gost"
 	"github.com/Mr-LvGJ/stander/pkg/manager"
 	"github.com/Mr-LvGJ/stander/pkg/model"
@@ -84,44 +86,72 @@ func RunAgent(c *config.Config) {
 	// 响应里有隧道证书私钥，只打印摘要
 	hlog.Infof("register node: %d chains, %d rules, relay tls provided: %v",
 		len(initInfo.Chains), len(initInfo.Rules), initInfo.RelayTLS != nil)
-	if c.Agent.EnableGost {
-		if err := applyRelayTLS(c.Agent, initInfo.RelayTLS); err != nil {
-			panic(err)
-		}
+	if err := applyRelayTLS(c.Agent, initInfo.RelayTLS); err != nil {
+		panic(err)
 	}
+	// 原生转发（pkg/forward）的流量上报；gost 模式下的 gost 服务由 gost 的 observer 上报
+	forward.StartTrafficReporter(trafficReportPeriod, reportTraffic(c.Agent))
 	manager.InitAgent(initInfo)
 	server.InitAgent(c)
+}
+
+// 流量上报周期，与内置 gost 的 observer 周期一致
+const trafficReportPeriod = 60 * time.Second
+
+func reportTraffic(a *config.Agent) func(port int32, traffic int64) error {
+	return func(port int32, traffic int64) error {
+		_, err := client.Call[resp.ReportNetworkTrafficResp](a.ControllerAddr, "data", "ReportNetworkTraffic", a.NodeKey,
+			&req.ReportNetworkTrafficReq{Port: port, Traffic: traffic})
+		return err
+	}
 }
 
 // initGost 初始化内置 gost 引擎，流量统计直接上报到控制面。
 func initGost(a *config.Agent) error {
 	return gost.Init(gost.Options{
 		LogLevel: a.GostLogLevel,
-		Reporter: func(port int32, traffic int64) error {
-			_, err := client.Call[resp.ReportNetworkTrafficResp](a.ControllerAddr, "data", "ReportNetworkTraffic", a.NodeKey,
-				&req.ReportNetworkTrafficReq{Port: port, Traffic: traffic})
-			return err
-		},
+		Reporter: reportTraffic(a),
 	})
 }
 
-// applyRelayTLS 设置 relay+tls 隧道证书：优先使用控制面下发的证书，
+// applyRelayTLS 设置 relay+tls 隧道证书（原生转发与内置 gost 共用）：优先使用控制面下发的证书，
 // 控制面是旧版本（没有下发）时退回本地证书文件（--gost-cert-file 等，默认沿用旧版 /etc/gost）。
+// 原生转发拿不到证书时只记录告警：TLS 规则 / 中转链会返回错误，TCP 不受影响。
 func applyRelayTLS(a *config.Agent, t *resp.RelayTLSVO) error {
 	if t != nil && t.Cert != "" && t.Key != "" {
-		files, err := gost.WriteTLS(t.Cert, t.Key, t.CA, t.ServerName)
-		if err != nil {
-			return fmt.Errorf("write relay tls from controller: %w", err)
+		serverName := t.ServerName
+		if serverName == "" {
+			serverName = gost.DefaultServerName
 		}
-		gost.SetTLS(files)
+		if rt, err := forward.NewRelayTLS([]byte(t.Cert), []byte(t.Key), []byte(t.CA), serverName); err != nil {
+			hlog.Errorf("[forward] invalid relay tls from controller, tls relay unavailable: %v", err)
+		} else {
+			forward.SetRelayTLS(rt)
+			hlog.Infof("[forward] relay tls from controller, serverName %s, mTLS %v", serverName, t.CA != "")
+		}
+		if a.EnableGost {
+			files, err := gost.WriteTLS(t.Cert, t.Key, t.CA, t.ServerName)
+			if err != nil {
+				return fmt.Errorf("write relay tls from controller: %w", err)
+			}
+			gost.SetTLS(files)
+		}
 		return nil
 	}
-	hlog.Warnf("[gost] controller did not provide relay tls, fallback to local files: %s", a.GostCertFile)
-	gost.SetTLS(gost.TLSFiles{
-		CertFile:   a.GostCertFile,
-		KeyFile:    a.GostKeyFile,
-		CAFile:     a.GostCAFile,
-		ServerName: gost.DefaultServerName,
-	})
+
+	hlog.Warnf("controller did not provide relay tls, fallback to local files: %s", a.GostCertFile)
+	if rt, err := forward.LoadRelayTLSFiles(a.GostCertFile, a.GostKeyFile, a.GostCAFile, gost.DefaultServerName); err != nil {
+		hlog.Warnf("[forward] load local relay tls failed, tls relay unavailable: %v", err)
+	} else {
+		forward.SetRelayTLS(rt)
+	}
+	if a.EnableGost {
+		gost.SetTLS(gost.TLSFiles{
+			CertFile:   a.GostCertFile,
+			KeyFile:    a.GostKeyFile,
+			CAFile:     a.GostCAFile,
+			ServerName: gost.DefaultServerName,
+		})
+	}
 	return nil
 }

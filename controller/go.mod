@@ -5,6 +5,7 @@ go 1.24.0
 require (
 	github.com/cloudwego/hertz v0.9.3
 	github.com/go-gost/core v0.3.3
+	github.com/go-gost/relay v0.5.0
 	github.com/go-gost/x v0.8.1
 	github.com/go-sql-driver/mysql v1.8.1
 	github.com/golang-jwt/jwt/v4 v4.5.0
@@ -38,7 +39,6 @@ require (
 	github.com/fsnotify/fsnotify v1.7.0 // indirect
 	github.com/go-gost/gosocks5 v0.4.2 // indirect
 	github.com/go-gost/plugin v0.2.1 // indirect
-	github.com/go-gost/relay v0.5.0 // indirect
 	github.com/go-gost/tls-dissector v0.1.1 // indirect
 	github.com/go-redis/redis/v8 v8.11.5 // indirect
 	github.com/gobwas/glob v0.2.3 // indirect

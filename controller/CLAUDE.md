@@ -14,7 +14,7 @@
 | `pkg/service/req`、`resp` | 请求 / 响应结构体（也是文档引用的类型） |
 | `pkg/model/` | gorm gen 生成的 `entity`（表结构）与 `dal`（类型安全查询），**勿手改**，用 `make dal` 生成 |
 | `pkg/client/` | 调用另一端 action：`client.Call[T](addr, group, action, key, req)` |
-| `pkg/manager/`、`pkg/connector/` | 数据面：端口监听、TCP/TLS/UDP 转发、流量统计（agent 侧） |
+| `pkg/manager/`、`pkg/forward/`、`pkg/gost/` | 数据面（agent 侧）：`manager` 按端口管理规则 / 中转链；`forward` 是原生转发（TCP/UDP、relay 隧道，与 gost relay 协议互通）；`gost` 是 `--enable-gost` 时的内置 gost |
 | `cmd/apidoc/` | 生成 `docs/api.md` 与 `web/src/api/actions.gen.ts`（`make gen`） |
 
 ## 写一个 action

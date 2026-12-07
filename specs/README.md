@@ -31,3 +31,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0006](0006-readme-landing.md) | README 改为落地页：中英双语、截图、MIT 许可证 | 已完成 |
 | [0007](0007-console-visual-redesign.md) | 控制台视觉改版：「夜间线路图」 | 已完成 |
 | [0008](0008-version-and-install-options.md) | 控制台展示版本 + 安装命令自定义参数 | 已完成 |
+| [0009](0009-native-relay-rewrite.md) | 原生转发重写：参考 gost 重新实现 relay 场景 | 已完成 |

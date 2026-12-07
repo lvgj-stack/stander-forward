@@ -2,8 +2,11 @@ package manager
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,8 +18,7 @@ import (
 	"github.com/Mr-LvGJ/stander/pkg/client"
 	"github.com/Mr-LvGJ/stander/pkg/common"
 	"github.com/Mr-LvGJ/stander/pkg/config"
-	"github.com/Mr-LvGJ/stander/pkg/connector"
-	"github.com/Mr-LvGJ/stander/pkg/connector/udp_chain_connector"
+	"github.com/Mr-LvGJ/stander/pkg/forward"
 	"github.com/Mr-LvGJ/stander/pkg/gost"
 	"github.com/Mr-LvGJ/stander/pkg/model/dal"
 	"github.com/Mr-LvGJ/stander/pkg/model/entity"
@@ -25,13 +27,9 @@ import (
 	"github.com/Mr-LvGJ/stander/pkg/utils"
 )
 
-type Manager struct {
-	srcConnMap *sync.Map
-}
+type Manager struct{}
 
-var mgr = &Manager{
-	srcConnMap: &sync.Map{},
-}
+var mgr = &Manager{}
 
 func Init() (*Manager, error) {
 	ctx := context.TODO()
@@ -131,144 +129,147 @@ func Init() (*Manager, error) {
 }
 
 func InitAgent(cfg *resp.RegisterNodeResp) {
-	hlog.Infof("init agent, config: %v", cfg)
+	hlog.Infof("init agent: %d chains, %d rules", len(cfg.Chains), len(cfg.Rules))
+	// 单条规则 / 中转链失败（端口被占、证书不可用等）只记录错误，不影响其它规则，也不让 agent 崩溃重启
 	for _, chain := range cfg.Chains {
 		_ = DelPort(chain.Port, ChainPortType)
 		if err := AddChain(chain.Port, common.ConnectorType(chain.ChainType)); err != nil {
-			if strings.Contains(err.Error(), "already exists") {
-				hlog.Errorf("[InitAgent] err: %v", err)
-				continue
-			}
-			panic(err)
+			hlog.Errorf("[InitAgent] add chain %d failed: %v", chain.Port, err)
 		}
 	}
 	for _, rule := range cfg.Rules {
 		if err := AddRule(config.GetAgentConfig().ListenIp+":"+strconv.Itoa(int(rule.ListenPort)), rule.ChainAddr, rule.RemoteAddr, common.ConnectorType(rule.ChainType)); err != nil {
-			if strings.Contains(err.Error(), "already exists") {
-				hlog.Errorf("[InitAgent] err: %v", err)
-				continue
-			}
-			panic(err)
+			hlog.Errorf("[InitAgent] add rule %d failed: %v", rule.ListenPort, err)
 		}
 	}
 }
 
-func AddRule(src, chain, raddr string, typ common.ConnectorType) error {
-	switch typ {
-	case common.TCPConnector:
+// 原生实现（pkg/forward）创建的服务，按端口登记，删除时一并关闭。
+// gost 模式下只有 TCP 中转链走原生实现，其余由 pkg/gost 管理。
+var native = struct {
+	sync.Mutex
+	ports map[int32][]io.Closer
+}{ports: map[int32][]io.Closer{}}
 
-		if config.GetAgentConfig().EnableGost {
+func normalizeType(typ common.ConnectorType) (common.ConnectorType, error) {
+	switch typ {
+	case "", common.TCPConnector:
+		return common.TCPConnector, nil
+	case common.TLSConnector:
+		return common.TLSConnector, nil
+	}
+	return "", fmt.Errorf("unsupported chain type %q", typ)
+}
+
+func portOf(addr string) (int32, error) {
+	_, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return 0, err
+	}
+	port, err := strconv.ParseUint(p, 10, 16)
+	if err != nil {
+		return 0, fmt.Errorf("invalid port in %q", addr)
+	}
+	return int32(port), nil
+}
+
+// AddRule 在 src 上转发 TCP（以及开启 UDP 时的 UDP）到 raddr；chain 非空时经该中转节点的 relay 隧道（TLS 链为 relay+tls）。
+func AddRule(src, chain, raddr string, typ common.ConnectorType) error {
+	typ, err := normalizeType(typ)
+	if err != nil {
+		return err
+	}
+	if config.GetAgentConfig().EnableGost {
+		if typ == common.TCPConnector {
 			// TCP 类型规则直连目标，不经过中转链路
 			return gost.AddForwardRule(src, "", raddr)
 		}
-
-		ctr := &connector.TCPConnector{}
-		if err := ctr.InitConfig(src, chain, raddr); err != nil {
-			return err
-		}
-		go ctr.Listen()
-		ctr.StoreConn(mgr.srcConnMap)
-
-		if config.GetAgentConfig().EnableUdp {
-			forwarder, err := connector.NewUDPForwarder(src, raddr, 30*time.Second)
-			if err != nil {
-				hlog.Errorf("创建转发器失败: %v", err)
-			}
-			go func() {
-				if err := forwarder.Start(); err != nil {
-					hlog.Errorf("启动转发器失败: %v", err)
-				}
-			}()
-			mgr.srcConnMap.Store(forwarder.GetStoreConnKey(ctr.Src.Port), forwarder)
-		}
-	case common.TLSConnector:
-		if config.GetAgentConfig().EnableGost {
-			return gost.AddForwardRule(src, chain, raddr)
-		}
-		ctr := &connector.TLSConnector{}
-		if err := ctr.InitConfig(src, chain, raddr, "byte.gs", nil, nil, nil); err != nil {
-			return err
-		}
-		go ctr.Listen()
-		ctr.StoreConn(mgr.srcConnMap)
-		if config.GetAgentConfig().EnableUdp {
-			//uc := &connector.UDPConnector{}
-			//if err := uc.InitConfig(src, chain, raddr); err != nil {
-			//	return err
-			//}
-			//hlog.Debugf("add rule: %v", uc)
-			//go uc.Listen()
-			//uc.StoreConn(mgr.srcConnMap)
-			//server, err := udp_chain_connector.NewProxyServer(src, chain, raddr, 30*time.Second)
-			//if err != nil {
-			//	return err
-			//}
-			//go server.Start()
-			//ss := strings.Split(ctr.Src, ":")
-			//port, _ := strconv.Atoi(ss[1])
-			//mgr.srcConnMap.Store(server.GetStoreConnKey(port), server)
-		}
+		return gost.AddForwardRule(src, chain, raddr)
 	}
+
+	port, err := portOf(src)
+	if err != nil {
+		return err
+	}
+	var tlsCfg *tls.Config
+	if chain != "" && typ == common.TLSConnector {
+		t, err := forward.CurrentRelayTLS()
+		if err != nil {
+			return err
+		}
+		tlsCfg = t.Client
+	}
+
+	native.Lock()
+	defer native.Unlock()
+	if _, ok := native.ports[port]; ok {
+		return fmt.Errorf("port %d already exists", port)
+	}
+	var (
+		up      forward.Upstream = forward.Direct{}
+		closers []io.Closer
+	)
+	if chain != "" {
+		// 经同一中转节点的规则共用预建连接池；关闭顺序：先停服务，再释放连接池
+		d := forward.NewRelayDialer(chain, tlsCfg)
+		up = d
+		defer func() {
+			if closers == nil {
+				_ = d.Close()
+			}
+		}()
+	}
+	tcp, err := forward.ListenTCP(src, up, raddr, forward.TrafficCounter(port))
+	if err != nil {
+		return err
+	}
+	services := []io.Closer{tcp}
+	if config.GetAgentConfig().EnableUdp {
+		udp, err := forward.ListenUDP(src, up, raddr)
+		if err != nil {
+			// UDP 起不来时回滚 TCP，避免留下半个规则（与 gost 模式一致）
+			_ = tcp.Close()
+			return err
+		}
+		services = append(services, udp)
+	}
+	closers = services
+	if d, ok := up.(io.Closer); ok {
+		closers = append(closers, d)
+	}
+	native.ports[port] = closers
 	return nil
 }
 
+// AddChain 在 port 上启动中转服务端（relay 协议；TLS 链为 relay+tls，TCP 链为明文并兼容旧版协议）。
 func AddChain(port int32, typ common.ConnectorType) error {
-	switch typ {
-	case common.TCPConnector:
-		ctr := &connector.TCPConnector{}
-		if err := ctr.InitConfig(":"+strconv.Itoa(int(port)), "", ""); err != nil {
-			return err
-		}
-		go ctr.Listen()
-		ctr.StoreConn(mgr.srcConnMap)
-		if config.GetAgentConfig().EnableUdp {
-			//uc := &connector.UDPConnector{}
-			//if err := uc.InitConfig(":"+strconv.Itoa(int(port)), "", ""); err != nil {
-			//	return err
-			//}
-			//hlog.Debugf("add rule: %v", uc)
-			//go uc.Listen()
-			//uc.StoreConn(mgr.srcConnMap)
-
-			server, err := udp_chain_connector.NewProxyServer(":"+strconv.Itoa(int(port)), "", "", 30*time.Second)
-			if err != nil {
-				return err
-			}
-			go server.Start()
-			mgr.srcConnMap.Store(server.GetStoreConnKey(int(port)), server)
-		}
-	case common.TLSConnector:
-		if config.GetAgentConfig().EnableGost {
-			return gost.AddRelayTLSServer(port)
-		}
-
-		ctr := &connector.TLSConnector{}
-		if err := ctr.InitConfig(":"+strconv.Itoa(int(port)), "", "", "byte.gs", nil, nil, nil); err != nil {
-			return err
-		}
-		go ctr.Listen()
-		ctr.StoreConn(mgr.srcConnMap)
-
-		if config.GetAgentConfig().EnableUdp {
-			//uc := &connector.UDPConnector{}
-			//if err := uc.InitConfig(":"+strconv.Itoa(int(port)), "", ""); err != nil {
-			//	return err
-			//}
-			//hlog.Debugf("add rule: %v", uc)
-			//go uc.Listen()
-			//uc.StoreConn(mgr.srcConnMap)
-
-			server, err := udp_chain_connector.NewProxyServer(":"+strconv.Itoa(int(port)), "", "", 30*time.Second)
-			if err != nil {
-				return err
-			}
-			go server.Start()
-			ss := strings.Split(ctr.Src, ":")
-			port, _ := strconv.Atoi(ss[1])
-			mgr.srcConnMap.Store(server.GetStoreConnKey(port), server)
-		}
+	typ, err := normalizeType(typ)
+	if err != nil {
+		return err
+	}
+	if typ == common.TLSConnector && config.GetAgentConfig().EnableGost {
+		return gost.AddRelayTLSServer(port)
 	}
 
+	var tlsCfg *tls.Config
+	if typ == common.TLSConnector {
+		t, err := forward.CurrentRelayTLS()
+		if err != nil {
+			return err
+		}
+		tlsCfg = t.Server
+	}
+
+	native.Lock()
+	defer native.Unlock()
+	if _, ok := native.ports[port]; ok {
+		return fmt.Errorf("port %d already exists", port)
+	}
+	s, err := forward.ListenRelay(":"+strconv.Itoa(int(port)), tlsCfg)
+	if err != nil {
+		return err
+	}
+	native.ports[port] = []io.Closer{s}
 	return nil
 }
 
@@ -279,55 +280,47 @@ const (
 	ChainPortType   = "chain"
 )
 
+// DelPort 删除端口上的规则 / 中转链：先查原生服务，没有再在 gost 模式下删 gost 服务。
+// 原生端口不存在时与旧版一致返回 nil。
 func DelPort(port int32, typ PortType) error {
+	if closeNative(port) {
+		return nil
+	}
 	if config.GetAgentConfig().EnableGost {
 		if typ == ChainPortType {
 			return gost.DeleteRelayTLSServer(port)
 		}
 		return gost.DeleteForwardRule(port)
 	}
-
-	mgr.srcConnMap.Range(func(key, value any) bool {
-		hlog.Info(key)
-		return true
-	})
-	k := strconv.Itoa(int(port))
-	v, ok := mgr.srcConnMap.Load(k)
-	if !ok {
-		hlog.Info("port conn not found", ", port: ", port)
-		return nil
-	}
-	mgr.srcConnMap.Delete(k)
-	c := v.(connector.Close)
-	err := c.Close()
-	if err != nil {
-		hlog.Errorf("close conn failed, port: %d, err: %v", port, err)
-	}
-	udpK := (&udp_chain_connector.ProxyServer{}).GetStoreConnKey(int(port))
-	v, ok = mgr.srcConnMap.Load(udpK)
-	if !ok {
-		hlog.Info("udp port conn not found", ", port: ", port)
-		udpK = (&connector.UDPConnectorV2{}).GetStoreConnKey(int(port))
-		v, ok = mgr.srcConnMap.Load(udpK)
-		if !ok {
-			hlog.Info("udp port conn not found", ", port: ", port)
-			return nil
-		}
-	}
-
-	mgr.srcConnMap.Delete(udpK)
-	c = v.(connector.Close)
-	err = c.Close()
-	if err != nil {
-		hlog.Errorf("udp close conn failed, port: %d, err: %v", port, err)
-	}
+	hlog.Infof("port %d not found", port)
 	return nil
 }
 
+func closeNative(port int32) bool {
+	native.Lock()
+	closers, ok := native.ports[port]
+	delete(native.ports, port)
+	native.Unlock()
+	if !ok {
+		return false
+	}
+	hlog.Infof("close port %d", port)
+	for _, c := range closers {
+		if err := c.Close(); err != nil {
+			hlog.Warnf("close port %d: %v", port, err)
+		}
+	}
+	return true
+}
+
 func (m *Manager) Shutdown() {
-	mgr.srcConnMap.Range(func(key, value any) bool {
-		c := value.(connector.Close)
-		c.Close()
-		return true
-	})
+	native.Lock()
+	ports := make([]int32, 0, len(native.ports))
+	for p := range native.ports {
+		ports = append(ports, p)
+	}
+	native.Unlock()
+	for _, p := range ports {
+		closeNative(p)
+	}
 }
