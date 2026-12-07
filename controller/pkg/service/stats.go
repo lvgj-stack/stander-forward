@@ -272,6 +272,54 @@ func hoursOf(h int) int {
 	return h
 }
 
+// 指定时间段查询（spec 0015）的最大跨度，与小时表保留期一致。
+const maxRangeHours = 90 * 24
+
+var (
+	errBadRange      = errors.New("查询时间段不合法")
+	errRangeTooLarge = errors.New("查询范围不能超过 90 天")
+)
+
+// ceilHour 向上取整到本地时区的整点：已是整点则不变。
+func ceilHour(t time.Time) time.Time {
+	h := hourOf(t)
+	if h.Before(t) {
+		h = h.Add(time.Hour)
+	}
+	return h
+}
+
+// seriesRange 算出逐小时查询的起点整点与小时数，区间为 [start, start + n 小时)：
+//   - from、to 都为 0：最近 hoursOf(hours) 个小时（含当前小时），与 spec 0015 之前一致；
+//   - 否则为 [hourOf(from), ceilHour(to))，to 为 0 或晚于当前小时末尾时取当前小时末尾；from 缺失 / 为负或 to <= from 返回 errBadRange；
+//     起点晚于当前小时末尾时 n = 0；跨度超过 maxRangeHours 返回 errRangeTooLarge。
+func seriesRange(hours int, from, to int64, now time.Time) (start time.Time, n int, err error) {
+	if from == 0 && to == 0 {
+		n = hoursOf(hours)
+		return hourOf(now).Add(-time.Duration(n-1) * time.Hour), n, nil
+	}
+	if from <= 0 || to < 0 || (to != 0 && to <= from) {
+		return time.Time{}, 0, errBadRange
+	}
+	start = hourOf(time.Unix(from, 0))
+	limit := hourOf(now).Add(time.Hour)
+	end := limit
+	if to != 0 {
+		end = ceilHour(time.Unix(to, 0))
+	}
+	if end.After(limit) {
+		end = limit
+	}
+	if !end.After(start) {
+		return start, 0, nil
+	}
+	n = int(end.Sub(start) / time.Hour)
+	if n > maxRangeHours {
+		return time.Time{}, 0, errRangeTooLarge
+	}
+	return start, n, nil
+}
+
 // fillSeries 把按小时聚合的结果补齐为从 from 开始连续 hours 个小时的序列。
 func fillSeries(rows []resp.TrafficPoint, from time.Time, hours int) []resp.TrafficPoint {
 	byHour := make(map[int64]resp.TrafficPoint, len(rows))
@@ -297,9 +345,11 @@ func avgDialMs(ok, millis int64) float64 {
 
 func getTrafficSeries(ctx context.Context, c *app.RequestContext, r *req.GetTrafficSeriesReq) (*resp.GetTrafficSeriesResp, error) {
 	who := callerOf(c)
-	hours := hoursOf(r.Hours)
-	from := hourOf(time.Now()).Add(-time.Duration(hours-1) * time.Hour)
-	f := seriesFilter{From: from, RuleID: r.RuleId, NodeID: r.NodeId}
+	from, hours, err := seriesRange(r.Hours, r.From, r.To, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	f := seriesFilter{From: from, To: from.Add(time.Duration(hours) * time.Hour), RuleID: r.RuleId, NodeID: r.NodeId}
 	if !who.superAdmin() {
 		f.UserID = who.UserID
 		if r.RuleId != 0 {
@@ -307,6 +357,9 @@ func getTrafficSeries(ctx context.Context, c *app.RequestContext, r *req.GetTraf
 				return nil, err
 			}
 		}
+	}
+	if hours == 0 {
+		return &resp.GetTrafficSeriesResp{Points: []resp.TrafficPoint{}}, nil
 	}
 	rows, err := querySeries(ctx, f)
 	if err != nil {
@@ -325,9 +378,22 @@ func checkRuleOwner(ctx context.Context, who caller, ruleID int64) error {
 
 func listRuleStats(ctx context.Context, c *app.RequestContext, r *req.ListRuleStatsReq) (*resp.ListRuleStatsResp, error) {
 	who := callerOf(c)
+	// 时间段：默认模式保持原起点算法（hourOf(now - hours)，不设上界）；From / To 模式同 GetTrafficSeries（spec 0015）
+	now := time.Now()
+	from, to := hourOf(now.Add(-time.Duration(hoursOf(r.Hours))*time.Hour)), time.Time{}
+	if r.From != 0 || r.To != 0 {
+		start, n, err := seriesRange(r.Hours, r.From, r.To, now)
+		if err != nil {
+			return nil, err
+		}
+		from, to = start, start.Add(time.Duration(n)*time.Hour)
+	}
 	q := dal.Rule.WithContext(ctx).Select(dal.Rule.ID)
 	if !who.superAdmin() {
 		q = q.Where(dal.Rule.UserID.Eq(who.UserID))
+	}
+	if r.NodeId != 0 {
+		q = q.Where(dal.Rule.NodeID.Eq(r.NodeId))
 	}
 	var ids []int64
 	if err := q.Scan(&ids); err != nil {
@@ -337,8 +403,7 @@ func listRuleStats(ctx context.Context, c *app.RequestContext, r *req.ListRuleSt
 	if len(ids) == 0 {
 		return out, nil
 	}
-	from := time.Now().Add(-time.Duration(hoursOf(r.Hours)) * time.Hour)
-	sums, err := queryRuleSums(ctx, ids, hourOf(from))
+	sums, err := queryRuleSums(ctx, ids, from, to)
 	if err != nil {
 		return nil, err
 	}

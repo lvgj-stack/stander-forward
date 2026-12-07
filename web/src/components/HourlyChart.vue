@@ -14,8 +14,9 @@ use([BarChart, LineChart, GridComponent, LegendComponent, TooltipComponent, Canv
 
 /**
  * 逐小时流量（spec 0011）：上行 / 下行堆叠柱，旧版 agent 上报的未拆分流量单独一段；折线为新建连接数（右轴）。
+ * daily 为 true 时每个点代表一天（spec 0015 流量统计页的多日视图），只改坐标与提示的时间格式。
  */
-const props = defineProps<{ points: TrafficPoint[] }>()
+const props = defineProps<{ points: TrafficPoint[]; daily?: boolean }>()
 const app = useAppStore()
 
 const option = computed(() => {
@@ -51,13 +52,13 @@ const option = computed(() => {
           ...(p.DialFails ? [['建连失败', String(p.DialFails)]] : []),
           ...(p.AvgDialMs ? [['平均建连', `${p.AvgDialMs} ms`]] : []),
         ]
-        return `<div style="font-size:12px;opacity:.7;margin-bottom:4px">${dayjs(p.Time).format('MM-DD HH:00')}</div>` +
+        return `<div style="font-size:12px;opacity:.7;margin-bottom:4px">${dayjs(p.Time).format(props.daily ? 'YYYY-MM-DD ddd' : 'MM-DD HH:00')}</div>` +
           rows.map(([k, v]) => `<div style="display:flex;justify-content:space-between;gap:16px"><span>${k}</span><b>${v}</b></div>`).join('')
       },
     },
     xAxis: {
       type: 'category',
-      data: pts.map((p) => dayjs(p.Time).format('HH:00')),
+      data: pts.map((p) => dayjs(p.Time).format(props.daily ? 'MM-DD' : 'HH:00')),
       axisLine: { lineStyle: { color: grid } },
       axisTick: { show: false },
       axisLabel: { color: axis, fontSize: 11, hideOverlap: true },

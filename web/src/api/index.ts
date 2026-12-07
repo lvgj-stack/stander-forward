@@ -110,11 +110,15 @@ export const planApi = {
 
 /** 流量统计与运行指标（spec 0011） */
 export const statsApi = {
-  /** 最近 Hours 小时逐小时序列（缺失补 0），可按规则或入口节点过滤 */
-  series: (body: { RuleId?: number; NodeId?: number; Hours?: number } = {}) =>
+  /**
+   * 逐小时序列（缺失补 0），可按规则或入口节点过滤：默认最近 Hours 小时；
+   * 传 From / To（Unix 秒）时为 [From, To) 时间段，最长 90 天（spec 0015）
+   */
+  series: (body: { RuleId?: number; NodeId?: number; Hours?: number; From?: number; To?: number } = {}) =>
     http.action<TrafficPoint[] | null>('stats', 'GetTrafficSeries', body).then((r) => r ?? []),
-  /** 可见规则最近 Hours 小时汇总与实时状态 */
-  rules: (Hours = 24) => http.action<RuleStats[] | null>('stats', 'ListRuleStats', { Hours }).then((r) => r ?? []),
+  /** 可见规则最近 Hours 小时或 [From, To) 时间段的汇总与实时状态，可按入口节点过滤 */
+  rules: (body: { Hours?: number; NodeId?: number; From?: number; To?: number } = {}) =>
+    http.action<RuleStats[] | null>('stats', 'ListRuleStats', body).then((r) => r ?? []),
   /** 可见节点的在线状态与运行指标 */
   nodes: () => http.action<NodeStatus[] | null>('stats', 'ListNodeStatus', {}).then((r) => r ?? []),
 }

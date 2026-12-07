@@ -37,3 +37,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0012](0012-drop-v103-compat.md) | 删除 v1.0.3 兼容逻辑 | 已完成 |
 | [0013](0013-plan-logic-refactor.md) | 套餐逻辑重构：周期计量、到期与管理 | 已完成 |
 | [0014](0014-rule-list-filters.md) | 规则列表增加筛选条件 | 已完成 |
+| [0015](0015-daily-traffic-query.md) | 按天查询流量：入口节点 / 规则 + 日期范围 | 已完成 |

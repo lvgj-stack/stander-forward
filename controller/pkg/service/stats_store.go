@@ -181,6 +181,7 @@ ON DUPLICATE KEY UPDATE last_report_at = VALUES(last_report_at), last_full_at = 
 
 type seriesFilter struct {
 	From   time.Time
+	To     time.Time // 不含；零值表示不限
 	RuleID int64
 	NodeID int64
 	UserID int32 // 非 0 时只看该用户的规则
@@ -206,6 +207,9 @@ const sumColumns = `SUM(up_bytes) AS up, SUM(down_bytes) AS down, SUM(raw_bytes)
 
 func querySeries(ctx context.Context, f seriesFilter) ([]resp.TrafficPoint, error) {
 	where, args := []string{"hour >= ?"}, []any{f.From}
+	if !f.To.IsZero() {
+		where, args = append(where, "hour < ?"), append(args, f.To)
+	}
 	if f.RuleID != 0 {
 		where, args = append(where, "rule_id = ?"), append(args, f.RuleID)
 	}
@@ -230,10 +234,15 @@ func querySeries(ctx context.Context, f seriesFilter) ([]resp.TrafficPoint, erro
 	return out, nil
 }
 
-func queryRuleSums(ctx context.Context, ruleIDs []int64, from time.Time) (map[int64]resp.RuleStatsVO, error) {
+// queryRuleSums 汇总各规则在 [from, to) 的小时数据；to 为零值表示不限。
+func queryRuleSums(ctx context.Context, ruleIDs []int64, from, to time.Time) (map[int64]resp.RuleStatsVO, error) {
+	where, args := "hour >= ?", []any{from}
+	if !to.IsZero() {
+		where, args = where+" AND hour < ?", append(args, to)
+	}
 	var rows []sumRow
-	sql := fmt.Sprintf("SELECT rule_id, %s FROM rule_traffic_hourly WHERE hour >= ? AND rule_id IN ? GROUP BY rule_id", sumColumns)
-	if err := model.GetDb().WithContext(ctx).Raw(sql, from, ruleIDs).Scan(&rows).Error; err != nil {
+	sql := fmt.Sprintf("SELECT rule_id, %s FROM rule_traffic_hourly WHERE %s AND rule_id IN ? GROUP BY rule_id", sumColumns, where)
+	if err := model.GetDb().WithContext(ctx).Raw(sql, append(args, ruleIDs)...).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make(map[int64]resp.RuleStatsVO, len(rows))

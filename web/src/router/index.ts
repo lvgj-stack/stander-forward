@@ -15,6 +15,7 @@ declare module 'vue-router' {
 
 export const menuRoutes: RouteRecordRaw[] = [
   { path: '/dashboard', name: 'dashboard', component: () => import('@/views/Dashboard.vue'), meta: { title: '概览', icon: 'dashboard', group: '总览' } },
+  { path: '/traffic', name: 'traffic', component: () => import('@/views/Traffic.vue'), meta: { title: '流量统计', icon: 'chart', group: '总览' } },
   { path: '/rules', name: 'rules', component: () => import('@/views/Rules.vue'), meta: { title: '转发规则', icon: 'route', group: '转发' } },
   { path: '/nodes', name: 'nodes', component: () => import('@/views/Nodes.vue'), meta: { title: '节点', icon: 'server', group: '转发' } },
   { path: '/chains', name: 'chains', component: () => import('@/views/Chains.vue'), meta: { title: '隧道', icon: 'link', group: '转发' } },

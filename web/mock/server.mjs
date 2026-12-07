@@ -161,23 +161,17 @@ const handlers = {
   plan: { ListPlans: () => ({ Plans: plans, TotalCount: plans.length }) },
   // 流量统计与运行指标（spec 0011）
   stats: {
-    GetTrafficSeries: (b) => {
-      const hours = b.Hours || 24
-      const MB = 1024 ** 2
-      const top = new Date(now); top.setMinutes(0, 0, 0)
-      return Array.from({ length: hours }, (_, i) => {
-        const t = new Date(top.getTime() - (hours - 1 - i) * 3600000)
-        const h = t.getHours()
-        const load = 0.25 + 0.75 * Math.max(0, Math.sin(((h - 6) / 24) * Math.PI * 2)) + Math.random() * 0.15
-        const up = Math.round(load * 180 * MB), down = Math.round(load * 1400 * MB)
-        const legacy = i % 9 === 4 ? Math.round(120 * MB) : 0
-        const conns = Math.round(load * 900 + Math.random() * 60)
-        return { Time: t.toISOString(), Up: up, Down: down, Raw: up + down + legacy, Billed: Math.round((up + down + legacy) * 1.3), Conns: conns, DialFails: Math.round(conns * (h === 3 ? 0.09 : 0.006)), AvgDialMs: 18 + Math.round(Math.random() * 30) }
-      })
-    },
-    ListRuleStats: () => rules.map((r, i) => {
+    GetTrafficSeries: (b) => trafficSeries(b),
+    // 带 From / To 时按时间段汇总（spec 0015）：与 GetTrafficSeries 同一份确定性数据，按规则流量占比分摊，留 8% 给「已删除的规则」
+    ListRuleStats: (b) => rules.filter((r) => !b.NodeId || r.nodeId === b.NodeId).map((r, i) => {
+      const live = { PeakConns: 64 - i * 9, ActiveConns: i === 2 ? 0 : 24 - i * 4, UDPSessions: i === 0 ? 6 : 0, UpRate: 52000 - i * 9000, DownRate: 410000 - i * 70000, UpdatedAt: iso(-25000) }
+      if (b.From || b.To) {
+        const pts = trafficSeries({ From: b.From, To: b.To, RuleId: r.id })
+        const sum = (f) => pts.reduce((s, p) => s + p[f], 0)
+        return { RuleId: r.id, Up: sum('Up'), Down: sum('Down'), Raw: sum('Raw'), Billed: sum('Billed'), Conns: sum('Conns'), DialFails: sum('DialFails'), AvgDialMs: 20 + i * 11, ...live }
+      }
       const up = Math.round((r.traffic / 40) * 0.12), down = Math.round((r.traffic / 40) * 0.88)
-      return { RuleId: r.id, Up: up, Down: down, Raw: up + down, Billed: up + down, Conns: 1200 - i * 180, DialFails: i === 3 ? 140 : 3 * i, AvgDialMs: 20 + i * 11, PeakConns: 64 - i * 9, ActiveConns: i === 2 ? 0 : 24 - i * 4, UDPSessions: i === 0 ? 6 : 0, UpRate: 52000 - i * 9000, DownRate: 410000 - i * 70000, UpdatedAt: iso(-25000) }
+      return { RuleId: r.id, Up: up, Down: down, Raw: up + down, Billed: up + down, Conns: 1200 - i * 180, DialFails: i === 3 ? 140 : 3 * i, AvgDialMs: 20 + i * 11, ...live }
     }),
     ListNodeStatus: () => nodes.map((n, i) => {
       if (i === 4) return { NodeId: n.id, Status: 'unknown' }
@@ -186,6 +180,51 @@ const handlers = {
       return { NodeId: n.id, Status: 'online', LastReportAt: iso(-20000), AgentUptime: 86400 * (i + 2) + 7200, CPUs: 2 + i * 2, CPUPercent: [23.4, 0, 78.2][i], Load1: [0.41, 0, 2.7][i], MemTotal: 2 * GB * (i + 1), MemUsed: 1.1 * GB * (i + 1), RxRate: [6.2e6, 0, 1.8e7][i], TxRate: [5.9e6, 0, 1.7e7][i], ActiveConns: [42, 0, 131][i], UDPSessions: [6, 0, 0][i], Goroutines: 180 + i * 40 }
     }),
   },
+}
+
+/* ---------- 流量统计（spec 0011 / 0015）：按小时确定性生成，同一小时多次请求结果一致 ---------- */
+const HOUR = 3600000
+const rnd = (t, k = 0) => { const x = Math.sin((t / HOUR) * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x) }
+const DELETED_SHARE = 0.08 // 已删除规则的流量（记在入口 1 上）
+const ruleShare = (r) => (r.traffic / rules.reduce((s, x) => s + x.traffic, 0)) * (1 - DELETED_SHARE)
+function trafficSeries(b) {
+  const top = new Date(); top.setMinutes(0, 0, 0)
+  const limit = top.getTime() + HOUR
+  let start, n
+  if (b.From || b.To) {
+    if (!b.From || b.From < 0 || b.To < 0 || (b.To && b.To <= b.From)) throw new Error('查询时间段不合法')
+    start = Math.floor((b.From * 1000) / HOUR) * HOUR
+    const end = Math.min(b.To ? Math.ceil((b.To * 1000) / HOUR) * HOUR : limit, limit)
+    n = Math.max(0, (end - start) / HOUR)
+    if (n > 90 * 24) throw new Error('查询范围不能超过 90 天')
+  } else {
+    n = Math.min(b.Hours || 24, 744)
+    start = top.getTime() - (n - 1) * HOUR
+  }
+  // 入口 / 全部 = 各规则逐点相加（+ 已删除规则），与按规则汇总严格一致
+  const parts = b.RuleId
+    ? rules.filter((r) => r.id === b.RuleId).map((r) => [ruleShare(r), r.id])
+    : [...rules.filter((r) => !b.NodeId || r.nodeId === b.NodeId).map((r) => [ruleShare(r), r.id]), ...(!b.NodeId || b.NodeId === 1 ? [[DELETED_SHARE, 0]] : [])]
+  return Array.from({ length: n }, (_, i) => {
+    const t = start + i * HOUR
+    const p = { Time: new Date(t).toISOString(), Up: 0, Down: 0, Raw: 0, Billed: 0, Conns: 0, DialFails: 0, AvgDialMs: 18 + Math.round(rnd(t, 3) * 30) }
+    for (const [share, k] of parts) {
+      const q = hourTraffic(t, share, k)
+      for (const f of ['Up', 'Down', 'Raw', 'Billed', 'Conns', 'DialFails']) p[f] += q[f]
+    }
+    return p
+  })
+}
+/** 某个规则（份额 share）在整点 t 的流量 */
+function hourTraffic(t, share, k) {
+  const MB = 1024 ** 2
+  const h = new Date(t).getHours()
+  const day = t - h * HOUR
+  const load = (0.25 + 0.75 * Math.max(0, Math.sin(((h - 6) / 24) * Math.PI * 2)) + rnd(t, k) * 0.15) * (0.7 + 0.6 * rnd(day, 1)) * share
+  const up = Math.round(load * 180 * MB), down = Math.round(load * 1400 * MB)
+  const legacy = (t / HOUR) % 9 === 4 ? Math.round(120 * MB * share) : 0
+  const conns = Math.round(load * 900 + rnd(t, k + 2) * 12)
+  return { Up: up, Down: down, Raw: up + down + legacy, Billed: Math.round((up + down + legacy) * 1.3), Conns: conns, DialFails: Math.round(conns * (h === 3 ? 0.09 : 0.006)) }
 }
 
 const CAPTCHA = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#f1f5f9"/><text x="60" y="27" font-family="monospace" font-size="22" text-anchor="middle" fill="#334155" letter-spacing="6">8K2M</text></svg>'
@@ -220,4 +259,4 @@ http.createServer(async (req, res) => {
     try { return ok(res, await h(b), p) } catch (e) { return err(res, String(e)) }
   }
   err(res, 'not found', 404)
-}).listen(8123, () => console.log('mock backend on :8123'))
+}).listen(Number(process.env.MOCK_PORT) || 8123, () => console.log(`mock backend on :${Number(process.env.MOCK_PORT) || 8123}`))

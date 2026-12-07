@@ -106,10 +106,10 @@ var Actions = []Action{
 	// ---- stats ----
 	{Group: "stats", Name: "GetTrafficSeries", From: Web, Req: req.GetTrafficSeriesReq{}, Resp: resp.GetTrafficSeriesResp{},
 		View: Field("Points"),
-		Doc:  "最近 N 小时（默认 24）逐小时的上下行 / 计费流量与连接统计，缺失的小时补 0；可按规则或入口节点过滤，普通用户只含本人规则。"},
+		Doc:  "逐小时的上下行 / 计费流量与连接统计，缺失的小时补 0：默认最近 N 小时（默认 24，最多 744）；传 From（Unix 秒）时为 [From, To) 时间段（按整点取整，To 默认 / 最晚到当前小时，最长 90 天）。可按规则或入口节点过滤，普通用户只含本人规则。"},
 	{Group: "stats", Name: "ListRuleStats", From: Web, Req: req.ListRuleStatsReq{}, Resp: resp.ListRuleStatsResp{},
 		View: Field("Rules"),
-		Doc:  "可见规则最近 N 小时（默认 24）的流量 / 连接汇总，以及活跃连接、UDP 会话与实时速率。"},
+		Doc:  "可见规则在最近 N 小时（默认 24）或 [From, To) 时间段内的流量 / 连接汇总，以及活跃连接、UDP 会话与实时速率；可按入口节点过滤。"},
 	{Group: "stats", Name: "ListNodeStatus", From: Web, Req: req.EmptyReq{}, Resp: resp.ListNodeStatusResp{},
 		View: Field("Nodes"),
 		Doc:  "可见节点的在线状态（最近一次完整上报在 180 秒内为 online）与 CPU / 负载 / 内存 / 网卡速率 / 连接数。"},

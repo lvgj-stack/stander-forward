@@ -136,6 +136,56 @@ func TestFillSeries(t *testing.T) {
 	}
 }
 
+func TestSeriesRange(t *testing.T) {
+	now := time.Date(2026, 12, 7, 10, 30, 0, 0, time.Local)
+	at := func(d, h, m int) time.Time { return time.Date(2026, 12, d, h, m, 0, 0, time.Local) }
+	u := func(t time.Time) int64 { return t.Unix() }
+	cases := []struct {
+		name      string
+		hours     int
+		from, to  int64
+		wantStart time.Time
+		wantN     int
+		wantErr   error
+	}{
+		{name: "default 24h", wantStart: at(6, 11, 0), wantN: 24},
+		{name: "hours 3", hours: 3, wantStart: at(7, 8, 0), wantN: 3},
+		{name: "hours capped", hours: 10000, wantStart: at(7, 10, 0).Add(-743 * time.Hour), wantN: 744},
+		{name: "one past day", from: u(at(5, 0, 0)), to: u(at(6, 0, 0)), wantStart: at(5, 0, 0), wantN: 24},
+		{name: "hours ignored with from", hours: 3, from: u(at(5, 0, 0)), to: u(at(6, 0, 0)), wantStart: at(5, 0, 0), wantN: 24},
+		{name: "unaligned floors from / ceils to", from: u(at(5, 0, 40)), to: u(at(5, 3, 10)), wantStart: at(5, 0, 0), wantN: 4},
+		{name: "to defaults to end of current hour", from: u(at(7, 0, 0)), wantStart: at(7, 0, 0), wantN: 11},
+		{name: "today clamps future to", from: u(at(7, 0, 0)), to: u(at(8, 0, 0)), wantStart: at(7, 0, 0), wantN: 11},
+		{name: "from in current hour", from: u(at(7, 10, 5)), to: u(at(8, 0, 0)), wantStart: at(7, 10, 0), wantN: 1},
+		{name: "future range is empty", from: u(at(8, 0, 0)), to: u(at(9, 0, 0)), wantStart: at(8, 0, 0), wantN: 0},
+		{name: "90 days ok", from: u(at(7, 11, 0).Add(-90 * 24 * time.Hour)), wantStart: at(7, 11, 0).Add(-90 * 24 * time.Hour), wantN: 2160},
+		{name: "over 90 days", from: u(at(7, 10, 0).Add(-90 * 24 * time.Hour)), wantErr: errRangeTooLarge},
+		{name: "over 90 days but clamped", from: u(at(1, 0, 0)), to: u(at(7, 0, 0).Add(365 * 24 * time.Hour)), wantStart: at(1, 0, 0), wantN: 6*24 + 11},
+		{name: "to only", to: u(at(6, 0, 0)), wantErr: errBadRange},
+		{name: "negative from", from: -1, wantErr: errBadRange},
+		{name: "negative to", from: u(at(5, 0, 0)), to: -1, wantErr: errBadRange},
+		{name: "to equals from", from: u(at(5, 0, 0)), to: u(at(5, 0, 0)), wantErr: errBadRange},
+		{name: "to before from", from: u(at(5, 0, 0)), to: u(at(4, 0, 0)), wantErr: errBadRange},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			start, n, err := seriesRange(c.hours, c.from, c.to, now)
+			if err != c.wantErr {
+				t.Fatalf("err = %v, want %v", err, c.wantErr)
+			}
+			if err != nil {
+				return
+			}
+			if !start.Equal(c.wantStart) || n != c.wantN {
+				t.Fatalf("got %v + %dh, want %v + %dh", start, n, c.wantStart, c.wantN)
+			}
+		})
+	}
+	if !ceilHour(at(5, 3, 0)).Equal(at(5, 3, 0)) || !ceilHour(at(5, 3, 1)).Equal(at(5, 4, 0)) {
+		t.Fatal("ceilHour")
+	}
+}
+
 func TestPlaceholders(t *testing.T) {
 	if got := placeholders(2, 3); got != "(?, ?, ?), (?, ?, ?)" {
 		t.Fatalf("placeholders = %q", got)

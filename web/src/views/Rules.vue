@@ -80,7 +80,7 @@ const userFilterOptions = computed<SelectOption[]>(() =>
 const ruleStats = ref(new Map<number, RuleStats>())
 async function loadStats() {
   try {
-    ruleStats.value = new Map((await statsApi.rules(24)).map((s) => [s.RuleId, s]))
+    ruleStats.value = new Map((await statsApi.rules({ Hours: 24 })).map((s) => [s.RuleId, s]))
   } catch {
     ruleStats.value = new Map()
   }

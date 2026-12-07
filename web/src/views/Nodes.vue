@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { h, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   NButton, NDataTable, NIcon, NInput, NInputNumber, NModal, NForm, NFormItem, NRadioGroup, NRadioButton,
   NPopconfirm, NSpace, NTooltip, NSpin, useMessage, type DataTableColumns, type FormInst,
 } from 'naive-ui'
-import { Plus, Search, Refresh, Terminal2, Pencil, Trash, Server } from '@vicons/tabler'
+import { Plus, Search, Refresh, Terminal2, Pencil, Trash, Server, ChartBar } from '@vicons/tabler'
 import { nodeApi, statsApi } from '@/api'
 import type { Chain, NodeStatus, NodeType, StanderNode } from '@/api/types'
 import { useTable } from '@/composables/useTable'
@@ -16,6 +16,7 @@ import EmptyState from '@/components/EmptyState.vue'
 
 const message = useMessage()
 const route = useRoute()
+const router = useRouter()
 const filter = reactive({ name: '', type: '' as NodeType | '' })
 
 const { rows, loading, pagination, load, search } = useTable<StanderNode>((PageNo, PageSize) =>
@@ -230,12 +231,17 @@ const columns: DataTableColumns<StanderNode> = [
   {
     title: '操作',
     key: 'actions',
-    width: 200,
+    width: 270,
     fixed: 'right',
     render: (r) =>
       h(NSpace, { size: 4, wrap: false }, () => [
         h(NButton, { size: 'small', quaternary: true, type: 'primary', disabled: !r.key, onClick: () => (install.value = { key: r.key!, name: r.nodeName }) },
           { icon: () => h(NIcon, { component: Terminal2 }), default: () => '安装' }),
+        // 流量按入口节点统计（spec 0015），出口节点上没有规则
+        r.nodeType === 'inbound'
+          ? h(NButton, { size: 'small', quaternary: true, onClick: () => router.push({ name: 'traffic', query: { node: r.id } }) },
+              { icon: () => h(NIcon, { component: ChartBar }), default: () => '流量' })
+          : null,
         h(NButton, { size: 'small', quaternary: true, onClick: () => openEdit(r) },
           { icon: () => h(NIcon, { component: Pencil }), default: () => '编辑' }),
         h(NPopconfirm, { onPositiveClick: () => remove(r) }, {
@@ -285,7 +291,7 @@ onMounted(() => {
         :pagination="pagination"
         :row-key="(r: StanderNode) => r.id"
         :bordered="false"
-        :scroll-x="1480"
+        :scroll-x="1550"
       >
         <template #empty>
           <EmptyState :icon="Server" title="还没有节点" desc="添加一个入口或出口节点开始使用">
