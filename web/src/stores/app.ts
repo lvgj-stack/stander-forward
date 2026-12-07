@@ -21,7 +21,7 @@ export const useAppStore = defineStore('app', () => {
   const controllerAddr = ref<string>(load('stander_controller', ''))
   /** 安装脚本地址 */
   const installScript = ref<string>(
-    load('stander_install_script', 'https://raw.githubusercontent.com/lvgj-stack/stander-forward/main/scripts/install.sh'),
+    load('stander_install_script', 'https://raw.githubusercontent.com/lvgj-stack/stander-forward/main/controller/scripts/install.sh'),
   )
 
   watch(dark, (v) => {
