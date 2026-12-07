@@ -1,20 +1,25 @@
 # Kubernetes 部署
 
-在集群里运行 stander 控制面、naive-admin-go 和前端，数据库使用集群外已有的 MySQL。
+在集群里运行 stander 控制面、naive-admin-go 和前端（命名空间 `stander-forward`），数据库使用集群内已有的
+MySQL（`mysql.mysql.svc.cluster.local:3306`，专用账号 `stander_forward`，只有 `stander` 库权限）。
 
 ```
-              公网
-   浏览器 ──► NodePort 30080 ──► stander-web (nginx) ──/api──► naive-admin-go ──► stander-controller ──► MySQL（集群外）
- 转发 agent ─► NodePort 30123 ──► stander-gateway (nginx) ─────────────────────────┘
-                                   只放行 RegisterNode / ReportNetworkTraffic
+                    公网
+  浏览器 ──► 宿主机 nginx (sf.byte.gs :80/:443) ──► 10.200.0.1:30080 ──► stander-web (nginx)
+                                                                            │ /api
+                                                                            ▼
+                                                     naive-admin-go ──► stander-controller ──► MySQL
+                                                                            ▲
+  转发 agent ──► sf.byte.gs:8123 (hostPort) ──► stander-gateway (nginx) ────┘
+                                 只放行 RegisterNode / ReportNetworkTraffic
 ```
 
 | 组件 | 镜像 | 暴露方式 |
 | --- | --- | --- |
-| stander-web | `ghcr.io/lvgj-stack/stander-web` | NodePort **30080**（浏览器访问） |
+| stander-web | `ghcr.io/lvgj-stack/stander-forward-web` | k8s-01 hostPort **30080**，只绑定 WireGuard 内网地址 `10.200.0.1`，由宿主机 nginx 反代 |
 | naive-admin-go | `ghcr.io/lvgj-stack/naive-admin-go` | 集群内 ClusterIP 8085 |
 | stander-controller | `ghcr.io/lvgj-stack/stander-forward` | 集群内 ClusterIP 8123 |
-| stander-gateway | `nginx:1.27-alpine` | NodePort **30123**（agent 注册与流量上报） |
+| stander-gateway | `nginx:1.27-alpine` | k8s-01 hostPort **8123**（agent 注册与流量上报，沿用旧控制面端口，agent 无需改动） |
 
 镜像由各仓库的 GitHub Actions 在推送到默认分支时构建（amd64 + arm64）。
 
@@ -28,23 +33,44 @@ stander 控制面的 `/api/v1/*` 没有鉴权，直接信任请求头 `X-Role-Id
 
 ```bash
 cd deploy/k8s
-cp secret.example.yaml secret.yaml     # 填入 MySQL 地址、账号密码和新的 JWT 密钥
+cp secret.example.yaml secret.yaml     # 填入 MySQL 地址、账号密码和新的 JWT 密钥（secret.yaml 已被忽略）
 kubectl apply -f namespace.yaml
 kubectl apply -f secret.yaml
 kubectl apply -k .
-kubectl -n stander get pods
+kubectl -n stander-forward get pods
+```
+
+宿主机 nginx（`sf.byte.gs` 的 80/443 server 块）：
+
+```nginx
+location / {
+    proxy_pass http://10.200.0.1:30080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
 ```
 
 完成后：
 
-- 控制台：`http://<节点IP>:30080`
-- agent 安装命令里的「控制端地址」：`<节点IP>:30123`（在控制台「个人设置」里填写）
+- 控制台：`https://sf.byte.gs`
+- agent 安装命令里的「控制端地址」：`sf.byte.gs:8123`
 
 ## 注意事项
 
-- **数据库**：集群节点必须能访问到 MySQL。如果 MySQL 只监听内网，需要先打通网络或改用集群内的数据库。
-- **单副本**：stander-controller 内置流量周期重置的定时任务，naive-admin-go 的验证码保存在进程内存中，
-  两者都只能运行 1 个副本。
+- **固定节点**：stander-web 和 stander-gateway 用 hostPort，通过 `nodeSelector` 固定在 k8s-01（持有公网 IP），
+  并使用 `Recreate` 策略避免滚动更新时端口冲突。
+- **单副本**：stander-controller 内置流量周期重置的定时任务，只能运行 1 个副本。
+- **时区**：旧控制面运行在 UTC，数据库连接使用 `loc=Local`，所以控制面 Pod 设置 `TZ=UTC` 保持时间一致。
 - **控制面调用 agent**：控制面会主动连接各 agent 的管理端口（默认 18123）下发规则，集群需要能访问外网。
-- **更新镜像**：清单使用 `latest` 并设置了 `imagePullPolicy: Always`，推送代码后执行
-  `kubectl -n stander rollout restart deploy` 即可；也可以在 `kustomization.yaml` 里固定 `sha-xxxxxxx` 标签。
+- **更新镜像**：清单使用 `latest` 并设置了 `imagePullPolicy: Always`，CI 构建完成后执行
+  `kubectl -n stander-forward rollout restart deploy/<名称>` 即可；也可以在 `kustomization.yaml` 里固定 `sha-xxxxxxx` 标签。
+- **apiserver 6443**：k8s-01 的 eth0 上只允许白名单 IP 访问 6443（`/usr/local/sbin/k8s-api-allowlist.sh`，
+  systemd 服务 `k8s-api-allowlist`）。新增来源 IP：编辑脚本里的 `ALLOW4`，然后 `systemctl restart k8s-api-allowlist`；
+  临时也可以用 `ssh -L 6443:10.200.0.1:6443 root@142.91.101.212` 走隧道。
+
+## 回滚到旧控制面
+
+旧的二进制和配置在 k8s-01 的 `/root/stander`：先 `kubectl -n stander-forward scale deploy/stander-gateway --replicas=0`
+释放 8123 端口，再启动旧的 `stander-ctr`；宿主机 nginx 的旧配置备份在 `/root/nginx-backup-*`。
