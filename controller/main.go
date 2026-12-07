@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/Mr-LvGJ/stander/pkg"
+	"github.com/Mr-LvGJ/stander/pkg/client"
 	"github.com/Mr-LvGJ/stander/pkg/common"
 	"github.com/Mr-LvGJ/stander/pkg/config"
 	"github.com/Mr-LvGJ/stander/pkg/gost"
@@ -41,7 +42,7 @@ var (
 func init() {
 	pflag.BoolVarP(&showVersion, "version", "", false, "打印版本并退出")
 	pflag.StringVarP(&configPath, "config-path", "c", "stander.yaml", "define config path")
-	pflag.StringVarP(&controllerAddr, "controller-addr", "a", "", "controller ip + port")
+	pflag.StringVarP(&controllerAddr, "controller-addr", "a", "", "controller host:port，或 base URL（如 https://sf.byte.gs）")
 	pflag.StringVarP(&nodeKey, "node-key", "k", "", "node specify key")
 	pflag.StringVarP(&ip, "ip", "", "", "ip")
 	pflag.StringVarP(&ipv6, "ipv6", "", "", "ipv6")
@@ -77,6 +78,11 @@ func main() {
 		if nodeKey == "" {
 			panic("empty node key")
 		}
+		addr, err := client.NormalizeControllerAddr(controllerAddr)
+		if err != nil {
+			panic(err)
+		}
+		controllerAddr = addr
 		c.Server.NodeRole = string(common.Agent)
 		c.Server.Port = strconv.Itoa(int(port))
 		c.Server.LogLevel = logLevel

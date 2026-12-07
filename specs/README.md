@@ -27,3 +27,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0002](0002-embedded-gost.md) | agent 内置 gost 引擎，隧道证书由控制面下发 | 已完成 |
 | [0003](0003-merge-admin-into-controller.md) | 把 admin（naive-admin-go）合并进控制面 | 已完成 |
 | [0004](0004-agent-install-upgrade.md) | agent 安装 / 升级脚本重构与 release 流水线 | 已完成 |
+| [0005](0005-agent-controller-url.md) | agent 控制端地址：默认值与 HTTPS 地址 | 进行中 |
