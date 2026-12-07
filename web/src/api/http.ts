@@ -1,5 +1,6 @@
 import axios, { type AxiosRequestConfig } from 'axios'
 import type { ApiResp } from './types'
+import type { StanderAction, StanderGroup } from './actions.gen'
 import { getToken, clearToken } from '@/utils/auth'
 
 export class ApiError extends Error {
@@ -56,7 +57,7 @@ export const http = {
   post: <T>(url: string, data?: unknown) => request<T>({ url, method: 'POST', data }),
   patch: <T>(url: string, data?: unknown) => request<T>({ url, method: 'PATCH', data }),
   delete: <T>(url: string) => request<T>({ url, method: 'DELETE' }),
-  /** stander 风格接口：POST /stander/{group}?Action=xxx */
-  action: <T>(group: string, action: string, data: unknown = {}) =>
+  /** stander 风格接口：POST /stander/{group}?Action=xxx；group / action 必须在 spec 中（actions.gen.ts） */
+  action: <T = unknown, G extends StanderGroup = StanderGroup>(group: G, action: StanderAction<G>, data: unknown = {}) =>
     request<T>({ url: `/stander/${group}`, method: 'POST', params: { Action: action }, data }),
 }

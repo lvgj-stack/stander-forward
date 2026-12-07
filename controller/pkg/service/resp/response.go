@@ -41,12 +41,6 @@ type DelNodeResp struct {
 	ID int64
 }
 
-type RawResponse[T any] struct {
-	RequestId string
-	Error     error
-	Result    T
-}
-
 type RegisterNodeResp struct {
 	Chains []*ChainVO
 	Rules  []*RuleVO

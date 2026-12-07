@@ -15,10 +15,22 @@
 | [`web/`](web) | Web 控制台 | `ghcr.io/lvgj-stack/stander-forward/web` |
 | [`deploy/k8s/`](deploy/k8s) | 生产环境 Kubernetes 清单（固定镜像版本） | — |
 | [`deploy/k8s-test/`](deploy/k8s-test) | 测试环境（跟随 main 自动更新，含测试 agent） | — |
+| [`specs/`](specs) | 功能 spec（需求 → 接口 → 设计 → 任务） | — |
+| [`docs/api.md`](docs/api.md) | 接口文档（由 spec 生成） | — |
+
+## 开发方式
+
+- **接口只在一处声明**：[`controller/pkg/api/spec/actions.go`](controller/pkg/api/spec/actions.go)。控制面 / agent 路由、admin 代理、
+  [`docs/api.md`](docs/api.md) 与前端 action 清单都由它派生，新增接口 = 登记 spec + 写 handler + 登记一行实现。
+- **spec 驱动**：非琐碎改动先在 [`specs/`](specs) 写 spec（模板 `specs/_template.md`），确认后按任务清单实现。
+- **一条命令自检**：`make check`（生成物最新 + vet/gofmt + 单测 + 构建 + 前端类型检查），CI 跑同一命令；`make help` 查看全部命令。
+- **给 agent 的说明**：[`CLAUDE.md`](CLAUDE.md)（`AGENTS.md` 同内容）与各模块下的 `CLAUDE.md`；Claude Code 项目 skill：`spec`、`add-action`。
 
 ## 本地开发
 
 ```bash
+make dev-controller / make dev-admin / make dev-web   # 等价于下面三组命令
+
 # 控制面（配置模板：controller/etc/stander.example.yaml）
 cd controller && cp etc/stander.example.yaml etc/stander.yaml && go run . -c etc/stander.yaml
 

@@ -1,0 +1,79 @@
+package service
+
+import (
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/cloudwego/hertz/pkg/app"
+
+	"github.com/Mr-LvGJ/stander/pkg/client"
+	"github.com/Mr-LvGJ/stander/pkg/common"
+	"github.com/Mr-LvGJ/stander/pkg/model/entity"
+	"github.com/Mr-LvGJ/stander/pkg/utils"
+)
+
+var permissionDenyError = errors.New("permission deny")
+
+const gb = 1 << 30
+
+// caller 是 admin 透传过来的登录用户（见 api.InitControllerRoute）。
+type caller struct {
+	UserID int32
+	Role   string
+}
+
+func callerOf(c *app.RequestContext) caller {
+	return caller{UserID: c.GetInt32(common.HeaderUserKey), Role: c.GetString(common.HeaderRoleKey)}
+}
+
+func (u caller) superAdmin() bool { return u.Role == common.SUPER_ADMIN }
+
+// pageOf 把 (PageNo, PageSize) 规范为 (offset, limit)：默认第 1 页、每页 10 条；PageNo == -1 表示前 1000 条。
+func pageOf(no, size int32) (offset, limit int) {
+	if size == 0 {
+		size = 10
+	}
+	if no == 0 {
+		no = 1
+	}
+	if no == -1 {
+		size = 1000
+	}
+	return int((no - 1) * size), int(size)
+}
+
+// callAgent 调用节点上 agent 的 action（控制面 → agent）。
+func callAgent[T any](node *entity.Node, group, action string, r any) (*T, error) {
+	return client.Call[T](utils.GenIpAndPort(node.ManagerIP, *node.Port), group, action, *node.Key, r)
+}
+
+// chainAddrOf 返回中转链入口地址，chain 为空时返回 ""。
+func chainAddrOf(chain *entity.Chain) string {
+	if chain == nil || chain.IP == nil || chain.Port == nil {
+		return ""
+	}
+	return utils.GenIpAndPort(*chain.IP, *chain.Port)
+}
+
+// addPeriod 把 t 平移 n 个套餐周期（n 可为负），再额外平移 days 天；未知周期原样返回。
+func addPeriod(t time.Time, period entity.PlanPeriod, n, days int) time.Time {
+	years, months := 0, 0
+	switch period {
+	case entity.Month:
+		months = 1
+	case entity.Quarter:
+		months = 3
+	case entity.HalfYear:
+		months = 6
+	case entity.Year:
+		years = 1
+	default:
+		return t // 未知周期不平移（与历史行为一致）
+	}
+	return t.AddDate(years*n, months*n, days)
+}
+
+func isDuplicate(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "Duplicate entry")
+}

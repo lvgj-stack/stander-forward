@@ -2,157 +2,85 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"gorm.io/gen"
 
 	"github.com/Mr-LvGJ/stander/pkg/model/dal"
-	error2 "github.com/Mr-LvGJ/stander/pkg/service/error"
 	"github.com/Mr-LvGJ/stander/pkg/service/req"
 	"github.com/Mr-LvGJ/stander/pkg/service/resp"
 )
 
-func UserSrv(c context.Context, ctx *app.RequestContext) {
-	action := ctx.Query("Action")
-	switch action {
-	case "GetUserPlanInfo":
-		resp, err := getUserPlanInfo(c, ctx)
-		error2.WriteResponse(ctx, err, resp)
-	case "ListUsers":
-		resp, err := listUsers(c, ctx)
-		error2.WriteResponse(ctx, err, resp)
-	case "EditUser":
-		resp, err := editUser(c, ctx)
-		error2.WriteResponse(ctx, err, resp)
-
-	default:
-		error2.WriteResponse(ctx, errors.New("action not found"), nil)
-	}
-}
-
-func getUserPlanInfo(ctx context.Context, c *app.RequestContext) (*resp.GetUserPlanInfoResp, error) {
-	r := req.GetUserPlanInfoReq{}
-	if err := c.BindAndValidate(&r); err != nil {
-		return nil, err
-	}
+func getUserPlanInfo(ctx context.Context, _ *app.RequestContext, r *req.GetUserPlanInfoReq) (*resp.GetUserPlanInfoResp, error) {
 	user, err := dal.User.WithContext(ctx).Where(dal.User.ID.Eq(r.UserId)).Preload(dal.User.TrafficPlan).First()
 	if err != nil {
 		return nil, err
 	}
-	dfs, err := dal.UserDailyTraffic.WithContext(ctx).Where(dal.UserDailyTraffic.UserID.Eq(*user.ID)).
+	daily, err := dal.UserDailyTraffic.WithContext(ctx).Where(dal.UserDailyTraffic.UserID.Eq(*user.ID)).
 		Order(dal.UserDailyTraffic.Date.Desc()).Limit(30).Find()
 	if err != nil {
 		return nil, err
 	}
+	slices.Reverse(daily) // 按日期升序
 
-	for i, j := 0, len(dfs)-1; i < j; i, j = i+1, j-1 {
-		dfs[i], dfs[j] = dfs[j], dfs[i]
+	res := &resp.GetUserPlanInfoResp{
+		Username:         *user.Username,
+		ExpirationTime:   time.Now(),
+		ResetTrafficTime: time.Now(),
+		PlanTraffic:      int32(user.TrafficPlan.TotalTraffic / gb),
+		UsedTraffic:      int32(usedTrafficGB(*user.ID)),
+		PlanName:         "测试套餐",
 	}
-	expireTime := time.Now()
-	resetTrafficTime := time.Now()
-	usedTraffic := int64(0)
-	plan := "测试套餐"
 	if user.ExpirationTime != nil {
-		expireTime = *user.ExpirationTime
+		res.ExpirationTime = *user.ExpirationTime
 	}
 	if user.ResetTrafficTime != nil {
-		resetTrafficTime = *user.ResetTrafficTime
+		res.ResetTrafficTime = *user.ResetTrafficTime
 	}
 	if user.TrafficPlan.PlanName != nil {
-		plan = *user.TrafficPlan.PlanName
+		res.PlanName = *user.TrafficPlan.PlanName
 	}
-	value, ok := userPlanUsageMap.Load(*user.ID)
-	if ok {
-		usedTraffic = value.(int64) / 1024 / 1024 / 1024
+	for _, d := range daily {
+		res.DailyTraffics = append(res.DailyTraffics, resp.DailyTraffic{Date: d.Date, Traffic: int32(d.TotalTraffic / gb)})
 	}
-
-	var dailyTraffics []resp.DailyTraffic
-	for _, df := range dfs {
-		dailyTraffics = append(dailyTraffics, resp.DailyTraffic{
-			Date:    df.Date,
-			Traffic: int32(df.TotalTraffic / 1024 / 1024 / 1024),
-		})
-
-	}
-	return &resp.GetUserPlanInfoResp{
-		Username:         *user.Username,
-		ExpirationTime:   expireTime,
-		ResetTrafficTime: resetTrafficTime,
-		PlanTraffic:      int32(user.TrafficPlan.TotalTraffic / 1024 / 1024 / 1024),
-		UsedTraffic:      int32(usedTraffic),
-		PlanName:         plan,
-		DailyTraffics:    dailyTraffics,
-	}, nil
+	return res, nil
 }
 
-func listUsers(ctx context.Context, c *app.RequestContext) (*resp.ListUsersResp, error) {
-	r := req.ListUsersReq{}
-	if err := c.BindAndValidate(&r); err != nil {
-		return nil, err
-	}
+func listUsers(ctx context.Context, _ *app.RequestContext, r *req.ListUsersReq) (*resp.ListUsersResp, error) {
 	var q []gen.Condition
-
 	if r.Username != "" {
 		q = append(q, dal.User.Username.Like(fmt.Sprintf("%%%s%%", r.Username)))
 	}
-
-	od := dal.User.ExpirationTime.Asc()
-
-	if r.OrderBy != "" {
-		name, ok := dal.User.GetFieldByName(r.OrderBy)
-		if ok {
-			od = name.Desc()
-			if r.Asc {
-				od = name.Asc()
-			}
+	order := dal.User.ExpirationTime.Asc()
+	if field, ok := dal.User.GetFieldByName(r.OrderBy); ok && r.OrderBy != "" {
+		order = field.Desc()
+		if r.Asc {
+			order = field.Asc()
 		}
 	}
-
-	users, count, err := dal.User.WithContext(ctx).
-		Where(q...).
-		Order(od).
-		Preload(dal.User.TrafficPlan).
+	users, count, err := dal.User.WithContext(ctx).Where(q...).Order(order).Preload(dal.User.TrafficPlan).
 		FindByPage(r.PageSize*(r.PageNo-1), r.PageSize)
 	if err != nil {
 		return nil, err
 	}
-	var userTos []*resp.UserTo
+	items := make([]*resp.UserTo, 0, len(users))
 	for _, user := range users {
-		usedTraffic := int64(0)
-		value, ok := userPlanUsageMap.Load(*user.ID)
-		if ok {
-			usedTraffic = value.(int64) / 1024 / 1024 / 1024
-		}
-		userTos = append(userTos, &resp.UserTo{
-			User:        user,
-			UsedTraffic: usedTraffic,
-		})
+		user.Password = nil // 不把密码哈希返回给前端
+		items = append(items, &resp.UserTo{User: user, UsedTraffic: usedTrafficGB(*user.ID)})
 	}
-	return &resp.ListUsersResp{
-		PageSize:   r.PageSize,
-		PageNumber: r.PageNo,
-		TotalCount: count,
-		Users:      userTos,
-	}, nil
+	return &resp.ListUsersResp{PageSize: r.PageSize, PageNumber: r.PageNo, TotalCount: count, Users: items}, nil
 }
 
-func editUser(ctx context.Context, c *app.RequestContext) (*resp.EmptyResp, error) {
-	r := req.EditUserReq{}
-	if err := c.BindAndValidate(&r); err != nil {
-		return nil, err
-	}
-	updatedFields := make(map[string]any)
+func editUser(ctx context.Context, _ *app.RequestContext, r *req.EditUserReq) (*resp.EmptyResp, error) {
+	fields := map[string]any{}
 	if r.ExpirationTime != nil {
-		updatedFields["expiration_time"] = r.ExpirationTime
+		fields["expiration_time"] = r.ExpirationTime
 	}
-	_, err := dal.User.WithContext(ctx).Where(dal.User.ID.Eq(r.ID)).Updates(updatedFields)
-	if err != nil {
+	if _, err := dal.User.WithContext(ctx).Where(dal.User.ID.Eq(r.ID)).Updates(fields); err != nil {
 		return nil, err
 	}
-
 	return &resp.EmptyResp{}, nil
-
 }

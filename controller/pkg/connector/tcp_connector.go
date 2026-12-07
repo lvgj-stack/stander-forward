@@ -145,10 +145,10 @@ func (t *TCPConnector) handleConn(conn net.Conn) error {
 	//}
 	errChan := make(chan error, 10)
 	onClose := func() {
-		if conn != nil && conn.Close != nil {
+		if conn != nil {
 			conn.Close()
 		}
-		if destConn != nil && destConn.Close != nil {
+		if destConn != nil {
 			destConn.Close()
 		}
 	}

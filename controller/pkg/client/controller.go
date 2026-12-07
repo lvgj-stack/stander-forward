@@ -12,11 +12,37 @@ import (
 	"github.com/Mr-LvGJ/stander/pkg/common"
 )
 
-func DoRequest(controllerAddr, group, action, key string, req any) (any, error) {
-	hlog.Debugf("do request, controllerAddr: %s, group: %s, action: %s, key: %s, req: %v", controllerAddr, group, action, key, req)
-	body, _ := json.Marshal(req)
+// DoRequest 调用另一端（控制面或 agent）的 action，返回原始响应体字符串。
+// 非 200 时返回包含响应体的错误。
+func DoRequest(addr, group, action, key string, req any) (any, error) {
+	bs, err := do(addr, group, action, key, req)
+	if err != nil {
+		return nil, err
+	}
+	return string(bs), nil
+}
+
+// Call 调用另一端的 action 并解析 {"Result": T}。
+func Call[T any](addr, group, action, key string, req any) (*T, error) {
+	bs, err := do(addr, group, action, key, req)
+	if err != nil {
+		return nil, err
+	}
+	var out struct{ Result T }
+	if err := json.Unmarshal(bs, &out); err != nil {
+		return nil, fmt.Errorf("decode %s/%s response: %w", group, action, err)
+	}
+	return &out.Result, nil
+}
+
+func do(addr, group, action, key string, req any) ([]byte, error) {
+	hlog.Debugf("do request, addr: %s, group: %s, action: %s, req: %v", addr, group, action, req)
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
 	request, err := http.NewRequest(http.MethodPost,
-		fmt.Sprintf("http://%s/api/v1/%s?Action=%s", controllerAddr, group, action),
+		fmt.Sprintf("http://%s/api/v1/%s?Action=%s", addr, group, action),
 		bytes.NewBuffer(body))
 	if err != nil {
 		return nil, err
@@ -27,15 +53,16 @@ func DoRequest(controllerAddr, group, action, key string, req any) (any, error) 
 	if err != nil {
 		return nil, err
 	}
+	defer resp.Body.Close()
 
 	bs, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("status not equal 200 failed, controllerAddr: %s, group: %s, action: %s, response: %s",
-			controllerAddr, group, action, string(bs))
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("status not equal 200 failed, addr: %s, group: %s, action: %s, response: %s",
+			addr, group, action, string(bs))
 	}
-	hlog.Info(string(bs))
-	return string(bs), nil
+	hlog.Debug(string(bs))
+	return bs, nil
 }

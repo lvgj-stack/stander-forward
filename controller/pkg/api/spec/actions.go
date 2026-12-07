@@ -1,0 +1,105 @@
+package spec
+
+import (
+	"github.com/Mr-LvGJ/stander/pkg/service/req"
+	"github.com/Mr-LvGJ/stander/pkg/service/resp"
+)
+
+// Actions 是全部接口清单。按 Group 分段，同一 Group 内先列控制面、再列 agent。
+//
+// 兼容性约束：From == Agent / Controller / Gost 的 action 是控制面与已部署 agent（release v1.0.3）
+// 之间的线上协议，不要修改它们的名字、字段名与语义；需要新能力时新增 action。
+var Actions = []Action{
+	// ---- node ----
+	{Group: "node", Name: "ListNodes", From: Web, Req: req.ListNodeReq{}, Resp: resp.ListNodeResp{},
+		View: Page("Nodes", "TotalCount"),
+		Doc:  "分页查询当前用户可见的节点；Scene=AddChainScene 时只返回自己创建的节点，PageNo=-1 返回全部。"},
+	{Group: "node", Name: "AddNode", From: Web, Req: req.AddNodeReq{}, Resp: resp.AddNodeResp{},
+		View: Field("Key"),
+		Doc:  "新建节点，返回 agent 注册用的节点 key；超级管理员按角色授权，其余用户按本人授权。"},
+	{Group: "node", Name: "EditNode", From: Web, Req: req.EditNodeReq{}, Resp: resp.EditNodeResp{},
+		View: Empty(),
+		Doc:  "修改节点名称与流量倍率（需要节点权限）。"},
+	{Group: "node", Name: "DeleteNode", From: Web, Req: req.DelNodeReq{}, Resp: resp.DelNodeResp{},
+		View: Field("ID"),
+		Doc:  "删除节点及其授权关系（需要节点权限）。"},
+	{Group: "node", Name: "ListNodeChainRelationShips", From: Web, Req: req.ListNodeChainRelationShipsReq{}, Resp: resp.ListNodeChainRelationShipsResp{},
+		View: Field("Chains"),
+		Doc:  "列出某个入口节点可用的中转链；IEPL 节点返回空。"},
+	{Group: "node", Name: "GetNodePermissions", From: Web, Req: req.EmptyReq{}, Resp: []int64{},
+		Doc: "返回当前用户有权限的节点 ID 列表。"},
+	{Group: "node", Name: "RegisterNode", From: Agent, Req: req.RegisterNodeReq{}, Resp: resp.RegisterNodeResp{},
+		Doc: "agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该节点上应运行的中转链与规则。"},
+
+	// ---- chain ----
+	{Group: "chain", Name: "ListChains", From: Web, Req: req.ListChainReq{}, Resp: resp.ListChainResp{},
+		View: Page("Chains", "TotalCount"),
+		Doc:  "分页查询当前用户可见的中转链。"},
+	{Group: "chain", Name: "AddChain", From: Web, Req: req.AddChainReq{}, Resp: resp.AddChainResp{},
+		Doc: "在节点上新建中转链（同节点同端口首次创建时通知 agent 监听）。"},
+	{Group: "chain", Name: "EditChain", From: Web, Req: req.EditChainReq{}, Resp: resp.EditChainResp{},
+		View: Empty(),
+		Doc:  "修改中转链名称（需要中转链权限）。"},
+	{Group: "chain", Name: "DeleteChain", From: Web, Req: req.DelChainReq{}, Resp: resp.DelChainResp{},
+		Doc: "删除中转链；该端口上没有其它中转链时通知 agent 关闭端口。"},
+	{Group: "chain", Name: "GetChainPermissions", From: Web, Req: req.EmptyReq{}, Resp: []int64{},
+		Doc: "返回当前用户有权限的中转链 ID 列表。"},
+	{Group: "chain", Name: "AddChain", From: Controller, Req: req.AddChainReq{}, Resp: resp.AddChainResp{},
+		Doc: "agent：在 Port 上启动中转监听（ChainType 默认 TCP）。"},
+	{Group: "chain", Name: "DeleteChain", From: Controller, Req: req.DelChainReq{}, Resp: resp.DelChainResp{},
+		Doc: "agent：关闭 Port 上的中转监听。"},
+
+	// ---- chain-group ----
+	{Group: "chain-group", Name: "ListChainGroups", From: Web, Req: req.ListChainGroupReq{}, Resp: resp.ListChainGroupsResp{},
+		View: Page("ChainGroups", ""),
+		Doc:  "列出中转链组（仅超级管理员可见）。"},
+	{Group: "chain-group", Name: "AddChainGroup", From: Web, Req: req.AddChainGroupReq{}, Resp: resp.AddChainGroupResp{},
+		Doc: "用若干中转链创建一个中转链组。"},
+	{Group: "chain-group", Name: "DeleteChainGroup", From: Web, Req: req.DelChainGroupReq{}, Resp: resp.EmptyResp{},
+		Doc: "删除中转链组。"},
+
+	// ---- rule ----
+	{Group: "rule", Name: "ListRules", From: Web, Req: req.ListRuleReq{}, Resp: resp.ListRuleResp{},
+		View: Page("Rules", "TotalCount"),
+		Doc:  "分页查询转发规则；非超级管理员只能看到自己的规则。"},
+	{Group: "rule", Name: "AddRule", From: Web, Req: req.AddRuleReq{}, Resp: resp.AddRuleResp{},
+		Doc: "新建转发规则：先下发到入口节点 agent，成功后落库。"},
+	{Group: "rule", Name: "ModifyRule", From: Web, Req: req.ModifyRuleReq{}, Resp: resp.ModifyRuleResp{},
+		Doc: "修改转发规则；端口 / 目标 / 中转链变化时重新下发到 agent。"},
+	{Group: "rule", Name: "DeleteRule", From: Web, Req: req.DelRuleReq{}, Resp: resp.DelRuleResp{},
+		Doc: "删除转发规则；agent 不可达（connection refused）时仍删除记录。"},
+	{Group: "rule", Name: "TestRule", From: Web, Req: req.TestRuleReq{}, Resp: resp.TestRuleResp{},
+		Doc: "测试规则连通性：入口 → 中转链、出口 → 目标地址的 TCP 延迟（毫秒）。"},
+	{Group: "rule", Name: "ModifyRules", From: Internal, Req: req.ModifyRulesReq{}, Resp: resp.EmptyResp{},
+		Doc: "批量把规则的目标 IP 改为 RemoteIp（运维用，不校验归属）。"},
+	{Group: "rule", Name: "AddRule", From: Controller, Req: req.AddRuleReq{}, Resp: resp.AddRuleResp{},
+		Doc: "agent：在 ListenPort 上启动转发，经 ChainAddr（可空）到 RemoteAddr。"},
+	{Group: "rule", Name: "ModifyRule", From: Controller, Req: req.ModifyRuleReq{}, Resp: resp.ModifyRuleResp{},
+		Doc: "agent：关闭 OldListenPort 后按新参数重新启动转发。"},
+	{Group: "rule", Name: "DeleteRule", From: Controller, Req: req.DelRuleReq{}, Resp: resp.DelRuleResp{},
+		Doc: "agent：关闭 Port 上的转发。"},
+	{Group: "rule", Name: "TestRule", From: Controller, Req: req.TestRuleReq{}, Resp: resp.TestRuleResp{},
+		Doc: "agent：对 Destination 做一次 TCP ping，返回 ping（毫秒）。"},
+
+	// ---- user ----
+	{Group: "user", Name: "GetUserPlanInfo", From: Web, Req: req.GetUserPlanInfoReq{}, Resp: resp.GetUserPlanInfoResp{},
+		Doc: "用户套餐信息与最近 30 天每日流量（GB）。"},
+	{Group: "user", Name: "ListUsers", From: Web, Req: req.ListUsersReq{}, Resp: resp.ListUsersResp{},
+		View: Page("Users", "TotalCount"),
+		Doc:  "分页查询用户及当前周期已用流量（GB）。"},
+	{Group: "user", Name: "EditUser", From: Web, Req: req.EditUserReq{}, Resp: resp.EmptyResp{},
+		View: Empty(),
+		Doc:  "修改用户到期时间。"},
+
+	// ---- plan ----
+	{Group: "plan", Name: "ListPlans", From: Web, Req: req.ListPlansReq{}, Resp: resp.ListPlansResp{},
+		Doc: "列出全部流量套餐。"},
+	{Group: "plan", Name: "AssociatePlan", From: Internal, Req: req.AssociatePlanReq{}, Resp: resp.EmptyResp{},
+		Doc: "给用户绑定套餐，并把到期时间 / 流量重置时间设为一个周期之后（admin 创建用户时调用）。"},
+
+	// ---- data ----
+	{Group: "data", Name: "ReportNetworkTraffic", From: Agent, Req: req.ReportNetworkTrafficReq{}, Resp: resp.ReportNetworkTrafficResp{},
+		Doc: "agent 上报某个监听端口的流量（字节），按入口与中转节点倍率计入规则与用户每日流量。"},
+	{Group: "data", Name: "ObserverNetworkTraffic", From: Gost, Req: req.ObserverNetworkTrafficReq{}, Resp: map[string]bool{},
+		Doc: "agent：gost observer 回调，把服务流量转报给控制面。响应固定为 {\"ok\": true}（gost 协议要求）。"},
+}

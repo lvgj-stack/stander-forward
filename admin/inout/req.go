@@ -1,8 +1,8 @@
 package inout
 
 type LoginReq struct {
-	Username string `form:"username" binding:"required"`
-	Password string `form:"password" binding:"required"`
+	Username  string `form:"username" binding:"required"`
+	Password  string `form:"password" binding:"required"`
 	Captcha   string `form:"captcha" binding:"required"`
 	CaptchaId string `form:"captchaId" json:"captchaId" binding:"required"`
 }

@@ -13,36 +13,26 @@ import (
 	"github.com/Mr-LvGJ/stander/pkg/service"
 )
 
-func InitController(c *config.Config) {
-	h := server.Default(
-		server.WithHostPorts(":" + c.Server.Port),
-	)
-	location, err := time.LoadLocation("Asia/Shanghai")
-	if err != nil {
-		return
+func newHertz(c *config.Config) *server.Hertz {
+	h := server.Default(server.WithHostPorts(":" + c.Server.Port))
+	if location, err := time.LoadLocation("Asia/Shanghai"); err == nil {
+		h.Use(accesslog.New(accesslog.WithTimeZoneLocation(location)))
+	} else {
+		h.Use(accesslog.New())
 	}
-	h.Use(accesslog.New(
-		accesslog.WithTimeZoneLocation(location),
-	))
-
 	hlog.SetLevel(hlog.Level(c.Server.LogLevel))
+	return h
+}
+
+func InitController(c *config.Config) {
+	h := newHertz(c)
 	service.Setup(context.Background())
 	api.InitControllerRoute(h)
 	h.Spin()
 }
 
 func InitAgent(c *config.Config) {
-	h := server.Default(
-		server.WithHostPorts(":" + c.Server.Port),
-	)
-	location, err := time.LoadLocation("Asia/Shanghai")
-	if err != nil {
-		return
-	}
-	h.Use(accesslog.New(
-		accesslog.WithTimeZoneLocation(location),
-	))
-	hlog.SetLevel(hlog.Level(c.Server.LogLevel))
+	h := newHertz(c)
 	api.InitAgentRoute(h)
 	h.Spin()
 }

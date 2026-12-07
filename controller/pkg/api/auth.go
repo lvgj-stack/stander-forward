@@ -7,6 +7,8 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/common/hlog"
+
+	"github.com/Mr-LvGJ/stander/pkg/api/spec"
 )
 
 const (
@@ -15,11 +17,22 @@ const (
 	InternalTokenHeader = "X-Internal-Token"
 )
 
-// agentActions 是 agent 调用的接口，它们用节点密钥（X-Key）鉴权，不需要内部令牌。
-var agentActions = map[string]string{
-	"/api/v1/node": "RegisterNode",
-	"/api/v1/data": "ReportNetworkTraffic",
-}
+// agentActions 是 agent 调用的接口（spec 中 From == Agent），它们用节点密钥（X-Key）鉴权，不需要内部令牌。
+// key 为请求路径，value 为该路径下允许免令牌的 Action。
+var agentActions = func() map[string]map[string]bool {
+	m := map[string]map[string]bool{}
+	for _, a := range spec.For(spec.OnController) {
+		if a.From != spec.Agent {
+			continue
+		}
+		path := "/api/v1/" + a.Group
+		if m[path] == nil {
+			m[path] = map[string]bool{}
+		}
+		m[path][a.Name] = true
+	}
+	return m
+}()
 
 // internalAuth 校验内部令牌：/api/v1 信任 X-Role-Id / X-User-Id 请求头，只能由持有令牌的 naive-admin-go 调用。
 // token 为空时不校验（兼容未配置令牌的旧部署），并打印警告。
@@ -31,7 +44,7 @@ func internalAuth(token string) app.HandlerFunc {
 	want := []byte(token)
 	return func(c context.Context, ctx *app.RequestContext) {
 		// 与 service 层使用同样的 ctx.Query("Action") 取值，避免重复参数时两边解析不一致
-		if action, ok := agentActions[string(ctx.Path())]; ok && ctx.Query("Action") == action {
+		if agentActions[string(ctx.Path())][ctx.Query("Action")] {
 			return
 		}
 		if subtle.ConstantTimeCompare(ctx.GetHeader(InternalTokenHeader), want) != 1 {

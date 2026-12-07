@@ -199,7 +199,7 @@ func (t *TLSConnector) handleConn(conn net.Conn) error {
 				break
 			}
 		}
-		if destConn != nil && destConn.Close != nil {
+		if destConn != nil {
 			_ = destConn.Close()
 		}
 		_ = conn.Close()

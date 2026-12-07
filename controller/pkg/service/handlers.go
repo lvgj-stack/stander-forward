@@ -1,0 +1,61 @@
+package service
+
+import (
+	"github.com/Mr-LvGJ/stander/pkg/rpc"
+	"github.com/Mr-LvGJ/stander/pkg/service/req"
+)
+
+// ControllerHandlers 是控制面的 action 实现表，必须与 spec.For(spec.OnController) 一一对应
+// （启动时与 TestHandlersMatchSpec 中由 rpc.Check 校验）。
+func ControllerHandlers() rpc.Handlers {
+	return rpc.Handlers{
+		"node/ListNodes":                  rpc.H(listNode),
+		"node/AddNode":                    rpc.H(addNode),
+		"node/EditNode":                   rpc.H(editNode),
+		"node/DeleteNode":                 rpc.H(delNode),
+		"node/ListNodeChainRelationShips": rpc.H(listNodeChainRelationShips),
+		"node/GetNodePermissions":         rpc.H(getNodePermissions),
+		"node/RegisterNode":               rpc.H(registerNode),
+
+		"chain/ListChains":          rpc.H(listChain),
+		"chain/AddChain":            rpc.H(addChain),
+		"chain/EditChain":           rpc.H(editChain),
+		"chain/DeleteChain":         rpc.H(delChain),
+		"chain/GetChainPermissions": rpc.H(getChainPermissions),
+
+		"chain-group/ListChainGroups":  rpc.H(listChainGroup),
+		"chain-group/AddChainGroup":    rpc.H(addChainGroup),
+		"chain-group/DeleteChainGroup": rpc.H(delChainGroup),
+
+		"rule/ListRules":   rpc.H(listRule),
+		"rule/AddRule":     rpc.H(addRule),
+		"rule/ModifyRule":  rpc.H(modifyRule),
+		"rule/DeleteRule":  rpc.H(delRule),
+		"rule/TestRule":    rpc.H(testRule),
+		"rule/ModifyRules": rpc.H(modifyRules),
+
+		"user/GetUserPlanInfo": rpc.H(getUserPlanInfo),
+		"user/ListUsers":       rpc.H(listUsers),
+		"user/EditUser":        rpc.H(editUser),
+
+		"plan/ListPlans":     rpc.H(listPlans),
+		"plan/AssociatePlan": rpc.H(associatePlan),
+
+		"data/ReportNetworkTraffic": rpc.H(reportNetworkTraffic),
+	}
+}
+
+// AgentHandlers 是 agent 的 action 实现表，必须与 spec.For(spec.OnAgent) 一一对应。
+func AgentHandlers() rpc.Handlers {
+	return rpc.Handlers{
+		"chain/AddChain":    rpc.H(agentAddChain),
+		"chain/DeleteChain": rpc.H(agentDelChain),
+
+		"rule/AddRule":    rpc.H(agentAddRule),
+		"rule/ModifyRule": rpc.H(agentModifyRule),
+		"rule/DeleteRule": rpc.H(agentDelRule),
+		"rule/TestRule":   rpc.H(agentTestRule),
+
+		"data/ObserverNetworkTraffic": rpc.Raw[req.ObserverNetworkTrafficReq, map[string]bool](agentObserveTraffic),
+	}
+}

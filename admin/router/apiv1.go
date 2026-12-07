@@ -40,10 +40,6 @@ func Init(r *gin.Engine) {
 	r.GET("/permission/menu/tree", api.Permissions.List)
 	r.GET("/permission/button/:id", api.Permissions.Button)
 
-	r.POST("/stander/node", api.Node.Handle)
-	r.POST("/stander/chain", api.Chain.Handle)
-	r.POST("/stander/rule", api.Rule.Handle)
-	r.POST("/stander/user", api.StanderUser.Handle)
-	r.POST("/stander/chain-group", api.ChainGroup.Handle)
-	r.POST("/stander/plan", api.Plan.Handle)
+	// 控制面接口代理，可用 action 见 controller/pkg/api/spec/actions.go（From: spec.Web）
+	r.POST("/stander/:group", api.Stander)
 }

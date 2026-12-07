@@ -128,7 +128,6 @@ func MustStructToReader(v interface{}) io.Reader {
 	data, err := json.Marshal(v)
 	if err != nil {
 		panic(err)
-		return nil
 	}
 	// 包装为 Reader
 	return bytes.NewReader(data)

@@ -1,113 +1,48 @@
 package utils
 
 import (
+	"net"
 	"testing"
 )
 
-func TestGetOutBoundIP(t *testing.T) {
-	tests := []struct {
-		name string
-		want string
-	}{
-		{
-			name: "test01",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := GetOutBoundIPv4(); got != tt.want {
-				t.Errorf("GetOutBoundIP() = %v, want %v", got, tt.want)
-			}
-		})
+func TestMd5Hash(t *testing.T) {
+	if got := Md5Hash("123456"); got != "e10adc3949ba59abbe56e057f20f883e" {
+		t.Errorf("Md5Hash() = %s", got)
 	}
 }
 
-func TestMd5Hash(t *testing.T) {
-	type args struct {
-		s string
+func TestGenIpAndPort(t *testing.T) {
+	cases := map[string]string{
+		"1.2.3.4": "1.2.3.4:80",
+		"::1":     "[::1]:80",
 	}
-	tests := []struct {
-		name string
-		args args
-		want string
-	}{
-		{
-			name: "test 01",
-			args: args{s: "123456"},
-			want: "",
-		},
+	for ip, want := range cases {
+		if got := GenIpAndPort(ip, 80); got != want {
+			t.Errorf("GenIpAndPort(%q) = %q, want %q", ip, got, want)
+		}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := Md5Hash(tt.args.s); got != tt.want {
-				t.Errorf("Md5Hash() = %v, want %v", got, tt.want)
-			}
-		})
+}
+
+func TestIsPrivateIP(t *testing.T) {
+	for ip, want := range map[string]bool{"10.0.0.1": true, "192.168.1.1": true, "8.8.8.8": false} {
+		if got := IsPrivateIP(ip); got != want {
+			t.Errorf("IsPrivateIP(%q) = %v, want %v", ip, got, want)
+		}
 	}
 }
 
 func TestHandleTcpping(t *testing.T) {
-	type args struct {
-		destination string
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
 	}
-	tests := []struct {
-		name    string
-		args    args
-		want    int
-		wantErr bool
-	}{
-		{
-			name: "test 01",
-			args: args{destination: "[103.103.245.90]:30020"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := HandleTcpping(tt.args.destination)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("HandleTcpping() error = %v, wantErr %v", err, tt.wantErr)
-				return
-			}
-			if got != tt.want {
-				t.Errorf("HandleTcpping() got = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestGetOutBoundIPv6(t *testing.T) {
-	tests := []struct {
-		name string
-		want string
-	}{
-		{
-			name: "test 01",
-			want: "",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := GetOutBoundIPv6(); got != tt.want {
-				t.Errorf("GetOutBoundIPv6() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestGetOutBoundIPv4V2(t *testing.T) {
-	tests := []struct {
-		name string
-		want string
-	}{
-		{
-			name: "test 01",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := GetOutBoundIPv4V2(); got != tt.want {
-				t.Errorf("GetOutBoundIPv4V2() = %v, want %v", got, tt.want)
-			}
-		})
+	defer ln.Close()
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			c.Close()
+		}
+	}()
+	if _, err := HandleTcpping(ln.Addr().String()); err != nil {
+		t.Errorf("HandleTcpping() err = %v", err)
 	}
 }

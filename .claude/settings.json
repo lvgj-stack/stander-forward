@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(make check)",
+      "Bash(make gen)",
+      "Bash(make test)",
+      "Bash(make vet)",
+      "Bash(make build)",
+      "Bash(make web-check)",
+      "Bash(make fmt)",
+      "Bash(make help)",
+      "Bash(go build:*)",
+      "Bash(go test:*)",
+      "Bash(go vet:*)",
+      "Bash(go generate:*)",
+      "Bash(gofmt:*)",
+      "Bash(pnpm typecheck)",
+      "Bash(pnpm install --frozen-lockfile)"
+    ]
+  }
+}

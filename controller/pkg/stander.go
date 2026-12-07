@@ -1,8 +1,6 @@
 package pkg
 
 import (
-	"encoding/json"
-
 	"github.com/cloudwego/hertz/pkg/common/hlog"
 
 	"github.com/Mr-LvGJ/stander/pkg/client"
@@ -59,15 +57,11 @@ func RunAgent(c *config.Config) {
 		req.ManagerIp = c.Agent.ManagerIp
 	}
 	client.Init()
-	res, err := client.DoRequest(c.Agent.ControllerAddr, "node", "RegisterNode", c.Agent.NodeKey, req)
+	initInfo, err := client.Call[resp.RegisterNodeResp](c.Agent.ControllerAddr, "node", "RegisterNode", c.Agent.NodeKey, req)
 	if err != nil {
 		panic(err)
 	}
-	hlog.Infof("response: %s", res)
-	initInfo := resp.RawResponse[resp.RegisterNodeResp]{}
-	if err := json.Unmarshal([]byte(res.(string)), &initInfo); err != nil {
-		panic(err)
-	}
-	manager.InitAgent(&initInfo.Result)
+	hlog.Infof("register node: %d chains, %d rules", len(initInfo.Chains), len(initInfo.Rules))
+	manager.InitAgent(initInfo)
 	server.InitAgent(c)
 }

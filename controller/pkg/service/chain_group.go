@@ -2,122 +2,73 @@ package service
 
 import (
 	"context"
-	"errors"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/google/uuid"
 
-	"github.com/Mr-LvGJ/stander/pkg/common"
 	"github.com/Mr-LvGJ/stander/pkg/model/dal"
 	"github.com/Mr-LvGJ/stander/pkg/model/entity"
-	error2 "github.com/Mr-LvGJ/stander/pkg/service/error"
 	"github.com/Mr-LvGJ/stander/pkg/service/req"
 	"github.com/Mr-LvGJ/stander/pkg/service/resp"
 )
 
-func ChainGroupSrv(c context.Context, ctx *app.RequestContext) {
-	action := ctx.Query("Action")
-	switch action {
-	case "ListChainGroups":
-		resp, err := listChainGroup(c, ctx)
-		error2.WriteResponse(ctx, err, resp)
-	case "AddChainGroup":
-		resp, err := addChainGroup(c, ctx)
-		error2.WriteResponse(ctx, err, resp)
-	case "DeleteChainGroup":
-		resp, err := delChainGroup(c, ctx)
-		error2.WriteResponse(ctx, err, resp)
-	case "EditChainGroup":
-		resp, err := editChainGroup(c, ctx)
-		error2.WriteResponse(ctx, err, resp)
-	default:
-		error2.WriteResponse(ctx, errors.New("action not found"), nil)
+func addChainGroup(ctx context.Context, _ *app.RequestContext, r *req.AddChainGroupReq) (*resp.AddChainGroupResp, error) {
+	members := make(map[int64]req.ChainEntityForChainGroup, len(r.Chains))
+	ids := make([]int64, 0, len(r.Chains))
+	for _, m := range r.Chains {
+		members[m.ID] = m
+		ids = append(ids, m.ID)
 	}
-}
-
-func addChainGroup(c context.Context, ctx *app.RequestContext) (*resp.AddChainGroupResp, error) {
-	r := req.AddChainGroupReq{}
-	if err := ctx.BindAndValidate(&r); err != nil {
-		return nil, err
-	}
-
-	chainIds := make([]int64, 0)
-	chainMap := make(map[int64]req.ChainEntityForChainGroup)
-	for _, chain := range r.Chains {
-		chainMap[chain.ID] = chain
-		chainIds = append(chainIds, chain.ID)
-	}
-
-	chains, err := dal.Chain.WithContext(c).Where(dal.Chain.ID.In(chainIds...)).Find()
+	chains, err := dal.Chain.WithContext(ctx).Where(dal.Chain.ID.In(ids...)).Find()
 	if err != nil {
 		return nil, err
 	}
-	chainGroups := make([]*entity.ChainGroup, len(chains))
-	groupId := uuid.New().String()
+
+	groupID := uuid.New().String()
+	rows := make([]*entity.ChainGroup, 0, len(chains))
 	for _, chain := range chains {
-		c := chainMap[chain.ID]
-		cg := &entity.ChainGroup{
+		m := members[chain.ID]
+		rows = append(rows, &entity.ChainGroup{
 			ChainID:        chain.ID,
-			ChainGroupID:   groupId,
+			ChainGroupID:   groupID,
 			ChainGroupName: &r.Name,
-			Backup:         c.Backup,
-			MaxFails:       &c.MaxFails,
-			Timeout:        &c.Timeout,
-			Weight:         &c.Weight,
+			Backup:         m.Backup,
+			MaxFails:       &m.MaxFails,
+			Timeout:        &m.Timeout,
+			Weight:         &m.Weight,
 			ChainName:      chain.ChainName,
-		}
-		chainGroups = append(chainGroups, cg)
+		})
 	}
-	if err := dal.ChainGroup.WithContext(c).CreateInBatches(chainGroups, 10); err != nil {
+	if err := dal.ChainGroup.WithContext(ctx).CreateInBatches(rows, 10); err != nil {
 		return nil, err
 	}
 	return &resp.AddChainGroupResp{}, nil
 }
 
-func delChainGroup(c context.Context, ctx *app.RequestContext) (*resp.EmptyResp, error) {
-	r := req.DelChainGroupReq{}
-	if err := ctx.BindAndValidate(&r); err != nil {
-		return nil, err
-	}
-
-	if _, err := dal.ChainGroup.WithContext(c).Where(dal.ChainGroup.ChainGroupID.Eq(r.ChainGroupID)).Delete(&entity.ChainGroup{}); err != nil {
+func delChainGroup(ctx context.Context, _ *app.RequestContext, r *req.DelChainGroupReq) (*resp.EmptyResp, error) {
+	if _, err := dal.ChainGroup.WithContext(ctx).
+		Where(dal.ChainGroup.ChainGroupID.Eq(r.ChainGroupID)).Delete(&entity.ChainGroup{}); err != nil {
 		return nil, err
 	}
 	return &resp.EmptyResp{}, nil
 }
 
-func listChainGroup(c context.Context, ctx *app.RequestContext) (*resp.ListChainGroupsResp, error) {
-	req := req.ListChainGroupReq{}
-	if err := ctx.BindAndValidate(&req); err != nil {
-		return nil, err
-	}
-	if ctx.GetString(common.HeaderRoleKey) != common.SUPER_ADMIN {
+func listChainGroup(ctx context.Context, c *app.RequestContext, _ *req.ListChainGroupReq) (*resp.ListChainGroupsResp, error) {
+	if !callerOf(c).superAdmin() {
 		return &resp.ListChainGroupsResp{}, nil
 	}
-
-	groups, err := dal.ChainGroup.WithContext(c).Distinct(dal.ChainGroup.ChainGroupID, dal.ChainGroup.ChainGroupName).
+	groups, err := dal.ChainGroup.WithContext(ctx).
+		Distinct(dal.ChainGroup.ChainGroupID, dal.ChainGroup.ChainGroupName).
 		Select(dal.ChainGroup.ChainGroupID, dal.ChainGroup.ChainGroupName).Find()
 	if err != nil {
 		return nil, err
 	}
 	res := &resp.ListChainGroupsResp{}
-
-	for _, group := range groups {
-		cg := &resp.ChainGroupVO{
-			ChainGroupID:   group.ChainGroupID,
-			ChainGroupName: *group.ChainGroupName,
-		}
-		res.ChainGroups = append(res.ChainGroups, cg)
+	for _, g := range groups {
+		res.ChainGroups = append(res.ChainGroups, &resp.ChainGroupVO{
+			ChainGroupID:   g.ChainGroupID,
+			ChainGroupName: *g.ChainGroupName,
+		})
 	}
-
 	return res, nil
-}
-
-func editChainGroup(ctx context.Context, c *app.RequestContext) (*resp.EditChainResp, error) {
-	r := req.EditChainReq{}
-	if err := c.BindAndValidate(&r); err != nil {
-		return nil, err
-	}
-
-	return &resp.EditChainResp{}, nil
 }

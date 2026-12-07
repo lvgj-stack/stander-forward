@@ -13,6 +13,7 @@ import (
 	"naive-admin-go/db"
 	"naive-admin-go/inout"
 	"naive-admin-go/model"
+	"naive-admin-go/pkg/client"
 	"naive-admin-go/utils"
 )
 
@@ -183,10 +184,8 @@ func (user) Add(c *gin.Context) {
 		Resp.Err(c, 20001, err.Error())
 		return
 	}
-	ginC := new(gin.Context)
-	ginC.Set("roleId", "")
-	ginC.Set("uid", id+1)
-	if _, err := Plan.Do(ginC, "AssociatePlan", &stander_req.AssociatePlanReq{PlanId: int64(params.PlanId), UserId: int32(id + 1)}); err != nil {
+	if _, err := client.CallJSON(c, client.Identity{UserID: id + 1}, "plan", "AssociatePlan",
+		&stander_req.AssociatePlanReq{PlanId: int64(params.PlanId), UserId: int32(id + 1)}); err != nil {
 		Resp.Err(c, 20001, err.Error())
 		return
 	}

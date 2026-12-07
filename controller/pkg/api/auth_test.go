@@ -54,3 +54,21 @@ func TestInternalAuthDisabled(t *testing.T) {
 		t.Errorf("未配置令牌时应放行，实际 %d", got)
 	}
 }
+
+// 免令牌的只能是 spec 中 agent 调用的两个接口，新增 agent 接口时这里需要同步确认。
+func TestAgentActionsFromSpec(t *testing.T) {
+	want := map[string]map[string]bool{
+		"/api/v1/node": {"RegisterNode": true},
+		"/api/v1/data": {"ReportNetworkTraffic": true},
+	}
+	if len(agentActions) != len(want) {
+		t.Fatalf("agentActions = %v, want %v", agentActions, want)
+	}
+	for path, actions := range want {
+		for a := range actions {
+			if !agentActions[path][a] || len(agentActions[path]) != len(actions) {
+				t.Fatalf("agentActions = %v, want %v", agentActions, want)
+			}
+		}
+	}
+}

@@ -225,7 +225,7 @@ func (t *UDPConnector) Handle(conn net.Conn) {
 	}
 	hlog.Debugf("[udp] end %s - %s\n", conn.RemoteAddr(), conn.LocalAddr())
 	conn.Close()
-	if destConn != nil && destConn.Close != nil {
+	if destConn != nil {
 		destConn.Close()
 	}
 }

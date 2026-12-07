@@ -12,218 +12,131 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/Mr-LvGJ/stander/pkg/common"
-	"github.com/Mr-LvGJ/stander/pkg/config"
 	"github.com/Mr-LvGJ/stander/pkg/model/dal"
 	"github.com/Mr-LvGJ/stander/pkg/model/entity"
-	error2 "github.com/Mr-LvGJ/stander/pkg/service/error"
 	"github.com/Mr-LvGJ/stander/pkg/service/req"
 	"github.com/Mr-LvGJ/stander/pkg/service/resp"
-	"github.com/Mr-LvGJ/stander/pkg/utils"
 )
 
-func NodeSrv(c context.Context, ctx *app.RequestContext) {
-	action := ctx.Query("Action")
-	switch action {
-	case "AddNode":
-		resp, err := addNode(c, ctx)
-		error2.WriteResponse(ctx, err, resp)
-	case "RegisterNode":
-		resp, err := registerNode(c, ctx)
-		error2.WriteResponse(ctx, err, resp)
-	case "ListNodes":
-		resp, err := listNode(c, ctx)
-		error2.WriteResponse(ctx, err, resp)
-	case "GetNodePermissions":
-		resp, err := getNodePermissions(c, ctx)
-		error2.WriteResponse(ctx, err, resp)
-	case "ListNodeChainRelationShips":
-		resp, err := listNodeChainRelationShips(c, ctx)
-		error2.WriteResponse(ctx, err, resp)
-	case "DeleteNode":
-		resp, err := delNode(c, ctx)
-		error2.WriteResponse(ctx, err, resp)
-	case "EditNode":
-		resp, err := editNode(c, ctx)
-		error2.WriteResponse(ctx, err, resp)
-	default:
-		error2.WriteResponse(ctx, errors.New("action not found"), nil)
-	}
+// userNodeIDs 返回直接授权给用户本人的节点 ID。
+func userNodeIDs(ctx context.Context, uid int32) ([]int64, error) {
+	var ids []int64
+	err := dal.UserRoleNodeMapping.WithContext(ctx).Select(dal.UserRoleNodeMapping.NodeID).
+		Where(dal.UserRoleNodeMapping.UserID.Eq(uid)).Scan(&ids)
+	return ids, err
 }
 
 func checkUserNodePermission(ctx context.Context, c *app.RequestContext, nodeIds ...int64) error {
-	if c.GetString(common.HeaderRoleKey) == common.SUPER_ADMIN {
+	who := callerOf(c)
+	if who.superAdmin() {
 		return nil
 	}
-	var availableNodeIds []int64
-	if err := dal.UserRoleNodeMapping.WithContext(ctx).Select(dal.UserRoleNodeMapping.NodeID).
-		Where(dal.UserRoleNodeMapping.UserID.Eq(c.GetInt32(common.HeaderUserKey))).
-		Scan(&availableNodeIds); err != nil {
+	available, err := userNodeIDs(ctx, who.UserID)
+	if err != nil {
 		return err
 	}
-
 	for _, id := range nodeIds {
-		if !funk.ContainsInt64(availableNodeIds, id) {
+		if !funk.ContainsInt64(available, id) {
 			return permissionDenyError
 		}
 	}
 	return nil
 }
 
-func addNode(c context.Context, ctx *app.RequestContext) (*resp.AddNodeResp, error) {
-	r := req.AddNodeReq{}
-	if err := ctx.BindAndValidate(&r); err != nil {
+func addNode(ctx context.Context, c *app.RequestContext, r *req.AddNodeReq) (*resp.AddNodeResp, error) {
+	who := callerOf(c)
+	key := uuid.New().String()
+	node := &entity.Node{NodeName: &r.NodeName, Key: &key, NodeType: &r.NodeType, Rate: r.Rate}
+	if err := dal.Node.WithContext(ctx).Create(node); err != nil {
 		return nil, err
 	}
-	uid := uuid.New().String()
-	if ctx.GetString(common.HeaderRoleKey) != "SUPER_ADMIN" {
-		if err := dal.Q.Node.WithContext(c).Create(&entity.Node{
-			NodeName: &r.NodeName,
-			Key:      &uid,
-			NodeType: &r.NodeType,
-			Rate:     r.Rate,
-		}); err != nil {
-			return nil, err
-		}
-		node, _ := dal.Node.WithContext(c).Where(dal.Node.Key.Eq(uid)).First()
-		userId := ctx.GetInt32(common.HeaderUserKey)
-		if err := dal.UserRoleNodeMapping.WithContext(c).Create(&entity.UserRoleNodeMapping{
-			UserID: &userId,
-			NodeID: int32(node.ID),
-		}); err != nil {
-			return nil, err
-		}
+	// 超级管理员创建的节点授权给角色，其余用户授权给本人。
+	mapping := &entity.UserRoleNodeMapping{NodeID: int32(node.ID)}
+	if who.superAdmin() {
+		mapping.RoleCode = &who.Role
 	} else {
-		if err := dal.Q.Node.WithContext(c).Create(&entity.Node{
-			NodeName: &r.NodeName,
-			Key:      &uid,
-			NodeType: &r.NodeType,
-			Rate:     r.Rate,
-		}); err != nil {
-			return nil, err
-		}
-		node, _ := dal.Node.WithContext(c).Where(dal.Node.Key.Eq(uid)).First()
-		roleCode := ctx.GetString(common.HeaderRoleKey)
-		if err := dal.UserRoleNodeMapping.WithContext(c).Create(&entity.UserRoleNodeMapping{
-			RoleCode: &roleCode,
-			NodeID:   int32(node.ID),
-		}); err != nil {
-			return nil, err
-		}
+		mapping.UserID = &who.UserID
 	}
-
-	return &resp.AddNodeResp{Key: uid}, nil
+	if err := dal.UserRoleNodeMapping.WithContext(ctx).Create(mapping); err != nil {
+		return nil, err
+	}
+	return &resp.AddNodeResp{Key: key}, nil
 }
 
-func delNode(c context.Context, ctx *app.RequestContext) (*resp.DelNodeResp, error) {
-	r := req.DelNodeReq{}
-	if err := ctx.BindAndValidate(&r); err != nil {
-		return nil, err
-	}
-	if ctx.GetString(common.HeaderRoleKey) != "SUPER_ADMIN" {
-		nodeM, err := dal.UserRoleNodeMapping.WithContext(c).
-			Where(dal.UserRoleNodeMapping.UserID.Eq(ctx.GetInt32(common.HeaderUserKey)), dal.UserRoleNodeMapping.NodeID.Eq(int32(r.ID))).
-			Preload(dal.UserRoleNodeMapping.Node).First()
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, permissionDenyError
-			}
-			return nil, err
+func delNode(ctx context.Context, c *app.RequestContext, r *req.DelNodeReq) (*resp.DelNodeResp, error) {
+	who := callerOf(c)
+	if !who.superAdmin() {
+		_, err := dal.UserRoleNodeMapping.WithContext(ctx).
+			Where(dal.UserRoleNodeMapping.UserID.Eq(who.UserID), dal.UserRoleNodeMapping.NodeID.Eq(int32(r.ID))).First()
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, permissionDenyError
 		}
-		node := nodeM.Node
-		_, err = dal.Q.Node.WithContext(c).Where(dal.Node.ID.Eq(node.ID)).Delete(&entity.Node{})
 		if err != nil {
 			return nil, err
 		}
-		if _, err := dal.UserRoleNodeMapping.WithContext(c).Where(dal.UserRoleNodeMapping.NodeID.Eq(int32(node.ID))).Delete(&entity.UserRoleNodeMapping{}); err != nil {
-			return nil, err
-		}
-		return &resp.DelNodeResp{ID: r.ID}, nil
 	}
-
-	_, err := dal.Q.Node.WithContext(c).Where(dal.Node.ID.Eq(r.ID)).Delete(&entity.Node{})
-	if err != nil {
+	if _, err := dal.Node.WithContext(ctx).Where(dal.Node.ID.Eq(r.ID)).Delete(&entity.Node{}); err != nil {
 		return nil, err
 	}
-
-	if _, err := dal.UserRoleNodeMapping.WithContext(c).Where(dal.UserRoleNodeMapping.NodeID.Eq(int32(r.ID))).Delete(&entity.UserRoleNodeMapping{}); err != nil {
+	if _, err := dal.UserRoleNodeMapping.WithContext(ctx).
+		Where(dal.UserRoleNodeMapping.NodeID.Eq(int32(r.ID))).Delete(&entity.UserRoleNodeMapping{}); err != nil {
 		return nil, err
 	}
-
 	return &resp.DelNodeResp{ID: r.ID}, nil
 }
 
-func registerNode(c context.Context, ctx *app.RequestContext) (*resp.RegisterNodeResp, error) {
-	r := req.RegisterNodeReq{}
-	if err := ctx.BindAndValidate(&r); err != nil {
-		return nil, err
-	}
-	res := &resp.RegisterNodeResp{
-		Chains: []*resp.ChainVO{},
-		Rules:  []*resp.RuleVO{},
-	}
-	key := string(ctx.GetHeader(common.KeyHeader))
-	node, err := dal.Q.Node.WithContext(c).Where(dal.Node.Key.Eq(key)).First()
+func registerNode(ctx context.Context, c *app.RequestContext, r *req.RegisterNodeReq) (*resp.RegisterNodeResp, error) {
+	key := string(c.GetHeader(common.KeyHeader))
+	node, err := dal.Node.WithContext(ctx).Where(dal.Node.Key.Eq(key)).First()
 	if err != nil {
 		return nil, err
 	}
+
 	clientIP := r.Ipv4
-	port := r.Port
-	ipv4 := r.Ipv4
-	ipv6 := r.Ipv6
-	managerIp := r.ManagerIp
-
 	if r.PreferIpv6 {
-		clientIP = ipv6
-	}
-
-	hlog.Infof("Node: RegisterNode, ClientIP: %s, Port: %d", clientIP, port)
-	if r.Port == 0 {
-		port = int32(8123)
+		clientIP = r.Ipv6
 	}
 	if clientIP == "" {
-		clientIP = ctx.ClientIP()
+		clientIP = c.ClientIP()
 	}
+	port := r.Port
+	if port == 0 {
+		port = 8123
+	}
+	managerIP := r.ManagerIp
+	if managerIP == "" {
+		managerIP = clientIP
+	}
+	hlog.Infof("Node: RegisterNode, ClientIP: %s, Port: %d", clientIP, port)
 
-	if managerIp == "" {
-		managerIp = clientIP
+	rules, err := dal.Rule.WithContext(ctx).Where(dal.Rule.NodeID.Eq(node.ID)).Preload(dal.Rule.Chain).Find()
+	if err != nil {
+		return nil, err
 	}
-	rules, err := dal.Rule.WithContext(c).Where(dal.Rule.NodeID.Eq(node.ID)).Find()
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	chains, err := dal.Chain.WithContext(ctx).Where(dal.Chain.NodeID.Eq(node.ID)).Find()
+	if err != nil {
 		return nil, err
 	}
 
-	chains, err := dal.Chain.WithContext(c).Where(dal.Chain.NodeID.Eq(node.ID)).Find()
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, err
-	}
-
+	res := &resp.RegisterNodeResp{Chains: []*resp.ChainVO{}, Rules: []*resp.RuleVO{}}
 	for _, chain := range chains {
-		res.Chains = append(res.Chains, &resp.ChainVO{
-			ChainType: *chain.Protocol,
-			Port:      *chain.Port,
-		})
+		res.Chains = append(res.Chains, &resp.ChainVO{ChainType: *chain.Protocol, Port: *chain.Port})
 	}
 	for _, rule := range rules {
-		ruleVo := &resp.RuleVO{
+		res.Rules = append(res.Rules, &resp.RuleVO{
 			ListenPort: *rule.ListenPort,
 			RemoteAddr: *rule.RemoteAddr,
 			ChainType:  *rule.Protocol,
-		}
-		chain, err := dal.Chain.WithContext(c).Where(dal.Chain.ID.Eq(*rule.ChainID)).First()
-		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, err
-		}
-		if chain != nil {
-			ruleVo.ChainAddr = utils.GenIpAndPort(*chain.IP, *chain.Port)
-		}
-		res.Rules = append(res.Rules, ruleVo)
+			ChainAddr:  chainAddrOf(&rule.Chain),
+		})
 	}
-	_, err = dal.Q.Node.WithContext(c).Where(dal.Node.Key.Eq(key)).Updates(entity.Node{
+
+	_, err = dal.Node.WithContext(ctx).Where(dal.Node.Key.Eq(key)).Updates(entity.Node{
 		IP:        &clientIP,
 		Port:      &port,
-		Ipv4:      &ipv4,
-		Ipv6:      &ipv6,
-		ManagerIP: managerIp,
+		Ipv4:      &r.Ipv4,
+		Ipv6:      &r.Ipv6,
+		ManagerIP: managerIP,
 	})
 	if err != nil {
 		return nil, err
@@ -231,32 +144,25 @@ func registerNode(c context.Context, ctx *app.RequestContext) (*resp.RegisterNod
 	return res, nil
 }
 
-func listNode(c context.Context, ctx *app.RequestContext) (*resp.ListNodeResp, error) {
-	r := req.ListNodeReq{}
-	if err := ctx.BindAndValidate(&r); err != nil {
-		return nil, err
-	}
-	if config.GetRole() == string(common.Agent) {
-		return &resp.ListNodeResp{}, nil
-	}
-
-	var nodeIds []int64
-	if r.Scene == "" || ctx.GetString(common.HeaderRoleKey) == common.SUPER_ADMIN {
-		if err := dal.UserRoleNodeMapping.WithContext(c).Select(dal.UserRoleNodeMapping.NodeID).
-			Where(dal.UserRoleNodeMapping.UserID.Eq(ctx.GetInt32(common.HeaderUserKey))).
-			Or(dal.UserRoleNodeMapping.RoleCode.Eq(ctx.GetString(common.HeaderRoleKey))).Scan(&nodeIds); err != nil {
-			return nil, err
-		}
-	} else if r.Scene == req.AddChainScene {
-		if err := dal.UserRoleNodeMapping.WithContext(c).Select(dal.UserRoleNodeMapping.NodeID).
-			Where(dal.UserRoleNodeMapping.UserID.Eq(ctx.GetInt32(common.HeaderUserKey))).
-			Scan(&nodeIds); err != nil {
-			return nil, err
-		}
-	}
-
+func listNode(ctx context.Context, c *app.RequestContext, r *req.ListNodeReq) (*resp.ListNodeResp, error) {
+	who := callerOf(c)
 	var q []gen.Condition
-	if ctx.GetString(common.HeaderRoleKey) != "SUPER_ADMIN" {
+	if !who.superAdmin() {
+		var nodeIds []int64
+		switch r.Scene {
+		case req.DefaultListNodeScene: // 本人或本角色被授权的节点
+			if err := dal.UserRoleNodeMapping.WithContext(ctx).Select(dal.UserRoleNodeMapping.NodeID).
+				Where(dal.UserRoleNodeMapping.UserID.Eq(who.UserID)).
+				Or(dal.UserRoleNodeMapping.RoleCode.Eq(who.Role)).Scan(&nodeIds); err != nil {
+				return nil, err
+			}
+		case req.AddChainScene: // 只能在自己的节点上建中转链
+			ids, err := userNodeIDs(ctx, who.UserID)
+			if err != nil {
+				return nil, err
+			}
+			nodeIds = ids
+		}
 		q = append(q, dal.Node.ID.In(nodeIds...))
 	}
 	if r.NodeType != "" {
@@ -265,115 +171,72 @@ func listNode(c context.Context, ctx *app.RequestContext) (*resp.ListNodeResp, e
 	if r.NodeName != "" {
 		q = append(q, dal.Node.NodeName.Like("%"+r.NodeName+"%"))
 	}
-	if r.PageSize == 0 {
-		r.PageSize = 10
-	}
-	if r.PageNo == 0 {
-		r.PageNo = 1
-	}
-	if r.PageNo == -1 {
-		r.PageSize = 1000
-	}
-	nodes, cnt, err := dal.Node.WithContext(c).
-		Where(q...).Order(dal.Node.UpdatedAt.Desc()).
-		FindByPage(int((r.PageNo-1)*r.PageSize), int(r.PageSize))
+	offset, limit := pageOf(r.PageNo, r.PageSize)
+	nodes, cnt, err := dal.Node.WithContext(ctx).Where(q...).Order(dal.Node.UpdatedAt.Desc()).FindByPage(offset, limit)
 	if err != nil {
 		return nil, err
 	}
-
 	return &resp.ListNodeResp{Nodes: nodes, TotalCount: cnt}, nil
 }
 
-func editNode(c context.Context, ctx *app.RequestContext) (*resp.EditNodeResp, error) {
-	r := req.EditNodeReq{}
-	if err := ctx.BindAndValidate(&r); err != nil {
+func editNode(ctx context.Context, c *app.RequestContext, r *req.EditNodeReq) (*resp.EditNodeResp, error) {
+	if err := checkUserNodePermission(ctx, c, r.ID); err != nil {
 		return nil, err
 	}
-	if config.GetRole() == string(common.Agent) {
-		return &resp.EditNodeResp{}, nil
-	}
-
-	if err := checkUserNodePermission(c, ctx, r.ID); err != nil {
-		return nil, err
-	}
-
-	updateFields := make(map[string]any)
+	fields := map[string]any{}
 	if r.NodeName != "" {
-		updateFields["node_name"] = r.NodeName
+		fields["node_name"] = r.NodeName
 	}
 	if r.Rate >= 0 {
-		updateFields["rate"] = r.Rate
+		fields["rate"] = r.Rate
 	}
-
-	_, err := dal.Node.WithContext(c).Where(dal.Node.ID.Eq(r.ID)).Updates(updateFields)
-	if err != nil {
+	if _, err := dal.Node.WithContext(ctx).Where(dal.Node.ID.Eq(r.ID)).Updates(fields); err != nil {
 		return nil, err
 	}
 	return &resp.EditNodeResp{}, nil
 }
 
-func listNodeChainRelationShips(ctx context.Context, c *app.RequestContext) (*resp.ListNodeChainRelationShipsResp, error) {
-	r := req.ListNodeChainRelationShipsReq{}
-	if err := c.BindAndValidate(&r); err != nil {
-		return nil, err
-	}
-
+func listNodeChainRelationShips(ctx context.Context, c *app.RequestContext, r *req.ListNodeChainRelationShipsReq) (*resp.ListNodeChainRelationShipsResp, error) {
+	who := callerOf(c)
 	node, err := dal.Node.WithContext(ctx).Where(dal.Node.ID.Eq(r.NodeId)).First()
 	if err != nil {
 		return nil, err
 	}
 	if node.Iepl != 0 {
-		return &resp.ListNodeChainRelationShipsResp{}, err
+		return &resp.ListNodeChainRelationShipsResp{}, nil
 	}
 
-	var availableChainIds []int64
+	// (本人或本角色可用 ∩ 该节点可用) ∪ 本人创建的中转链
+	var availableChainIds, nodeChainIds []int64
 	if err := dal.UserRoleChainMapping.WithContext(ctx).Select(dal.UserRoleChainMapping.ChainID).
-		Where(dal.UserRoleChainMapping.UserID.Eq(c.GetInt32(common.HeaderUserKey))).
-		Or(dal.UserRoleChainMapping.RoleCode.Eq(c.GetString(common.HeaderRoleKey))).Scan(&availableChainIds); err != nil {
+		Where(dal.UserRoleChainMapping.UserID.Eq(who.UserID)).
+		Or(dal.UserRoleChainMapping.RoleCode.Eq(who.Role)).Scan(&availableChainIds); err != nil {
 		return nil, err
 	}
-
-	var nodeAvailableChainIds []int64
-	if err := dal.NodeChainMapping.WithContext(ctx).Select(dal.NodeChainMapping.ChainID).Where(
-		dal.NodeChainMapping.NodeID.Eq(r.NodeId)).Scan(&nodeAvailableChainIds); err != nil {
+	if err := dal.NodeChainMapping.WithContext(ctx).Select(dal.NodeChainMapping.ChainID).
+		Where(dal.NodeChainMapping.NodeID.Eq(r.NodeId)).Scan(&nodeChainIds); err != nil {
 		return nil, err
 	}
-
-	var userSelfChainIds []int64
-	if err := dal.UserRoleChainMapping.WithContext(ctx).Select(dal.UserRoleChainMapping.ChainID).
-		Where(dal.UserRoleChainMapping.UserID.Eq(c.GetInt32(common.HeaderUserKey))).
-		Scan(&userSelfChainIds); err != nil {
-		return nil, err
-	}
-
-	chains, err := dal.Chain.WithContext(ctx).Where(dal.Chain.ID.In(availableChainIds...),
-		dal.Chain.ID.In(nodeAvailableChainIds...)).
-		Or(dal.Chain.ID.In(userSelfChainIds...)).Find()
+	ownChainIds, err := userChainIDs(ctx, who.UserID)
 	if err != nil {
 		return nil, err
 	}
 
-	return &resp.ListNodeChainRelationShipsResp{
-		Chains: chains,
-	}, nil
-}
-
-func getNodePermissions(ctx context.Context, c *app.RequestContext) ([]int64, error) {
-	r := req.EmptyReq{}
-	if err := c.BindAndValidate(&r); err != nil {
+	chains, err := dal.Chain.WithContext(ctx).
+		Where(dal.Chain.ID.In(availableChainIds...), dal.Chain.ID.In(nodeChainIds...)).
+		Or(dal.Chain.ID.In(ownChainIds...)).Find()
+	if err != nil {
 		return nil, err
 	}
-	var availableNodeIds []int64
-	if c.GetString(common.HeaderRoleKey) == common.SUPER_ADMIN {
-		if err := dal.Node.WithContext(ctx).Select(dal.Node.ID).Scan(&availableNodeIds); err != nil {
-			return nil, err
-		}
-	} else {
-		if err := dal.UserRoleNodeMapping.WithContext(ctx).Select(dal.UserRoleNodeMapping.NodeID).
-			Where(dal.UserRoleNodeMapping.UserID.Eq(c.GetInt32(common.HeaderUserKey))).
-			Scan(&availableNodeIds); err != nil {
-			return nil, err
-		}
+	return &resp.ListNodeChainRelationShipsResp{Chains: chains}, nil
+}
+
+func getNodePermissions(ctx context.Context, c *app.RequestContext, _ *req.EmptyReq) ([]int64, error) {
+	who := callerOf(c)
+	if !who.superAdmin() {
+		return userNodeIDs(ctx, who.UserID)
 	}
-	return availableNodeIds, nil
+	var ids []int64
+	err := dal.Node.WithContext(ctx).Select(dal.Node.ID).Scan(&ids)
+	return ids, err
 }

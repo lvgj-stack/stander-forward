@@ -1,0 +1,44 @@
+# 统一入口：人和 agent 都用这些命令开发与自检。改完代码先跑 `make check`。
+.DEFAULT_GOAL := help
+GO_MODULES := controller admin
+
+.PHONY: help check gen gen-check test vet build web-check fmt dal dev-controller dev-admin dev-web
+
+help: ## 列出可用命令
+	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+
+check: gen-check vet test build web-check ## 提交前必须通过：生成物最新 + vet + 单测 + 构建 + 前端类型检查
+
+gen: ## 由 controller/pkg/api/spec 重新生成 docs/api.md 与 web/src/api/actions.gen.ts
+	cd controller && go generate ./pkg/api/spec
+
+gen-check: gen ## 生成物与 spec 一致（CI 中若有 diff 即失败）
+	@git diff --exit-code -- docs/api.md web/src/api/actions.gen.ts || (echo "生成物已更新，请提交上述 diff" && exit 1)
+
+vet: ## go vet + gofmt 检查
+	@for m in $(GO_MODULES); do (cd $$m && go vet ./... ) || exit 1; done
+	@out=$$(gofmt -l $(GO_MODULES) | grep -v '\.gen\.go$$' || true); if [ -n "$$out" ]; then echo "需要 gofmt:"; echo "$$out"; exit 1; fi
+
+test: ## Go 单元测试（不依赖数据库 / 网络）
+	@for m in $(GO_MODULES); do (cd $$m && go test ./... ) || exit 1; done
+
+build: ## 编译两个 Go 模块
+	@for m in $(GO_MODULES); do (cd $$m && go build ./... ) || exit 1; done
+
+web-check: ## 前端类型检查
+	cd web && ( [ -d node_modules ] || pnpm install --frozen-lockfile ) && pnpm typecheck
+
+fmt: ## gofmt 全部 Go 代码
+	gofmt -w $(GO_MODULES)
+
+dal: ## 按表结构重新生成 controller/pkg/model（需要 MySQL，读取 STANDER_DB_USER / STANDER_DB_PASSWORD / STANDER_DB_ADDR）
+	cd controller && go run ./dal/cmd
+
+dev-controller: ## 本地运行控制面（etc/stander.yaml）
+	cd controller && go run . -c etc/stander.yaml
+
+dev-admin: ## 本地运行 admin（.env）
+	cd admin && go run .
+
+dev-web: ## 本地运行前端（默认代理到 localhost:8085）
+	cd web && pnpm dev
