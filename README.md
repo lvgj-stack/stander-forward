@@ -25,7 +25,7 @@ English · [简体中文](README.zh-CN.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/dashboard-dark.webp">
-  <img src="docs/assets/readme/dashboard-light.webp" alt="stander-forward console overview: rule, node and tunnel counts, 30-day traffic chart, plan usage, top rules by traffic and node status" width="100%">
+  <img src="docs/assets/readme/dashboard-light.webp" alt="stander-forward console overview: a live route map drawn from entry nodes through TLS or TCP tunnels to target addresses, with packets showing traffic, above totals for traffic, rules, online nodes and tunnels" width="100%">
 </picture>
 
 <table>

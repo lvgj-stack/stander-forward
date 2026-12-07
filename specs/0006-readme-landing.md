@@ -92,3 +92,5 @@
 
 重截截图：`node <端口改为非 8123 的 mock/server.mjs 副本>` + `VITE_PROXY_TARGET=http://localhost:<端口> pnpm dev`，
 用 Playwright 以 1440×900、deviceScaleFactor 2 登录 admin / 123456，设置 localStorage `stander_dark` 后截图，再 `cwebp -q 86 -m 6`。
+安装弹窗截图前在控制端地址填 `https://console.example.com`，并让输入框失焦。改过 `web/public/logo.svg` 要先重启 `pnpm dev`：
+模板里的 `/logo.svg` 会被 Vite 内联成 data URI 并缓存，不重启会截到旧 logo。
