@@ -23,7 +23,7 @@
 | node | [DeleteNode](#deletenode-controller) | web → controller | `Result.ID` | 删除节点及其授权关系（需要节点权限）。 |
 | node | [ListNodeChainRelationShips](#listnodechainrelationships-controller) | web → controller | `Result.Chains` | 列出某个入口节点可用的中转链；IEPL 节点返回空。 |
 | node | [GetNodePermissions](#getnodepermissions-controller) | web → controller | `Result` | 返回当前用户有权限的节点 ID 列表。 |
-| node | [RegisterNode](#registernode-controller) | agent → controller | — | agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该节点上应运行的中转链与规则，以及 relay+tls 隧道证书 RelayTLS（新增可选字段，仅当请求带 WantRelayTLS=true 时返回；v1.0.3 不带，拿不到私钥）。 |
+| node | [RegisterNode](#registernode-controller) | agent → controller | — | agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该节点上应运行的中转链与规则，以及 relay+tls 隧道证书 RelayTLS（新增可选字段，仅当请求带 WantRelayTLS=true 时返回；v1.0.3 不带，拿不到私钥）；新版 agent 还会带 AgentVersion（新增可选字段），记到节点的 agentVersion。 |
 | chain | [ListChains](#listchains-controller) | web → controller | `{pageData: Result.Chains, total: Result.TotalCount}` | 分页查询当前用户可见的中转链。 |
 | chain | [AddChain](#addchain-controller) | web → controller | `Result` | 在节点上新建中转链（同节点同端口首次创建时通知 agent 监听）。 |
 | chain | [EditChain](#editchain-controller) | web → controller | `null` | 修改中转链名称（需要中转链权限）。 |
@@ -50,6 +50,7 @@
 | plan | [ListPlans](#listplans-controller) | web → controller | `Result` | 列出全部流量套餐。 |
 | plan | [AssociatePlan](#associateplan-controller) | internal → controller | — | 给用户绑定套餐，并把到期时间 / 流量重置时间设为一个周期之后（控制台新建用户时在进程内调用）。 |
 | data | [ReportNetworkTraffic](#reportnetworktraffic-controller) | agent → controller | — | agent 上报某个监听端口的流量（字节），按入口与中转节点倍率计入规则与用户每日流量。 |
+| system | [GetVersion](#getversion-controller) | web → controller | `Result` | 返回控制面构建版本（release 为 tag，镜像为 sha-xxx，本地构建为 dev）。 |
 
 ## node
 
@@ -178,7 +179,7 @@
 
 `POST /api/v1/node?Action=RegisterNode` · agent → controller
 
-agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该节点上应运行的中转链与规则，以及 relay+tls 隧道证书 RelayTLS（新增可选字段，仅当请求带 WantRelayTLS=true 时返回；v1.0.3 不带，拿不到私钥）。
+agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该节点上应运行的中转链与规则，以及 relay+tls 隧道证书 RelayTLS（新增可选字段，仅当请求带 WantRelayTLS=true 时返回；v1.0.3 不带，拿不到私钥）；新版 agent 还会带 AgentVersion（新增可选字段），记到节点的 agentVersion。
 
 **请求** `req.RegisterNodeReq`
 
@@ -191,6 +192,7 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 | `PreferIpv6` | `bool` |  |
 | `ManagerIp` | `string` |  |
 | `WantRelayTLS` | `bool` |  |
+| `AgentVersion` | `string` |  |
 
 **响应 Result** `resp.RegisterNodeResp`
 
@@ -755,3 +757,22 @@ agent 上报某个监听端口的流量（字节），按入口与中转节点�
 
 **响应 Result** `resp.ReportNetworkTrafficResp`
 
+
+## system
+
+### GetVersion (controller)
+
+`POST /api/v1/system?Action=GetVersion` · web → controller
+
+返回控制面构建版本（release 为 tag，镜像为 sha-xxx，本地构建为 dev）。
+
+前端返回：`Result`
+
+**请求** `req.EmptyReq`
+
+
+**响应 Result** `resp.GetVersionResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Version` | `string` |  |

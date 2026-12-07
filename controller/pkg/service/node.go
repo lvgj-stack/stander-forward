@@ -143,6 +143,11 @@ func registerNode(ctx context.Context, c *app.RequestContext, r *req.RegisterNod
 	if err != nil {
 		return nil, err
 	}
+	// 单独更新版本：列缺失（迁移失败）时不影响注册；v1.0.3 不上报，记为空即「未知」
+	if _, err := dal.Node.WithContext(ctx).Where(dal.Node.ID.Eq(node.ID)).
+		UpdateSimple(dal.Node.AgentVersion.Value(r.AgentVersion)); err != nil {
+		hlog.Warnf("Node: RegisterNode, update agent version of node %d failed: %v", node.ID, err)
+	}
 	return res, nil
 }
 

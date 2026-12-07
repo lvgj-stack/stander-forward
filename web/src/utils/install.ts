@@ -1,0 +1,59 @@
+/** agent 安装命令的可选参数（spec 0008），会追加在 `install.sh <地址> <密钥>` 之后 */
+export interface InstallOptions {
+  /** 使用内置 gost 引擎：--enable-gost */
+  gost: boolean
+  /** 优先使用 IPv6 注册：--prefer-ipv6 */
+  preferIpv6: boolean
+  /** 关闭 UDP 转发：--enable-udp=false */
+  disableUdp: boolean
+  /** 安装指定 release（如 v1.2.0），空为 latest：--version */
+  version: string
+  /** 其他 agent 参数，原样追加 */
+  extra: string
+}
+
+export const defaultInstallOptions = (): InstallOptions => ({
+  gost: false,
+  preferIpv6: false,
+  disableUdp: false,
+  version: '',
+  extra: '',
+})
+
+const VERSION_RE = /^v?[0-9A-Za-z._-]+$/
+/** 地址与密钥已由命令前两个参数给出，其他参数里再写会冲突 */
+const RESERVED_RE = /(^|\s)(-a|-k|--controller-addr|--node-key)(=|\s|$)/
+
+export interface InstallArgs {
+  /** 安装命令追加的参数 */
+  install: string[]
+  /** 升级命令追加的参数（升级保留现有 unit，只有 --version 有意义） */
+  upgrade: string[]
+  errors: string[]
+}
+
+export function buildInstallArgs(o: InstallOptions): InstallArgs {
+  const errors: string[] = []
+  const install: string[] = []
+  const upgrade: string[] = []
+
+  const version = o.version.trim()
+  if (version) {
+    if (VERSION_RE.test(version)) {
+      install.push('--version', version)
+      upgrade.push('--version', version)
+    } else {
+      errors.push(`版本号「${version}」不合法，应形如 v1.2.0`)
+    }
+  }
+  if (o.gost) install.push('--enable-gost')
+  if (o.preferIpv6) install.push('--prefer-ipv6')
+  if (o.disableUdp) install.push('--enable-udp=false')
+
+  const extra = o.extra.trim().replace(/\s+/g, ' ')
+  if (extra) {
+    if (RESERVED_RE.test(extra)) errors.push('其他参数里不要再写 -a / -k，控制端地址和节点密钥已包含在命令中')
+    else install.push(extra)
+  }
+  return { install, upgrade, errors }
+}

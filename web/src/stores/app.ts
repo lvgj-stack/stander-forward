@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { systemApi } from '@/api'
+import { defaultInstallOptions, type InstallOptions } from '@/utils/install'
 
 function load<T>(k: string, d: T): T {
   try {
@@ -36,6 +38,23 @@ export const useAppStore = defineStore('app', () => {
     load('stander_install_script', 'https://raw.githubusercontent.com/lvgj-stack/stander-forward/main/controller/scripts/install.sh'),
   )
 
+  /** 安装命令的可选参数（spec 0008），按浏览器保存 */
+  const installOpts = ref<InstallOptions>({ ...defaultInstallOptions(), ...load<Partial<InstallOptions>>('stander_install_opts', {}) })
+
+  /** 版本（spec 0008）：前端取构建时注入的 VITE_APP_VERSION，控制面登录后请求 system/GetVersion */
+  const webVersion = import.meta.env.VITE_APP_VERSION || 'dev'
+  const controllerVersion = ref('')
+  let versionLoading: Promise<void> | null = null
+  function loadVersion() {
+    if (controllerVersion.value || versionLoading) return versionLoading
+    versionLoading = systemApi
+      .version()
+      .then((r) => { controllerVersion.value = r?.Version || '未知' })
+      .catch(() => { controllerVersion.value = '未知' })
+      .finally(() => { versionLoading = null })
+    return versionLoading
+  }
+
   watch(dark, (v) => {
     save('stander_dark', v)
     document.documentElement.dataset.theme = v ? 'dark' : 'light'
@@ -43,6 +62,10 @@ export const useAppStore = defineStore('app', () => {
   watch(collapsed, (v) => save('stander_collapsed', v))
   watch(controllerAddr, (v) => save('stander_controller', v))
   watch(installScript, (v) => save('stander_install_script', v))
+  watch(installOpts, (v) => save('stander_install_opts', v), { deep: true })
 
-  return { dark, collapsed, controllerAddr, defaultControllerAddr, effectiveControllerAddr, installScript }
+  return {
+    dark, collapsed, controllerAddr, defaultControllerAddr, effectiveControllerAddr, installScript, installOpts,
+    webVersion, controllerVersion, loadVersion,
+  }
 })

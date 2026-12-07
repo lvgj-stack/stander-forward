@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NLayout, NLayoutSider, NLayoutHeader, NLayoutContent, NButton, NIcon, NDropdown, NTooltip, NDrawer, NDrawerContent, useMessage,
@@ -29,11 +29,17 @@ const roleOptions = computed(() =>
   })),
 )
 
-const userMenu = [
+/** 版本（spec 0008）：侧栏底部与用户菜单都显示，覆盖收起侧栏和移动端 */
+onMounted(() => app.loadVersion())
+const versionText = computed(() => `控制面 ${app.controllerVersion || '…'} · 前端 ${app.webVersion}`)
+
+const userMenu = computed(() => [
   { key: 'profile', label: '个人设置', icon: renderIcon(Settings) },
   { type: 'divider', key: 'd1' },
   { key: 'logout', label: '退出登录', icon: renderIcon(Logout) },
-]
+  { type: 'divider', key: 'd2' },
+  { key: 'version', label: versionText.value, disabled: true },
+])
 
 async function onUserMenu(key: string) {
   if (key === 'profile') router.push({ name: 'profile' })
@@ -78,6 +84,8 @@ const avatarText = computed(() => (user.displayName || 'U').slice(0, 1).toUpperC
       <div v-if="!app.collapsed" class="sider-foot">
         <span class="status-dot on" />
         {{ user.detail?.currentRole?.name || '未分配角色' }}
+        <div class="version mono">控制面 {{ app.controllerVersion || '…' }}</div>
+        <div class="version mono">前端 {{ app.webVersion }}</div>
       </div>
     </NLayoutSider>
 
@@ -156,6 +164,7 @@ const avatarText = computed(() => (user.displayName || 'U').slice(0, 1).toUpperC
 .brand-text span { font-size: 12px; color: var(--text-3); }
 .sider :deep(.n-layout-sider-scroll-container) { display: flex; flex-direction: column; }
 .sider-foot { margin-top: auto; padding: 16px 20px 20px; font-size: 12.5px; color: var(--text-2); border-top: 1px solid var(--line); }
+.sider-foot .version { margin-top: 4px; font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .header { position: sticky; top: 0; z-index: 10; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 20px; background: color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter: saturate(160%) blur(14px); border-bottom: 1px solid var(--line); }
 .crumb { font-weight: 650; font-size: 15px; margin-left: 4px; }
 .spacer { flex: 1; }

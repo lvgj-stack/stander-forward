@@ -41,6 +41,8 @@ func ControllerHandlers() rpc.Handlers {
 		"plan/AssociatePlan": rpc.H(associatePlan),
 
 		"data/ReportNetworkTraffic": rpc.H(reportNetworkTraffic),
+
+		"system/GetVersion": rpc.H(getVersion),
 	}
 }
 

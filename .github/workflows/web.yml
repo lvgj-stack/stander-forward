@@ -24,6 +24,8 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - id: sha
+        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
       - id: meta
         uses: docker/metadata-action@v5
         with:
@@ -36,6 +38,8 @@ jobs:
           context: web
           file: web/Dockerfile
           platforms: linux/amd64,linux/arm64
+          # 前端版本，显示在控制台侧栏（spec 0008）
+          build-args: VERSION=sha-${{ steps.sha.outputs.short }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

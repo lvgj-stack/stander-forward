@@ -31,6 +31,11 @@ export const userApi = {
   remove: (id: number) => http.delete(`/user/${id}`),
 }
 
+export const systemApi = {
+  /** 控制面构建版本（spec 0008） */
+  version: () => http.action<{ Version: string }>('system', 'GetVersion'),
+}
+
 export const roleApi = {
   all: () => http.get<Role[]>('/role'),
 }
