@@ -1,0 +1,42 @@
+name: release
+
+# 推送 v* tag 时构建 agent 二进制并发布 GitHub release（spec 0004）。
+# 资产命名与 controller/scripts/install.sh 约定一致：stander-linux-<arch>、sha256sums.txt、install.sh。
+# 发布后即成为 latest，install.sh 默认安装它；已部署节点执行 `install.sh upgrade` 升级。
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: controller/go.mod
+          cache-dependency-path: controller/go.sum
+      - name: test
+        working-directory: controller
+        run: go test ./...
+      - name: install.sh 场景测试
+        run: make script-check
+      - name: build
+        working-directory: controller
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+        run: |
+          mkdir -p ../dist
+          for arch in amd64 arm64; do
+            GOARCH=$arch go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" -o ../dist/stander-linux-$arch .
+          done
+          cp scripts/install.sh ../dist/install.sh
+          cd ../dist && sha256sum stander-linux-* > sha256sums.txt && cat sha256sums.txt
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag

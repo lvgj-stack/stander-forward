@@ -2,12 +2,12 @@
 .DEFAULT_GOAL := help
 GO_MODULES := controller
 
-.PHONY: help check gen gen-check test vet build web-check fmt dal dev-controller dev-web
+.PHONY: help check gen gen-check test vet build web-check script-check fmt dal dev-controller dev-web
 
 help: ## 列出可用命令
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
-check: gen-check vet test build web-check ## 提交前必须通过：生成物最新 + vet + 单测 + 构建 + 前端类型检查
+check: gen-check vet test build web-check script-check ## 提交前必须通过：生成物最新 + vet + 单测 + 构建 + 前端类型检查 + 安装脚本测试
 
 gen: ## 由 controller/pkg/api/spec 重新生成 docs/api.md 与 web/src/api/actions.gen.ts
 	cd controller && go generate ./pkg/api/spec
@@ -27,6 +27,13 @@ build: ## 编译 Go 模块
 
 web-check: ## 前端类型检查
 	cd web && ( [ -d node_modules ] || pnpm install --frozen-lockfile ) && pnpm typecheck
+
+SCRIPTS := controller/scripts/install.sh controller/scripts/install_test.sh
+
+script-check: ## agent 安装脚本：bash -n + shellcheck（未安装时跳过）+ 场景测试
+	@for f in $(SCRIPTS); do bash -n $$f || exit 1; done
+	@if command -v shellcheck >/dev/null 2>&1; then shellcheck $(SCRIPTS); else echo "未安装 shellcheck，跳过（CI 会执行）"; fi
+	bash controller/scripts/install_test.sh
 
 fmt: ## gofmt 全部 Go 代码
 	gofmt -w $(GO_MODULES)

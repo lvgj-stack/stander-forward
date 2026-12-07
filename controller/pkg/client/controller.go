@@ -3,9 +3,12 @@ package client
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/cloudwego/hertz/pkg/common/hlog"
 
@@ -35,15 +38,51 @@ func Call[T any](addr, group, action, key string, req any) (*T, error) {
 	return &out.Result, nil
 }
 
+// NormalizeControllerAddr 校验并规范化 agent 的 -a 参数。
+// host:port（不含 "://"）原样返回，与 v1.0.3 行为一致；
+// base URL 必须是 http/https、带 host、不带账号 / 查询串 / 片段，返回时去掉末尾的 "/"。
+func NormalizeControllerAddr(addr string) (string, error) {
+	if addr == "" {
+		return "", errors.New("empty controller addr")
+	}
+	if !strings.Contains(addr, "://") {
+		return addr, nil
+	}
+	u, err := url.Parse(addr)
+	if err != nil {
+		return "", fmt.Errorf("invalid controller addr %q: %w", addr, err)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https":
+	default:
+		return "", fmt.Errorf("invalid controller addr %q: scheme must be http or https", addr)
+	}
+	if u.Host == "" {
+		return "", fmt.Errorf("invalid controller addr %q: missing host", addr)
+	}
+	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(addr, "?#") {
+		return "", fmt.Errorf("invalid controller addr %q: must not contain user info, query or fragment", addr)
+	}
+	return strings.TrimRight(addr, "/"), nil
+}
+
+// actionURL 拼出某个 action 的完整地址。addr 为 host:port 时默认 http（控制面调用 agent 也走这里），
+// 为 base URL 时在其后拼 /api/v1/...。
+func actionURL(addr, group, action string) string {
+	base := addr
+	if !strings.Contains(addr, "://") {
+		base = "http://" + addr
+	}
+	return fmt.Sprintf("%s/api/v1/%s?Action=%s", strings.TrimRight(base, "/"), group, action)
+}
+
 func do(addr, group, action, key string, req any) ([]byte, error) {
 	hlog.Debugf("do request, addr: %s, group: %s, action: %s, req: %v", addr, group, action, req)
 	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
 	}
-	request, err := http.NewRequest(http.MethodPost,
-		fmt.Sprintf("http://%s/api/v1/%s?Action=%s", addr, group, action),
-		bytes.NewBuffer(body))
+	request, err := http.NewRequest(http.MethodPost, actionURL(addr, group, action), bytes.NewBuffer(body))
 	if err != nil {
 		return nil, err
 	}

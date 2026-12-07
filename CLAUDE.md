@@ -37,6 +37,7 @@ web (Vue3) ──/api/auth|user|role|stander/{group}?Action=──► controller
 ```bash
 make check          # 提交前必跑：生成物最新 + go vet/gofmt + 单测 + 构建 + 前端 typecheck
 make gen            # spec 改动后重新生成 docs/api.md 与 actions.gen.ts
+make script-check   # agent 安装脚本：bash -n + shellcheck + 场景测试（install_test.sh）
 make test / vet / build / web-check
 make dev-controller / dev-web
 ```
@@ -45,7 +46,7 @@ make dev-controller / dev-web
 
 ## 不可破坏的约束
 
-- **agent 线上协议兼容**：spec 中 `From` 为 `agent` / `controller` 的 action 是控制面与已部署 agent（安装脚本固定 release v1.0.3）之间的协议。不要改名字、字段名、JSON 结构和语义；需要新能力时新增 action。
+- **agent 线上协议兼容**：spec 中 `From` 为 `agent` / `controller` 的 action 是控制面与已部署 agent（线上节点仍以 v1.0.3 为主；安装 / 升级脚本 `controller/scripts/install.sh` 默认装 latest release，推 `v*` tag 由 `release` workflow 发布）之间的协议。不要改名字、字段名、JSON 结构和语义；需要新能力时新增 action。
 - **响应格式**：`/api/v1` 成功 `200 {"Result": ...}`、失败 `500 {"Error": "..."}`；控制台接口对前端统一 HTTP 200 + `{code, message, data}`，`code == 0` 为成功。
 - **身份**：前端走控制台路由（`controller/pkg/console`），用 JWT（`JWT_SIGNING_KEY`）鉴权，用户 / 角色管理接口只允许当前角色为 `SUPER_ADMIN` 的用户调用，切换角色只能切到自己拥有的角色。`/api/v1` 不做登录鉴权，信任请求头 `X-User-Id` / `X-Role-Id`，靠内部令牌 `X-Internal-Token`（环境变量 `STANDER_INTERNAL_TOKEN`，见 `controller/pkg/api/auth.go`）限制调用方；`From: Agent` 的接口免令牌、用 `X-Key`（节点 key）鉴权。新增 `From: Agent` 的接口会自动免令牌，务必确认确有必要。权限判断用 `callerOf(c)`，超级管理员角色为 `SUPER_ADMIN`。
 - 不要手改生成的文件：`docs/api.md`、`web/src/api/actions.gen.ts`、`controller/pkg/model/**/*.gen.go`（表结构变化用 `make dal` 重新生成）。

@@ -11,7 +11,8 @@ MySQL（`mysql.mysql.svc.cluster.local:3306`，专用账号 `stander_forward`，
                                                                    stander-controller ──► MySQL
                                                                             ▲
   转发 agent ──► sf.byte.gs:8123 (hostPort) ──► stander-gateway (nginx) ────┘
-                                 只放行 RegisterNode / ReportNetworkTraffic
+     │                           只放行 RegisterNode / ReportNetworkTraffic  ▲
+     └─(v1.1.0+) https://sf.byte.gs/api/v1/{node,data} ──► 宿主机 nginx ─────┘
 ```
 
 | 组件 | 镜像 | 暴露方式 |
@@ -45,9 +46,25 @@ kubectl apply -k .
 kubectl -n stander-forward get pods
 ```
 
-宿主机 nginx（`sf.byte.gs` 的 80/443 server 块）：
+宿主机 nginx（k8s-01）。80 端口整体跳转 HTTPS（`/etc/nginx/sites-available/my-site`）。证书由 acme.sh 用 Cloudflare DNS 验证签发
+（`*.byte.gs`），续期不依赖 80 端口：
 
 ```nginx
+server {
+    listen 80;
+    server_name sf.byte.gs;
+    return 308 https://$host$request_uri;   # 308 保留请求方法
+}
+```
+
+443 server 块（`/etc/nginx/conf.d/ssl.conf`）：
+
+```nginx
+# agent 注册与流量上报（v1.1.0+ agent 用 -a https://sf.byte.gs 时走这里）。
+# 只做转发：Action 白名单与参数改写由 stander-gateway 负责，与 :8123 入口同一套规则。
+location = /api/v1/node { proxy_pass http://10.200.0.1:8123; }
+location = /api/v1/data { proxy_pass http://10.200.0.1:8123; }
+
 location / {
     proxy_pass http://10.200.0.1:30080;
     proxy_set_header Host $host;
@@ -60,7 +77,13 @@ location / {
 完成后：
 
 - 控制台：`https://sf.byte.gs`
-- agent 安装命令里的「控制端地址」：`sf.byte.gs:8123`
+- agent 安装命令里的「控制端地址」：`https://sf.byte.gs`（https 访问控制台时的默认值，需要 agent v1.1.0+，
+  安装脚本默认装 latest）；`sf.byte.gs:8123` 所有版本都可用（已部署的 v1.0.3 节点继续用它，见 spec 0005）
+- 验证 443 入口：
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST 'https://sf.byte.gs/api/v1/node?Action=RegisterNode' -d '{}'   # 非 403（到达控制面，因缺少节点 key 被拒）
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST 'https://sf.byte.gs/api/v1/node?Action=ListNodes' -d '{}'      # 403（gateway 白名单拦截）
+  ```
 
 ## 注意事项
 
@@ -82,8 +105,8 @@ location / {
 
 ### 阶段 0：准备
 
-1. 发布版本：代码合并到 main，CI 产出 `sha-xxxxxxx` 镜像并在测试环境验证；构建 agent 二进制发新 GitHub release，
-   并把 `controller/scripts/install.sh` 里固定的 `v1.0.3` 下载地址改成新版本。
+1. 发布版本：代码合并到 main，CI 产出 `sha-xxxxxxx` 镜像并在测试环境验证；然后推 tag 发 agent release
+   （见下方「发布 agent」），发布后 `install.sh` 默认安装它。
 2. 盘点节点：哪些在跑独立 gost / 带 `--enable-gost`：
    `systemctl is-active gost; grep -o -- '--enable-gost' /etc/systemd/system/stander-agent.service`
 3. 从任意一台 gost 节点取出 `/etc/gost/certFile.pem`、`key.pem`，检查有效期：
@@ -110,25 +133,40 @@ kubectl -n stander-forward logs deploy/stander-controller | grep relaytls
 
 ### 阶段 2：逐台升级 agent
 
+在节点上以 root 执行（脚本会备份旧二进制 / unit；unit 带 `--enable-gost` 时自动 `disable --now gost`，
+文件保留；新版本 15 秒内起不来会自动回滚并重新启用 gost）：
+
 ```bash
-cp /usr/local/bin/stander-agent /usr/local/bin/stander-agent.bak
-systemctl stop stander-agent
-systemctl disable --now gost 2>/dev/null          # 必须先停，否则端口被旧 gost 占用
-curl -fL -o /usr/local/bin/stander-agent <新 release 地址> && chmod +x /usr/local/bin/stander-agent
-# 原来用 gost 的节点：确认 ExecStart 带 --enable-gost
-systemctl daemon-reload && systemctl start stander-agent
-journalctl -u stander-agent -n 50 | grep -E "register node|relay tls|panic"
-#   期望：relay tls provided: true … serverName sf.byte.gs, mTLS false，无 panic
+bash <(curl -fsSL https://raw.githubusercontent.com/lvgj-stack/stander-forward/main/controller/scripts/install.sh) upgrade
+# 原来用独立 gost 但 ExecStart 没带 --enable-gost 的节点：改用覆盖安装重写启动参数
+#   bash <(curl -fsSL …/install.sh) <控制端地址> <节点密钥> --enable-gost
+journalctl -u stander-agent -n 50 | grep -E "stander agent|register node|relay tls|panic"
+#   期望：stander agent vX.Y.Z、relay tls provided: true … serverName sf.byte.gs, mTLS false，无 panic
 ```
 
 用该节点上的规则实际访问一次；全部通过后删除 `/etc/systemd/system/gost.service`、`/usr/local/bin/gost`。
-回滚：拷回 `.bak`，`systemctl enable --now gost`，重启 `stander-agent`。升级顺序无要求；未用 gost 的节点只需换二进制。
+回滚：`bash <(curl -fsSL …/install.sh) rollback`（恢复旧二进制、unit，并重新启用 gost）。升级顺序无要求。
 
 ### 阶段 3（可选，全部升级后）：切换到自动生成的证书 + mTLS
 
 1. 删掉 `stander.yaml` 里的 `RelayTLS` 段，重启控制面，日志应为 `using auto-generated certificate, serverName: stander-relay`。
 2. **尽快重启所有 agent**（agent 只在启动时获取证书，重启窗口内新旧证书的节点之间 TLS 隧道不通，建议低峰期并行重启）。
 3. 验证后 `kubectl -n stander-forward delete secret stander-relay-tls`。
+
+## 发布 agent
+
+```bash
+git tag v1.1.0 && git push origin v1.1.0
+```
+
+`.github/workflows/release.yml` 会跑测试、构建 `stander-linux-amd64` / `stander-linux-arm64`、生成 `sha256sums.txt`，
+连同 `install.sh` 发布到该 tag 的 release，并成为 latest。之后：
+
+- 新节点：控制台「安装指引」里的一键安装命令默认装 latest；
+- 已有节点：`bash <(curl -fsSL …/install.sh) upgrade`（或重复执行安装命令）；指定版本加 `--version v1.1.0`；
+- 节点访问 GitHub 慢：`--base-url <镜像>/https://github.com/lvgj-stack/stander-forward/releases`。
+
+脚本用法与行为见 `controller/scripts/install.sh` 文件头和 [spec 0004](../../specs/0004-agent-install-upgrade.md)。
 
 ## 数据库备份
 
