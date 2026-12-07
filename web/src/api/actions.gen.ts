@@ -7,7 +7,7 @@ export const standerActions = {
   'chain-group': ['ListChainGroups', 'AddChainGroup', 'DeleteChainGroup'],
   'rule': ['ListRules', 'AddRule', 'ModifyRule', 'DeleteRule', 'TestRule'],
   'user': ['GetUserPlanInfo', 'ListUsers', 'EditUser'],
-  'plan': ['ListPlans'],
+  'plan': ['ListPlans', 'AddPlan', 'EditPlan', 'DeletePlan'],
   'stats': ['GetTrafficSeries', 'ListRuleStats', 'ListNodeStatus', 'ListNodeTraffic', 'GetNodeTraffic'],
   'system': ['GetVersion'],
 } as const

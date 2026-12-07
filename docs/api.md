@@ -48,6 +48,9 @@
 | user | [ListUsers](#listusers-controller) | web → controller | `{pageData: Result.Users, total: Result.TotalCount}` | 分页查询用户及套餐状态、本期已用流量（仅超级管理员）。 |
 | user | [EditUser](#edituser-controller) | web → controller | `null` | 修改用户套餐：到期时间 / 永不过期、更换或解绑套餐、从现在开始新的流量周期（仅超级管理员）。 |
 | plan | [ListPlans](#listplans-controller) | web → controller | `Result` | 列出全部流量套餐。 |
+| plan | [AddPlan](#addplan-controller) | web → controller | `Result.ID` | 新建流量套餐：名称 1–64 字符且不重名、每周期流量（字节）> 0、周期 0 月 / 1 季 / 2 半年 / 3 年（仅超级管理员）。 |
+| plan | [EditPlan](#editplan-controller) | web → controller | `null` | 修改套餐名称 / 每周期流量 / 周期，校验同 AddPlan（仅超级管理员）。绑定该套餐的用户：名称与流量立即生效，周期从下一次重置起生效。 |
+| plan | [DeletePlan](#deleteplan-controller) | web → controller | `null` | 删除套餐（软删除，仅超级管理员）；仍有用户绑定时拒绝。 |
 | plan | [AssociatePlan](#associateplan-controller) | internal → controller | — | 新建用户时绑定套餐：PlanId 为 0 时不绑定；否则到期时间与流量重置时间设为一个周期之后、已用清零（控制台在进程内调用）。 |
 | data | [ReportNetworkTraffic](#reportnetworktraffic-controller) | agent → controller | — | agent 上报某个监听端口的流量（字节），按入口与中转节点倍率计入规则与用户每日流量。旧版 agent 使用；新版 agent 用 ReportStats，控制面不支持时退回本接口。 |
 | data | [ReportStats](#reportstats-controller) | agent → controller | — | agent 每个周期批量上报本节点各规则端口的流量（分 TCP / UDP 上下行）、连接与建连统计和节点运行指标；按 BatchID 去重。 |
@@ -742,6 +745,65 @@ agent：对 Destination 做一次 TCP ping，返回 ping（毫秒）。
 | `PageNumber` | `int` |  |
 | `TotalCount` | `int64` |  |
 | `Plans` | `[]*resp.PlanTo` |  |
+
+### AddPlan (controller)
+
+`POST /api/v1/plan?Action=AddPlan` · web → controller
+
+新建流量套餐：名称 1–64 字符且不重名、每周期流量（字节）> 0、周期 0 月 / 1 季 / 2 半年 / 3 年（仅超级管理员）。
+
+前端返回：`Result.ID`
+
+**请求** `req.AddPlanReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `PlanName` | `string` |  |
+| `TotalTraffic` | `int64` |  |
+| `Period` | `int32` |  |
+
+**响应 Result** `resp.AddPlanResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `ID` | `int64` |  |
+
+### EditPlan (controller)
+
+`POST /api/v1/plan?Action=EditPlan` · web → controller
+
+修改套餐名称 / 每周期流量 / 周期，校验同 AddPlan（仅超级管理员）。绑定该套餐的用户：名称与流量立即生效，周期从下一次重置起生效。
+
+前端返回：`null`
+
+**请求** `req.EditPlanReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `ID` | `int64` | 必填 |
+| `PlanName` | `string` |  |
+| `TotalTraffic` | `int64` |  |
+| `Period` | `int32` |  |
+
+**响应 Result** `resp.EmptyResp`
+
+
+### DeletePlan (controller)
+
+`POST /api/v1/plan?Action=DeletePlan` · web → controller
+
+删除套餐（软删除，仅超级管理员）；仍有用户绑定时拒绝。
+
+前端返回：`null`
+
+**请求** `req.DeletePlanReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `ID` | `int64` | 必填 |
+
+**响应 Result** `resp.EmptyResp`
+
 
 ### AssociatePlan (controller)
 

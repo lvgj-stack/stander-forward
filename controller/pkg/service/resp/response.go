@@ -142,6 +142,10 @@ type PlanTo struct {
 	*entity.TrafficPlan
 }
 
+type AddPlanResp struct {
+	ID int64
+}
+
 type UserTo struct {
 	*entity.User
 	Status      string // 套餐状态：none / active / exceeded / expired（spec 0013）

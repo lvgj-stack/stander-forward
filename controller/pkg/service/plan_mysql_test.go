@@ -236,3 +236,133 @@ func TestMySQLPlanColumnMissing(t *testing.T) {
 		t.Fatal("column not added")
 	}
 }
+
+// 套餐管理（spec 0019）：新建 / 重名 / 编辑对绑定用户的影响 / 有绑定时拒绝删除 / 软删除后不可见。
+func TestMySQLPlanManage(t *testing.T) {
+	setupMySQL(t)
+	ctx := context.Background()
+	db := model.GetDb()
+	super := webCtx(1, common.SUPER_ADMIN)
+	wantErr := func(err error, sub string) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), sub) {
+			t.Fatalf("err = %v, want %q", err, sub)
+		}
+	}
+	planNames := func() map[int64]string {
+		t.Helper()
+		list, err := listPlans(ctx, super, &req.ListPlansReq{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[int64]string{}
+		for _, p := range list.Plans {
+			m[p.ID] = *p.PlanName
+		}
+		return m
+	}
+
+	// 新建：名称去空格；重名（含去空格后）报错；校验失败不写库
+	monthly, err := addPlan(ctx, super, &req.AddPlanReq{PlanName: " 月付 ", TotalTraffic: 1000, Period: int32(entity.Month)})
+	if err != nil || monthly.ID == 0 {
+		t.Fatalf("add = %+v, %v", monthly, err)
+	}
+	_, err = addPlan(ctx, super, &req.AddPlanReq{PlanName: "月付", TotalTraffic: 1, Period: int32(entity.Month)})
+	wantErr(err, "已存在")
+	_, err = addPlan(ctx, super, &req.AddPlanReq{PlanName: "坏周期", TotalTraffic: 1, Period: 9})
+	wantErr(err, "周期 9 无效")
+	quarterly, err := addPlan(ctx, super, &req.AddPlanReq{PlanName: "季付", TotalTraffic: 2000, Period: int32(entity.Quarter)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := planNames(); len(got) != 2 || got[monthly.ID] != "月付" || got[quarterly.ID] != "季付" {
+		t.Fatalf("plans = %v", got)
+	}
+
+	now := time.Now().Truncate(time.Second)
+	future := now.Add(10 * 24 * time.Hour)
+	exp := now.Add(30 * 24 * time.Hour)
+	past := now.Add(-24 * time.Hour)
+	for _, u := range []entity.User{
+		{ID: ptr(int32(20)), Username: ptr("bound"), PlanID: monthly.ID, ResetTrafficTime: &future, ExpirationTime: &exp, PeriodUsed: 800},
+		{ID: ptr(int32(21)), Username: ptr("rolling"), PlanID: quarterly.ID, ResetTrafficTime: &past, PeriodUsed: 5},
+	} {
+		if err := db.Create(&u).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 编辑：保持名称不变时不算重名；流量调小到已用之下立即变为 exceeded，周期变化不动用户的重置 / 到期时间与已用
+	if _, err := editPlan(ctx, super, &req.EditPlanReq{ID: monthly.ID, PlanName: "月付", TotalTraffic: 500, Period: int32(entity.Year)}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := getUserPlanInfo(ctx, super, &req.GetUserPlanInfoReq{UserId: 20})
+	if err != nil || info.Status != PlanStatusExceeded || info.PlanBytes != 500 || info.PlanPeriod != int32(entity.Year) || info.UsedBytes != 800 {
+		t.Fatalf("bound user after edit = %+v, %v", info, err)
+	}
+	if u := loadUser(t, 20); !u.ResetTrafficTime.Equal(future) || !u.ExpirationTime.Equal(exp) || u.PeriodUsed != 800 {
+		t.Fatalf("bound user columns changed: %+v", u)
+	}
+	// 调大恢复 active；改名立即生效；改成别的套餐的名字报重名；不存在的套餐报错
+	if _, err := editPlan(ctx, super, &req.EditPlanReq{ID: monthly.ID, PlanName: "月付 Plus", TotalTraffic: 5000, Period: int32(entity.Year)}); err != nil {
+		t.Fatal(err)
+	}
+	info, _ = getUserPlanInfo(ctx, super, &req.GetUserPlanInfoReq{UserId: 20})
+	if info.Status != PlanStatusActive || info.PlanName != "月付 Plus" {
+		t.Fatalf("bound user after rename = %+v", info)
+	}
+	_, err = editPlan(ctx, super, &req.EditPlanReq{ID: monthly.ID, PlanName: "季付", TotalTraffic: 1, Period: 0})
+	wantErr(err, "已存在")
+	_, err = editPlan(ctx, super, &req.EditPlanReq{ID: 999, PlanName: "x", TotalTraffic: 1, Period: 0})
+	wantErr(err, "套餐 999 不存在")
+	_, err = editPlan(ctx, super, &req.EditPlanReq{ID: monthly.ID, PlanName: "", TotalTraffic: 1, Period: 0})
+	wantErr(err, "不能为空")
+
+	// 存量数据里已有同名套餐：名称不变时仍可编辑
+	legacy := &entity.TrafficPlan{TotalTraffic: 1, Period: ptr(int32(entity.Month)), PlanName: ptr("季付")}
+	db.Create(legacy)
+	if _, err := editPlan(ctx, super, &req.EditPlanReq{ID: legacy.ID, PlanName: "季付", TotalTraffic: 3, Period: int32(entity.Month)}); err != nil {
+		t.Fatalf("edit legacy duplicate keeping name: %v", err)
+	}
+
+	// 周期变化从下一次顺延起生效：季付改为月付后，停在过去的周期按月顺延
+	if _, err := editPlan(ctx, super, &req.EditPlanReq{ID: quarterly.ID, PlanName: "季付", TotalTraffic: 2000, Period: int32(entity.Month)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rollPlanPeriods(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wantNext, _ := nextResetTime(&past, entity.Month, time.Now())
+	if u := loadUser(t, 21); u.PeriodUsed != 0 || !u.ResetTrafficTime.Equal(wantNext) {
+		t.Fatalf("rolling user = used %d, reset %v, want %v", u.PeriodUsed, u.ResetTrafficTime, wantNext)
+	}
+
+	// 删除：有用户绑定时拒绝且不删；解绑后软删除，之后列表不可见、不能编辑 / 绑定 / 再删，名称可复用
+	_, err = deletePlan(ctx, super, &req.DeletePlanReq{ID: monthly.ID})
+	wantErr(err, "仍有 1 位用户")
+	if _, ok := planNames()[monthly.ID]; !ok {
+		t.Fatal("plan with users was deleted")
+	}
+	if _, err := editUser(ctx, super, &req.EditUserReq{ID: 20, PlanId: ptr(int64(0))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deletePlan(ctx, super, &req.DeletePlanReq{ID: monthly.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := planNames()[monthly.ID]; ok {
+		t.Fatal("deleted plan still listed")
+	}
+	var raw entity.TrafficPlan
+	if err := db.Unscoped().Where("id = ?", monthly.ID).First(&raw).Error; err != nil || !raw.DeletedAt.Valid {
+		t.Fatalf("plan should be soft deleted: %+v, %v", raw, err)
+	}
+	_, err = editPlan(ctx, super, &req.EditPlanReq{ID: monthly.ID, PlanName: "x", TotalTraffic: 1, Period: 0})
+	wantErr(err, "不存在")
+	_, err = editUser(ctx, super, &req.EditUserReq{ID: 20, PlanId: ptr(monthly.ID)})
+	wantErr(err, "不存在")
+	_, err = deletePlan(ctx, super, &req.DeletePlanReq{ID: monthly.ID})
+	wantErr(err, "不存在")
+	if _, err := addPlan(ctx, super, &req.AddPlanReq{PlanName: "月付 Plus", TotalTraffic: 1, Period: 0}); err != nil {
+		t.Fatalf("reuse deleted plan name: %v", err)
+	}
+}

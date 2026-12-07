@@ -251,3 +251,60 @@ func TestPlanPermissions(t *testing.T) {
 		t.Errorf("ListUsers without identity: %v", err)
 	}
 }
+
+// 套餐管理（spec 0019）：非超级管理员（含无身份）调用三个写接口都被拒绝，且在碰数据库之前返回。
+func TestPlanManagePermissions(t *testing.T) {
+	ctx := context.Background()
+	valid := req.AddPlanReq{PlanName: "月付", TotalTraffic: gb, Period: int32(entity.Month)}
+	for _, c := range []*app.RequestContext{callerCtx(3, "USER"), callerCtx(0, "")} {
+		if _, err := addPlan(ctx, c, &valid); err != permissionDenyError {
+			t.Errorf("AddPlan: %v", err)
+		}
+		if _, err := editPlan(ctx, c, &req.EditPlanReq{ID: 1, PlanName: valid.PlanName, TotalTraffic: valid.TotalTraffic}); err != permissionDenyError {
+			t.Errorf("EditPlan: %v", err)
+		}
+		if _, err := deletePlan(ctx, c, &req.DeletePlanReq{ID: 1}); err != permissionDenyError {
+			t.Errorf("DeletePlan: %v", err)
+		}
+	}
+}
+
+func TestPlanOf(t *testing.T) {
+	long := strings.Repeat("套", maxPlanNameLen)
+	cases := []struct {
+		name    string
+		plan    string
+		total   int64
+		period  int32
+		want    string // 规范化后的名称
+		wantErr string
+	}{
+		{"ok", "月付 200G", 200 * gb, int32(entity.Month), "月付 200G", ""},
+		{"trim", "  年付 \t", 1, int32(entity.Year), "年付", ""},
+		{"64 runes", long, 1, int32(entity.Quarter), long, ""},
+		{"half year", "半年", 1, int32(entity.HalfYear), "半年", ""},
+		{"empty", "", gb, 0, "", "不能为空"},
+		{"blank", "   ", gb, 0, "", "不能为空"},
+		{"too long", long + "x", gb, 0, "", "不能超过 64"},
+		{"zero traffic", "a", 0, 0, "", "大于 0"},
+		{"negative traffic", "a", -1, 0, "", "大于 0"},
+		{"negative period", "a", 1, -1, "", "周期 -1 无效"},
+		{"unknown period", "a", 1, 4, "", "周期 4 无效"},
+	}
+	for _, c := range cases {
+		p, err := planOf(c.plan, c.total, c.period)
+		if c.wantErr != "" {
+			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+				t.Errorf("%s: err = %v, want %q", c.name, err, c.wantErr)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if *p.PlanName != c.want || p.TotalTraffic != c.total || *p.Period != c.period || p.ID != 0 {
+			t.Errorf("%s: got %q %d %d id=%d", c.name, *p.PlanName, p.TotalTraffic, *p.Period, p.ID)
+		}
+	}
+}
