@@ -143,7 +143,7 @@ onMounted(refreshCaptcha)
           <NButton type="primary" block size="large" :loading="loading" class="submit" @click="submit">登 录</NButton>
         </NForm>
       </div>
-      <div class="foot muted">Powered by naive-admin-go · stander-forward</div>
+      <div class="foot muted">stander-forward</div>
     </section>
   </div>
 </template>

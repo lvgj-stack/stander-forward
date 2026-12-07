@@ -28,6 +28,7 @@ func InitController(c *config.Config) {
 	h := newHertz(c)
 	service.Setup(context.Background())
 	api.InitControllerRoute(h)
+	api.InitConsoleRoute(h)
 	h.Spin()
 }
 

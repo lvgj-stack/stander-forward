@@ -5,7 +5,7 @@
 //
 // 由这份清单派生：
 //   - controller / agent 的路由与「每个 action 都有实现」的校验（pkg/rpc.Mount）
-//   - admin 的 /stander/{group} 代理：只放行 From == Web 的 action，并按 View 整形返回值
+//   - 控制台的 /stander/{group}（pkg/console）：只放行 From == Web 的 action，在进程内执行并按 View 整形返回值
 //   - docs/api.md 与 web/src/api/actions.gen.ts（make gen；测试会校验生成物是否最新）
 //
 // 新增 / 修改接口时先改这里，再补实现，见 .claude/skills/add-action。
@@ -22,9 +22,9 @@ import (
 type Caller string
 
 const (
-	// Web 前端经 admin 的 /stander/{group} 代理调用；admin 透传登录用户（X-User-Id / X-Role-Id）并携带内部令牌。
+	// Web 前端经控制台的 /stander/{group} 调用（JWT 登录态），在控制面进程内执行；同时也挂在 /api/v1（需内部令牌）。
 	Web Caller = "web"
-	// Internal 集群内部直接调用（admin 后端或运维），需要内部令牌，不对前端暴露。
+	// Internal 控制面进程内或集群内（运维）调用，经 /api/v1 时需要内部令牌，不对前端暴露。
 	Internal Caller = "internal"
 	// Agent 转发节点调用控制面，用 X-Key（节点 key）标识自己，免内部令牌（api.agentActions 由此推导）。
 	Agent Caller = "agent"
@@ -83,7 +83,7 @@ func Lookup(s Server, group, name string) (Action, bool) {
 	return Action{}, false
 }
 
-// ViewKind 决定 admin 如何把控制面的 Result 整形后交给前端（仅 From == Web 时有意义）。
+// ViewKind 决定控制台如何把 action 的结果整形后交给前端（仅 From == Web 时有意义）。
 type ViewKind int
 
 const (

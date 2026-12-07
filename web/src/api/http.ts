@@ -11,7 +11,7 @@ export class ApiError extends Error {
   }
 }
 
-/** 后端地址：默认走同源 /api 代理；设置 VITE_API_BASE_URL 后可直接跨域访问 naive-admin-go */
+/** 后端地址：默认走同源 /api 代理；设置 VITE_API_BASE_URL 后可直接跨域访问控制面（需设置控制面的 CORS_ORIGINS） */
 export const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '')
 
 export const instance = axios.create({ baseURL: API_BASE, timeout: 30000 })

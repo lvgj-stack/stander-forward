@@ -10,7 +10,6 @@ resources:
   - image-updater.yaml
 images:
   - { name: ghcr.io/lvgj-stack/stander-forward, newTag: latest }
-  - { name: ghcr.io/lvgj-stack/stander-forward/admin, newTag: latest }
   - { name: ghcr.io/lvgj-stack/stander-forward/web, newTag: latest }
 labels:
   - pairs: { env: test }
@@ -26,16 +25,11 @@ patches:
       - op: replace
         path: /metadata/name
         value: stander-forward-test
-  - target: { kind: Deployment, name: naive-admin-go }
-    patch: |
-      - op: replace
-        path: /spec/template/spec/containers/0/env/1/value
-        value: http://stander-controller.stander-forward-test.svc.cluster.local:8123
   - target: { kind: Deployment, name: stander-web }
     patch: |
       - op: replace
         path: /spec/template/spec/containers/0/env/0/value
-        value: naive-admin-go.stander-forward-test.svc.cluster.local:8085
+        value: stander-controller.stander-forward-test.svc.cluster.local:8123
       - op: replace
         path: /spec/template/spec/containers/0/ports/0/hostPort
         value: 30081

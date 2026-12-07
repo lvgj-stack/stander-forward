@@ -95,7 +95,7 @@ var Actions = []Action{
 	{Group: "plan", Name: "ListPlans", From: Web, Req: req.ListPlansReq{}, Resp: resp.ListPlansResp{},
 		Doc: "列出全部流量套餐。"},
 	{Group: "plan", Name: "AssociatePlan", From: Internal, Req: req.AssociatePlanReq{}, Resp: resp.EmptyResp{},
-		Doc: "给用户绑定套餐，并把到期时间 / 流量重置时间设为一个周期之后（admin 创建用户时调用）。"},
+		Doc: "给用户绑定套餐，并把到期时间 / 流量重置时间设为一个周期之后（控制台新建用户时在进程内调用）。"},
 
 	// ---- data ----
 	{Group: "data", Name: "ReportNetworkTraffic", From: Agent, Req: req.ReportNetworkTrafficReq{}, Resp: resp.ReportNetworkTrafficResp{},

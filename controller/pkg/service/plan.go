@@ -39,3 +39,9 @@ func listPlans(ctx context.Context, _ *app.RequestContext, _ *req.ListPlansReq) 
 	}
 	return &resp.ListPlansResp{Plans: items}, nil
 }
+
+// AssociatePlan 是 plan/AssociatePlan 的进程内入口（控制台新建用户时调用）。
+func AssociatePlan(ctx context.Context, userID int32, planID int64) error {
+	_, err := associatePlan(ctx, nil, &req.AssociatePlanReq{UserId: userID, PlanId: planID})
+	return err
+}

@@ -1,6 +1,6 @@
 # web — 控制台前端
 
-Vue 3 + TypeScript + Vite + Naive UI + Pinia + ECharts。所有请求经 admin（默认同源 `/api`，开发时 Vite 代理到 `VITE_PROXY_TARGET`）。
+Vue 3 + TypeScript + Vite + Naive UI + Pinia + ECharts。所有请求发往控制面的控制台接口（默认同源 `/api`，开发时 Vite 代理到 `VITE_PROXY_TARGET`，默认 `localhost:8123`）。
 
 ## 目录
 

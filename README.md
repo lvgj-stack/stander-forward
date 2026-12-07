@@ -1,12 +1,12 @@
 # stander-forward
 
 多节点端口转发系统：在 Web 控制台里管理节点、中转链和转发规则，控制面把配置实时下发到各节点上的 agent，
-用户流量经「入口节点 →（中转链）→ 出口节点」转发到目标服务。本仓库是 mono 仓库，包含控制面 / agent、管理后端、
+用户流量经「入口节点 →（中转链）→ 出口节点」转发到目标服务。本仓库是 mono 仓库，包含控制面（含控制台后端）/ agent、
 Web 控制台和 Kubernetes 部署清单。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
-  <img alt="stander-forward 系统架构：Web 控制台 → admin → controller → MySQL；controller 向入口 / 出口节点 agent 下发规则与中转链，agent 回报注册与流量；客户端流量经入口、出口节点转发到目标服务" src="docs/diagrams/architecture.svg">
+  <img alt="stander-forward 系统架构：Web 控制台 → controller（控制台接口 + 控制面）→ MySQL；controller 向入口 / 出口节点 agent 下发规则与中转链，agent 回报注册与流量；客户端流量经入口、出口节点转发到目标服务" src="docs/diagrams/architecture.svg">
 </picture>
 
 ## 核心概念
@@ -24,8 +24,7 @@ controller 和 agent 是**同一个二进制**：不带 `-a` 启动是控制面�
 
 | 目录 | 内容 | 镜像 |
 | --- | --- | --- |
-| [`controller/`](controller) | 控制面与 agent（Go / Hertz，module `github.com/Mr-LvGJ/stander`） | `ghcr.io/lvgj-stack/stander-forward` |
-| [`admin/`](admin) | 管理后端：登录、用户 / 角色，代理控制面接口（Go / Gin） | `ghcr.io/lvgj-stack/stander-forward/admin` |
+| [`controller/`](controller) | 控制面（含登录、用户 / 角色等控制台接口）与 agent（Go / Hertz，module `github.com/Mr-LvGJ/stander`） | `ghcr.io/lvgj-stack/stander-forward` |
 | [`web/`](web) | Web 控制台（Vue 3 + Naive UI） | `ghcr.io/lvgj-stack/stander-forward/web` |
 | [`deploy/`](deploy) | Kubernetes 清单：`k8s/` 生产（固定版本）、`k8s-test/` 测试（跟随 main）、`mysql/` 备份 | — |
 | [`specs/`](specs) | 功能 spec（需求 → 接口 → 设计 → 任务） | — |
@@ -38,15 +37,12 @@ controller 和 agent 是**同一个二进制**：不带 `-a` 启动是控制面�
 依赖：Go（版本见 `controller/go.mod`）、Node 22 + pnpm 10、MySQL。
 
 ```bash
-# 1. 控制面：:8123（配置模板 controller/etc/stander.example.yaml，建表脚本 controller/scripts/db_init.sql）
+# 1. 控制面 + 控制台接口：:8123（配置模板 controller/etc/stander.example.yaml，建表脚本 controller/scripts/db_init.sql；
+#    登录令牌签名密钥 JWT_SIGNING_KEY 未设置时 make 使用仅限本地的开发密钥）
 cp controller/etc/stander.example.yaml controller/etc/stander.yaml
 make dev-controller
 
-# 2. 管理后端：:8085（admin/go.mod 用 replace 直接引用 ../controller，改 controller 立即生效）
-cp admin/.env.example admin/.env
-make dev-admin
-
-# 3. 前端：Vite 开发服务器，/api 代理到 localhost:8085（没有后端时可用 cd web && pnpm mock）
+# 2. 前端：Vite 开发服务器，/api 代理到 localhost:8123（没有后端时可用 cd web && pnpm mock）
 cp web/.env.example web/.env && (cd web && pnpm install)
 make dev-web
 ```
@@ -105,11 +101,11 @@ agent 只在启动注册时获取证书，控制面换证书后需要重启所�
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/api-spec-dark.svg">
-  <img alt="接口的单一事实来源：spec/actions.go 派生出控制面 / agent 路由（与 handlers.go 实现表一一校验）、admin 代理放行表、docs/api.md 和前端 actions.gen.ts" src="docs/diagrams/api-spec.svg">
+  <img alt="接口的单一事实来源：spec/actions.go 派生出控制面 / agent 路由（与 handlers.go 实现表一一校验）、控制台 /stander 放行表、docs/api.md 和前端 actions.gen.ts" src="docs/diagrams/api-spec.svg">
 </picture>
 
 - **路由**：`rpc.Mount` 按 spec 把 action 挂到控制面或 agent 上；启动时和单测都会校验 spec 与 `handlers.go` 实现表一一对应、类型一致。
-- **admin 代理**：只放行 `From: Web` 的 action，并按 `View` 整理返回结构。加接口时 admin 不用改。
+- **控制台 `/stander/{group}`**（`controller/pkg/console`）：只放行 `From: Web` 的 action，在进程内执行并按 `View` 整理返回结构。加接口时这里不用改。
 - **生成文件**：`make gen` 生成 `docs/api.md` 和 `web/src/api/actions.gen.ts`，`make check` 检查它们是否最新。
 
 所以加 / 改一个接口 = 改 spec + 写 handler + 在实现表登记一行，前端在 `web/src/api/index.ts` 加一行调用即可。
@@ -134,7 +130,6 @@ agent 只在启动注册时获取证书，控制面换证书后需要重启所�
 
 ```bash
 docker build -t stander controller
-docker build -f admin/Dockerfile -t naive-admin-go .   # 构建上下文是仓库根目录（需要 controller 代码）
 docker build -t stander-web web
 ```
 
@@ -152,7 +147,7 @@ docker build -t stander-web web
 本仓库由三个仓库合并而来，原提交历史均已保留：
 
 - `controller/`：原 stander-forward（即本仓库），agent 安装脚本使用的 release v1.0.3 不变
-- `admin/`：原 [lvgj-stack/naive-admin-go](https://github.com/lvgj-stack/naive-admin-go)（已归档）
+- `admin/`：原 [lvgj-stack/naive-admin-go](https://github.com/lvgj-stack/naive-admin-go)（已归档），已合并进控制面（`controller/pkg/console`，见 [spec 0003](specs/0003-merge-admin-into-controller.md)）
 - `web/`：原 [lvgj-stack/stander-web](https://github.com/lvgj-stack/stander-web)（已归档）
 
 README 中的架构图源文件在 [`docs/diagrams/`](docs/diagrams)（`*.html`，浅色 / 深色各一份），SVG 由其导出。

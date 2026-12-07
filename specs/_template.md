@@ -2,7 +2,7 @@
 
 - 状态：草稿 | 已确认 | 进行中 | 已完成 | 已放弃
 - 负责人：
-- 涉及模块：controller / admin / web / deploy
+- 涉及模块：controller / web / deploy
 
 ## 背景
 

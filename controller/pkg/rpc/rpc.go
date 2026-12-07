@@ -27,6 +27,7 @@ import (
 // Handler 是一个 action 的实现，用 H 或 Raw 构造。
 type Handler interface {
 	serve(ctx context.Context, c *app.RequestContext)
+	call(ctx context.Context, c *app.RequestContext) (any, error)
 	types() (req, resp reflect.Type)
 }
 
@@ -42,13 +43,16 @@ func H[Req, Resp any](fn Func[Req, Resp]) Handler { return typed[Req, Resp](fn) 
 type typed[Req, Resp any] Func[Req, Resp]
 
 func (h typed[Req, Resp]) serve(ctx context.Context, c *app.RequestContext) {
+	res, err := h.call(ctx, c)
+	Write(c, res, err)
+}
+
+func (h typed[Req, Resp]) call(ctx context.Context, c *app.RequestContext) (any, error) {
 	var r Req
 	if err := c.BindAndValidate(&r); err != nil {
-		Write(c, nil, err)
-		return
+		return nil, err
 	}
-	res, err := h(ctx, c, &r)
-	Write(c, res, err)
+	return h(ctx, c, &r)
 }
 
 func (typed[Req, Resp]) types() (reflect.Type, reflect.Type) {
@@ -62,6 +66,10 @@ func Raw[Req, Resp any](fn app.HandlerFunc) Handler { return raw[Req, Resp](fn) 
 type raw[Req, Resp any] app.HandlerFunc
 
 func (h raw[Req, Resp]) serve(ctx context.Context, c *app.RequestContext) { h(ctx, c) }
+
+func (raw[Req, Resp]) call(context.Context, *app.RequestContext) (any, error) {
+	return nil, ErrNotInvokable
+}
 
 func (raw[Req, Resp]) types() (reflect.Type, reflect.Type) {
 	return reflect.TypeFor[Req](), reflect.TypeFor[Resp]()
@@ -78,6 +86,15 @@ func Write(c *app.RequestContext, data any, err error) {
 
 // ErrActionNotFound 在 Action 参数不在 spec 中时返回。
 var ErrActionNotFound = errors.New("action not found")
+
+// ErrNotInvokable 在对 Raw handler 调用 Invoke 时返回：Raw handler 自行写响应，无法取得返回值。
+var ErrNotInvokable = errors.New("rpc: raw handler cannot be invoked in process")
+
+// Invoke 在当前请求上下文中直接执行 h（绑定并校验 c 的请求体 / 查询参数），返回结果而不写响应。
+// 用于同一进程内调用 action，例如控制台的 /stander/{group} 与创建用户后绑定套餐。
+func Invoke(ctx context.Context, c *app.RequestContext, h Handler) (any, error) {
+	return h.call(ctx, c)
+}
 
 // Middleware 为单个 action 生成前置中间件（例如按 From 做鉴权），返回 nil 表示不需要。
 // 中间件需要拒绝请求时应写响应并 c.Abort()。

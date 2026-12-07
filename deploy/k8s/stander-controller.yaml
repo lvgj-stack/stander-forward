@@ -1,4 +1,6 @@
-# stander 控制面：只在集群内暴露（ClusterIP）。/api/v1 信任 X-Role-Id 请求头，靠内部令牌限制只有 naive-admin-go 能调用。
+# stander 控制面：只在集群内暴露（ClusterIP）。同一端口提供两类接口：
+#   - 控制台接口（/auth、/user、/role、/stander，JWT 登录态），由 stander-web 反代；
+#   - /api/v1（信任 X-Role-Id 请求头），靠内部令牌限制调用方；agent 的两个接口经 stander-gateway 暴露。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -6,7 +8,7 @@ metadata:
   namespace: stander-forward
   labels: { app: stander-controller }
 spec:
-  replicas: 1                 # 内置定时任务（流量周期重置），只能单实例
+  replicas: 1                 # 内置定时任务（流量周期重置），且验证码存在进程内存里，只能单实例
   strategy: { type: Recreate }
   selector:
     matchLabels: { app: stander-controller }
@@ -23,9 +25,12 @@ spec:
           env:
             # 老控制面一直以 UTC 运行，库里 DATETIME 按 UTC 存储（DSN 使用 loc=Local），必须保持一致
             - { name: TZ, value: UTC }
-            # /api/v1 管理接口只接受带该令牌的请求（naive-admin-go 持有同一个值）；agent 的两个接口不受影响
+            # /api/v1 管理接口只接受带该令牌的请求（运维脚本使用）；agent 的两个接口不受影响
             - name: STANDER_INTERNAL_TOKEN
               valueFrom: { secretKeyRef: { name: stander-secrets, key: INTERNAL_TOKEN } }
+            # 控制台登录令牌签名密钥（必填，未设置时控制面拒绝启动）；沿用原 naive-admin-go 的值，已登录用户无需重新登录
+            - name: JWT_SIGNING_KEY
+              valueFrom: { secretKeyRef: { name: stander-secrets, key: JWT_SIGNING_KEY } }
           ports:
             - { name: http, containerPort: 8123 }
           volumeMounts:
@@ -33,7 +38,7 @@ spec:
             # 可选：stander.yaml 的 RelayTLS 指定隧道证书时使用（升级期间下发旧节点的 sf.byte.gs 证书），见根目录 README「隧道证书」
             - { name: relay-tls, mountPath: /etc/stander-relay, readOnly: true }
           readinessProbe:
-            tcpSocket: { port: http }
+            httpGet: { path: /auth/captcha, port: http }
             periodSeconds: 10
           livenessProbe:
             tcpSocket: { port: http }
