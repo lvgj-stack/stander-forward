@@ -3,6 +3,8 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
 import { setUnauthorizedHandler } from './api/http'
+import '@fontsource-variable/unbounded'
+import '@fontsource-variable/jetbrains-mono'
 import './styles/global.css'
 
 const app = createApp(App)

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { NIcon, NTooltip } from 'naive-ui'
-import { ArrowNarrowRight } from '@vicons/tabler'
+import { computed } from 'vue'
+import { NTooltip } from 'naive-ui'
 
-/** 可视化一条转发链路：入口节点:端口 → (隧道) → 目标 */
-defineProps<{
+/** 迷你线路：入口站:端口 ━━ 隧道换乘站 ━━ 目标站；线路颜色表示协议 */
+const props = defineProps<{
   entry: string
   entryAddr?: string
   port?: number
@@ -11,34 +11,34 @@ defineProps<{
   chainProto?: string
   target?: string
 }>()
+const cls = computed(() => (!props.chain ? 'direct' : (props.chainProto || '').toUpperCase() === 'TCP' ? 'tcp' : 'tls'))
 </script>
 
 <template>
-  <div class="path">
+  <div class="path" :class="cls">
     <NTooltip :disabled="!entryAddr">
       <template #trigger>
-        <span class="hop entry"><b>{{ entry }}</b><i v-if="port" class="mono">:{{ port }}</i></span>
+        <span class="hop"><span class="stn entry" /><b>{{ entry }}</b><i v-if="port" class="mono">:{{ port }}</i></span>
       </template>
       {{ entryAddr }}:{{ port }}
     </NTooltip>
-    <NIcon :component="ArrowNarrowRight" class="arrow" />
-    <template v-if="chain">
-      <span class="hop chain">
-        <em v-if="chainProto" :class="chainProto.toLowerCase()">{{ chainProto }}</em>{{ chain }}
-      </span>
-      <NIcon :component="ArrowNarrowRight" class="arrow" />
-    </template>
-    <span class="hop target mono">{{ target || '—' }}</span>
+    <span v-if="chain" class="hop"><span class="seg" /><span class="stn via"><em>{{ chainProto }}</em></span>{{ chain }}</span>
+    <span class="hop target"><span class="seg" /><span class="stn end" /><span class="mono">{{ target || '—' }}</span></span>
   </div>
 </template>
 
 <style scoped>
-.path { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; }
-.hop { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface-2); white-space: nowrap; }
+.path { --c: var(--line-direct); display: flex; align-items: center; flex-wrap: wrap; row-gap: 6px; font-size: 12.5px; }
+.path.tls { --c: var(--line-tls); }
+.path.tcp { --c: var(--line-tcp); }
+.hop { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .hop b { font-weight: 600; }
-.hop i { font-style: normal; color: #6366f1; }
-.chain em { font-style: normal; font-size: 10.5px; font-weight: 700; padding: 0 5px; border-radius: 4px; background: rgba(99, 102, 241, 0.14); color: #6366f1; }
-.chain em.tcp { background: rgba(6, 182, 212, 0.14); color: #0891b2; }
+.hop i { font-style: normal; color: var(--signal-text); font-weight: 600; }
+.seg { width: 26px; height: 3px; border-radius: 2px; background: var(--c); margin: 0 2px 0 8px; flex-shrink: 0; }
+.stn { display: inline-grid; place-items: center; flex-shrink: 0; }
+.stn.entry { width: 10px; height: 10px; border-radius: 50%; background: var(--signal); box-shadow: 0 0 0 3px var(--signal-soft); }
+.stn.via { height: 16px; padding: 0 6px; border-radius: 8px; border: 2px solid var(--c); background: var(--surface); }
+.stn.via em { font-style: normal; font-family: var(--font-display); font-size: 9px; font-weight: 700; color: var(--c); line-height: 1; }
+.stn.end { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--text-2); background: var(--surface); }
 .target { color: var(--text-2); }
-.arrow { color: var(--text-3); }
 </style>

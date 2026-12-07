@@ -29,5 +29,5 @@ async function copy() {
 .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .copy.block .txt { white-space: pre-wrap; word-break: break-all; }
 .btn { border: none; background: transparent; color: var(--text-3); cursor: pointer; padding: 2px; border-radius: 6px; display: inline-grid; place-items: center; }
-.btn:hover { color: #6366f1; background: color-mix(in srgb, #6366f1 10%, transparent); }
+.btn:hover { color: var(--signal-text); background: var(--signal-soft); }
 </style>

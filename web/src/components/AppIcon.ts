@@ -8,6 +8,8 @@ const map: Record<string, Component> = {
   dashboard: Dashboard, route: Route, server: Server, link: Link, stack: Stack2, users: Users, settings: Settings,
 }
 
+export const iconOf = (name: string): Component | undefined => map[name]
+
 export function renderIcon(icon: Component | string, size?: number) {
   const comp = typeof icon === 'string' ? map[icon] : icon
   return () => h(NIcon, { size }, { default: () => (comp ? h(comp) : null) })

@@ -13,7 +13,7 @@ defineProps<{ icon: Component; title: string; desc?: string }>()
 </template>
 <style scoped>
 .empty { display: flex; flex-direction: column; align-items: center; padding: 48px 16px; text-align: center; }
-.ic { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; color: #6366f1; background: color-mix(in srgb, #6366f1 12%, transparent); margin-bottom: 14px; }
+.ic { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; color: var(--signal-text); border: 2px dashed color-mix(in srgb, var(--signal) 55%, transparent); margin-bottom: 14px; }
 .t { font-weight: 600; font-size: 15px; }
 .d { color: var(--text-3); font-size: 13px; margin-top: 4px; max-width: 360px; }
 .actions { margin-top: 16px; }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, h, onMounted, reactive, ref } from 'vue'
 import {
-  NButton, NDataTable, NIcon, NInput, NInputNumber, NModal, NForm, NFormItem, NRadioGroup, NRadioButton, NTag, NSelect,
+  NButton, NDataTable, NIcon, NInput, NInputNumber, NModal, NForm, NFormItem, NRadioGroup, NRadioButton, NSelect,
   NPopconfirm, NSpace, NSwitch, NTooltip, useMessage, type DataTableColumns, type FormInst, type FormRules,
 } from 'naive-ui'
 import { Plus, Search, Refresh, Pencil, Trash, Link } from '@vicons/tabler'
@@ -105,7 +105,7 @@ const columns: DataTableColumns<Chain> = [
     title: '协议',
     key: 'protocol',
     width: 90,
-    render: (r) => h(NTag, { size: 'small', bordered: false, type: r.protocol === 'TLS' ? 'primary' : 'info' }, { default: () => r.protocol || 'TCP' }),
+    render: (r) => h('span', { class: ['proto-chip', (r.protocol || 'TCP').toLowerCase()] }, r.protocol || 'TCP'),
   },
   {
     title: '出口节点',

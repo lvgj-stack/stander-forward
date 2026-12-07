@@ -289,5 +289,5 @@ onMounted(async () => {
 .plan-chip { padding: 14px 16px; }
 .big { font-size: 24px; font-weight: 700; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
 .big small { font-size: 13px; color: var(--text-3); font-weight: 500; }
-:deep(.u-avatar) { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; font-weight: 700; color: #fff; background: var(--grad); flex-shrink: 0; }
+:deep(.u-avatar) { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-family: var(--font-display); font-size: 13px; font-weight: 700; color: #1a1203; background: var(--signal); flex-shrink: 0; }
 </style>

@@ -1,31 +1,34 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import VChart from 'vue-echarts'
-import { use, graphic } from 'echarts/core'
-import { LineChart } from 'echarts/charts'
+import { use } from 'echarts/core'
+import { BarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { useAppStore } from '@/stores/app'
 
-use([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
+use([BarChart, GridComponent, TooltipComponent, CanvasRenderer])
 
+/** 每日计费流量柱状图；最后一根（今天）用钠灯色点亮，历史日为冷色 */
 const props = defineProps<{ data: { date: string; value: number }[]; unit?: string }>()
 const app = useAppStore()
 
 const option = computed(() => {
   const dark = app.dark
-  const line = dark ? '#818CF8' : '#6366F1'
-  const axis = dark ? '#6B7287' : '#94A3B8'
-  const grid = dark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)'
+  const signal = dark ? '#FFB43C' : '#E8970F'
+  const past = dark ? 'rgba(143,168,255,0.32)' : 'rgba(63,91,216,0.28)'
+  const axis = dark ? '#5D6C90' : '#7D89A6'
+  const grid = dark ? 'rgba(147,161,194,0.12)' : 'rgba(12,22,48,0.07)'
   const unit = props.unit ?? 'GB'
+  const last = props.data.length - 1
   return {
-    grid: { left: 8, right: 16, top: 16, bottom: 4, containLabel: true },
+    grid: { left: 4, right: 8, top: 12, bottom: 4, containLabel: true },
     tooltip: {
       trigger: 'axis',
-      axisPointer: { type: 'line', lineStyle: { color: axis, type: 'dashed' } },
-      backgroundColor: dark ? '#181C2A' : '#fff',
-      borderColor: dark ? '#232838' : '#E7E8EE',
-      textStyle: { color: dark ? '#E6E8F0' : '#0F172A', fontSize: 12 },
+      axisPointer: { type: 'shadow', shadowStyle: { color: dark ? 'rgba(143,168,255,0.06)' : 'rgba(12,22,48,0.04)' } },
+      backgroundColor: dark ? '#13213C' : '#fff',
+      borderColor: dark ? '#1C2A47' : '#D9E0EC',
+      textStyle: { color: dark ? '#E9EEFA' : '#0C1630', fontSize: 12 },
       formatter: (ps: any[]) => {
         const p = ps[0]
         return `<div style="font-size:12px;opacity:.7">${p.axisValue}</div><div style="font-weight:600;margin-top:2px">${p.value} ${unit}</div>`
@@ -33,7 +36,6 @@ const option = computed(() => {
     },
     xAxis: {
       type: 'category',
-      boundaryGap: false,
       data: props.data.map((d) => d.date),
       axisLine: { lineStyle: { color: grid } },
       axisTick: { show: false },
@@ -47,21 +49,13 @@ const option = computed(() => {
     },
     series: [
       {
-        type: 'line',
-        smooth: 0.3,
-        smoothMonotone: 'x',
-        symbol: 'circle',
-        symbolSize: 8,
-        showSymbol: false,
-        lineStyle: { width: 2, color: line },
-        itemStyle: { color: line, borderColor: dark ? '#12151F' : '#fff', borderWidth: 2 },
-        areaStyle: {
-          color: new graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: dark ? 'rgba(129,140,248,0.35)' : 'rgba(99,102,241,0.22)' },
-            { offset: 1, color: 'rgba(99,102,241,0)' },
-          ]),
-        },
-        data: props.data.map((d) => d.value),
+        type: 'bar',
+        barWidth: '58%',
+        data: props.data.map((d, i) => ({
+          value: d.value,
+          itemStyle: { color: i === last ? signal : past, borderRadius: [3, 3, 0, 0] },
+        })),
+        emphasis: { itemStyle: { color: signal } },
       },
     ],
   }
@@ -73,5 +67,5 @@ const option = computed(() => {
 </template>
 
 <style scoped>
-.chart { width: 100%; height: 280px; }
+.chart { width: 100%; height: 264px; }
 </style>

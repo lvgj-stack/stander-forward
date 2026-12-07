@@ -2,3 +2,6 @@
 .idea
 .vscode/*
 !.vscode/extensions.json
+
+# 本地浏览器截图（Playwright MCP）
+.playwright-mcp/

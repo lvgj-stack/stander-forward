@@ -1,41 +1,72 @@
+/*
+ * 「夜间线路图」视觉体系
+ * 转发规则 = 线路（入口站 → 隧道换乘站 → 目标站），协议 = 线路颜色，钠灯琥珀 = 动作与实时流量。
+ * 颜色只在这里定义；组件里用变量，不写死色值。
+ */
 :root {
-  --accent-a: #22d3ee;
-  --accent-b: #6366f1;
-  --accent-c: #a855f7;
-  --grad: linear-gradient(135deg, var(--accent-a) 0%, var(--accent-b) 55%, var(--accent-c) 100%);
-  --text-1: #0f172a;
-  --text-2: #475569;
-  --text-3: #94a3b8;
+  --font-ui: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --font-display: 'Unbounded Variable', 'PingFang SC', 'HarmonyOS Sans SC', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /* 纸质地图（浅色） */
+  --bg: #ebeff6;
   --surface: #ffffff;
-  --surface-2: #f8f9fc;
-  --line: #eceef3;
-  --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.12);
-  --bg: #f5f6fa;
+  --surface-2: #f3f5fa;
+  --line: #d9e0ec;
+  --text-1: #0c1630;
+  --text-2: #44506e;
+  --text-3: #7d89a6;
+  --signal: #e8970f;
+  --signal-text: #a35f00;
+  --signal-soft: rgba(232, 151, 15, 0.14);
+  --line-tls: #3f5bd8;
+  --line-tcp: #0b9c84;
+  --line-direct: #8a97b4;
+  --ok: #17a34a;
+  --alert: #e0344f;
+  --map-dot: rgba(12, 22, 48, 0.09);
+  --shadow: 0 1px 0 rgba(12, 22, 48, 0.04), 0 10px 30px -18px rgba(12, 22, 48, 0.25);
 }
-:root[data-theme='dark'] {
-  --text-1: #e6e8f0;
-  --text-2: #a3a9bc;
-  --text-3: #6b7287;
-  --surface: #12151f;
-  --surface-2: #151926;
-  --line: #1f2332;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px -16px rgba(0, 0, 0, 0.6);
-  --bg: #0b0d14;
+
+/* 夜间线路图（深色）；.night 用于登录页等始终深色的区域 */
+:root[data-theme='dark'],
+.night {
+  --bg: #08101f;
+  --surface: #0d172c;
+  --surface-2: #122039;
+  --line: #1c2a47;
+  --text-1: #e9eefa;
+  --text-2: #93a1c2;
+  --text-3: #5d6c90;
+  --signal: #ffb43c;
+  --signal-text: #ffb43c;
+  --signal-soft: rgba(255, 180, 60, 0.14);
+  --line-tls: #8fa8ff;
+  --line-tcp: #3fe0c5;
+  --line-direct: #b7c3de;
+  --ok: #4ade80;
+  --alert: #ff5c7a;
+  --map-dot: rgba(147, 161, 194, 0.12);
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.02) inset, 0 18px 40px -24px rgba(0, 0, 0, 0.7);
 }
+
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
-body { background: var(--bg); color: var(--text-1); -webkit-font-smoothing: antialiased; }
-.mono { font-family: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 12.5px; }
+body { background: var(--bg); color: var(--text-1); font-family: var(--font-ui); -webkit-font-smoothing: antialiased; }
+::selection { background: var(--signal); color: #1a1203; }
+:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+
+.mono { font-family: var(--font-mono); font-size: 12.5px; }
+.num { font-family: var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .muted { color: var(--text-3); }
 .text-2 { color: var(--text-2); }
-.grad-text { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
-.page { padding: 24px 28px 40px; max-width: 1480px; margin: 0 auto; }
-.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
-.page-head h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
-.page-head p { margin: 4px 0 0; color: var(--text-3); font-size: 13px; }
+.page { padding: 28px 32px 48px; max-width: 1480px; margin: 0 auto; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
+.page-head h1 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.01em; }
+.page-head p { margin: 6px 0 0; color: var(--text-2); font-size: 13.5px; max-width: 64ch; line-height: 1.6; }
 
-.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
 .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 16px; border-bottom: 1px solid var(--line); }
 .toolbar .spacer { flex: 1; }
 
@@ -43,12 +74,27 @@ body { background: var(--bg); color: var(--text-1); -webkit-font-smoothing: anti
 .cell-sub { font-size: 12px; color: var(--text-3); margin-top: 2px; }
 
 .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
-.status-dot.on { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18); }
-.status-dot.off { background: #94a3b8; box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.18); }
+.status-dot.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent), 0 0 10px var(--ok); }
+.status-dot.off { background: var(--text-3); box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-3) 18%, transparent); }
+
+/* 站点小标：入口 / 出口 */
+.stop-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.stop-tag::before { content: ''; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--c, var(--line-direct)); background: var(--surface); }
+.stop-tag.inbound { --c: var(--signal); }
+.stop-tag.inbound::before { background: var(--c); }
+.stop-tag.outbound { --c: var(--line-tls); }
+
+/* 协议标：颜色与线路图一致 */
+.proto-chip { --c: var(--line-tls); display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 10px; border: 1.5px solid var(--c); color: var(--c); font-family: var(--font-display); font-size: 10px; font-weight: 700; letter-spacing: 0.02em; line-height: 1; white-space: nowrap; }
+.proto-chip.tcp { --c: var(--line-tcp); }
 
 .n-data-table .n-data-table-td { vertical-align: middle; }
 
 @media (max-width: 768px) {
-  .page { padding: 16px; }
-  .page-head h1 { font-size: 19px; }
+  .page { padding: 18px 16px 32px; }
+  .page-head h1 { font-size: 21px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }

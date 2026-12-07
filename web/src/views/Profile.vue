@@ -123,7 +123,7 @@ async function savePwd() {
 <style scoped>
 .narrow { max-width: 1080px; }
 .hero { display: flex; align-items: center; gap: 18px; padding: 22px; margin-bottom: 16px; }
-.avatar { width: 64px; height: 64px; border-radius: 18px; background: var(--grad); color: #fff; display: grid; place-items: center; font-size: 26px; font-weight: 700; }
+.avatar { width: 64px; height: 64px; border-radius: 50%; background: var(--signal); color: #1a1203; display: grid; place-items: center; font-family: var(--font-display); font-size: 26px; font-weight: 700; box-shadow: 0 0 0 6px var(--signal-soft); }
 .name { font-size: 20px; font-weight: 700; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
 .sec { padding: 20px 22px; }
