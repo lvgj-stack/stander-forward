@@ -241,8 +241,16 @@ MySQL 集成测试在与生产同版本的 **MySQL 8.0.23** 容器上运行：
 | R9 | `pnpm mock` + 浏览器（1440 宽）：「类型」后显示近 24h 合计、比例条、↑↓，无流量机器显示「0 B · 暂无流量」。接口失败显示「—」的分支只做了代码审查，未在页面上触发 |
 | R10 | `pnpm mock` + 浏览器：点击流量打开侧栏，入口 / 出口合计、24 小时逐小时图、7 / 30 天按天图、规则表（已删除标记、经过方式、占比）均正确；390 宽时侧栏占满屏、表格在侧栏内横向滚动，页面无横向滚动；控制台无报错 |
 
-待环境验证（需要真实节点与生产库）：
+环境验证（2026-12-07，sha-c309e1c）：
 
-1. 先发测试环境：控制面启动日志依次出现 `[stats] index idx_rth_exit_hour ready in …` 与 `[stats] backfilled exit node for N hourly rows in …`，且 pod 启动耗时与升级前相当（不随小时表大小增长）。
-2. 节点页：出口机器的「近 24h」≈ 经过它的规则在规则页的 24h 流量之和（两页窗口差一个整点，见「查询」）；入口机器同理。
-3. 普通用户账号登录：只看到被授权的机器，侧栏只列本人规则。
+1. 测试环境：控制面启动约 1 秒后依次输出 `[stats] index idx_rth_exit_hour ready in 345ms`、`backfilled exit node for 0 hourly rows`
+   （测试库没有经隧道的流量）。临时在 test-out 建隧道、test-in 建经该隧道的规则，集群内发 10 次 HTTP 请求：
+   小时行 `node_id=132, exit_node_id=133`；`ListNodeTraffic` 中 test-out `ExitRaw=11650`、test-in 计入入口；
+   `GetNodeTraffic(133, 168h)` 168 个点、拆分为该规则 `Role=exit`；不可见用户 `ListNodeTraffic` 为空、`GetNodeTraffic` 无权限。验证后已删除临时规则与隧道。
+2. 生产：发布前 MySQL 8.0.23，`stander_forward` 有 ALTER / INDEX 权限，小时表 38 行；先做了一次全量备份（k8s-02 `/var/backups/mysql/20261207-135556`）。
+   `kubectl apply -k deploy/k8s` 后控制面 4 秒就绪，`index idx_rth_exit_hour ready in 49ms`、`backfilled exit node for 15 hourly rows in 82ms`，8 个 agent 全部重连 WebSocket。
+   回填核对：15 行经隧道的行全部等于规则当前隧道的节点，23 行直连保持 0。
+3. 生产口径核对（R6 / R7）：`ListNodeTraffic` 8 台机器的入口 / 出口与按 `node_id` / `exit_node_id` 手写 SQL 汇总逐项一致
+   （节点 110 同时是入口 566 MB、出口 932 MB）；`GetNodeTraffic(110)` 24 点之和 = 列表合计、计费为 0，拆分按流量降序且带「已删除」标记；
+   发布后上报正常落库，无报错。
+4. 未在真实环境验证：普通用户（有授权节点）登录后的页面效果（R8 由 MySQL 集成测试覆盖）；节点页 / 侧栏的浏览器效果（R9 / R10 在 mock 下验证，测试与生产的前端产物已确认包含新接口）。
