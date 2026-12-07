@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 912 404" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="api-spec-dark-title api-spec-dark-desc" id="api-spec-dark-root">
+      <title id="api-spec-dark-title">接口的单一事实来源</title>
+      <desc id="api-spec-dark-desc">spec/actions.go 中的接口清单派生出控制面与 agent 路由、admin 代理放行表、docs/api.md 接口文档和前端 action 清单，路由同时与 handlers.go 实现表校验一一对应。</desc>
+      <defs>
+      <style>#api-spec-dark-root { font-family: 'Geist', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif; color: #f5f5f5; }
+      #api-spec-dark-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#api-spec-dark-root .diagram-container { overflow-x: visible; }
+}</style>
+<marker id="api-spec-dark-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
+<marker id="api-spec-dark-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
+<marker id="api-spec-dark-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#739fdf"/></marker>
+<marker id="api-spec-dark-arrow-ink" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f5f5f5"/></marker>
+      </defs>
+      <rect width="100%" height="100%" fill="#2d3142"/>
+      <!-- 区域 -->
+      <rect x="40" y="204" width="384" height="116" rx="8" fill="#f5f5f5" stroke="#f5f5f5" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+      <rect x="52" y="208" width="44" height="16" rx="2" fill="#2d3142"/>
+      <text x="74" y="221" fill="#949eb2" font-size="12" font-weight="500" font-family="'Geist', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" text-anchor="middle">运行时</text>
+      <rect x="472" y="204" width="400" height="116" rx="8" fill="#f5f5f5" stroke="#f5f5f5" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+      <rect x="484" y="208" width="56" height="16" rx="2" fill="#2d3142"/>
+      <text x="512" y="221" fill="#949eb2" font-size="12" font-weight="500" font-family="'Geist', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" text-anchor="middle">生成文件</text>
+      <!-- 连线 -->
+      <path d="M 108,104 V 240" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#api-spec-dark-arrow)"/>
+      <path d="M 412,104 V 136 Q 412,144 404,144 H 164 Q 156,144 156,152 V 240" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#api-spec-dark-arrow)"/>
+      <path d="M 440,104 V 160 Q 440,168 432,168 H 356 Q 348,168 348,176 V 240" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#api-spec-dark-arrow)"/>
+      <path d="M 472,104 V 160 Q 472,168 480,168 H 556 Q 564,168 564,176 V 240" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#api-spec-dark-arrow)"/>
+      <path d="M 500,104 V 136 Q 500,144 508,144 H 772 Q 780,144 780,152 V 240" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#api-spec-dark-arrow)"/>
+      <!-- 连线标签 -->
+      <rect x="68" y="160" width="32" height="12" rx="2" fill="#2d3142"/>
+      <text x="84" y="169" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">IMPL</text>
+      <rect x="254" y="124" width="60" height="12" rx="2" fill="#2d3142"/>
+      <text x="284" y="133" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">RPC.MOUNT</text>
+      <rect x="362" y="176" width="64" height="12" rx="2" fill="#2d3142"/>
+      <text x="394" y="185" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">FROM = WEB</text>
+      <rect x="614" y="124" width="52" height="12" rx="2" fill="#2d3142"/>
+      <text x="640" y="133" fill="#949eb2" font-size="8" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">MAKE GEN</text>
+      <!-- 节点 -->
+      <rect x="56" y="40" width="152" height="64" rx="6" fill="#2d3142"/>
+      <rect x="56" y="40" width="152" height="64" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+      <rect x="64" y="46" width="20" height="12" rx="2" fill="none" stroke="#f5f5f5" stroke-width="0.8" stroke-opacity="0.40"/>
+      <text x="74" y="55" fill="#f5f5f5" font-size="7" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">GO</text>
+      <text x="132" y="76" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" text-anchor="middle">实现表</text>
+      <text x="132" y="92" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">service/handlers.go</text>
+      <rect x="380" y="40" width="152" height="64" rx="6" fill="#2d3142"/>
+      <rect x="380" y="40" width="152" height="64" rx="6" fill="#f08a59" stroke="#f08a59" stroke-width="1" fill-opacity="0.08"/>
+      <rect x="388" y="46" width="28" height="12" rx="2" fill="none" stroke="#f08a59" stroke-width="0.8" stroke-opacity="0.50"/>
+      <text x="402" y="55" fill="#f08a59" font-size="7" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">SPEC</text>
+      <text x="456" y="76" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" text-anchor="middle">API spec</text>
+      <text x="456" y="92" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">spec/actions.go</text>
+      <rect x="56" y="240" width="152" height="64" rx="6" fill="#2d3142"/>
+      <rect x="56" y="240" width="152" height="64" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+      <rect x="64" y="246" width="24" height="12" rx="2" fill="none" stroke="#f5f5f5" stroke-width="0.8" stroke-opacity="0.40"/>
+      <text x="76" y="255" fill="#f5f5f5" font-size="7" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">RPC</text>
+      <text x="132" y="276" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" text-anchor="middle">控制面 / agent 路由</text>
+      <text x="132" y="292" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">pkg/api/route.go</text>
+      <rect x="272" y="240" width="152" height="64" rx="6" fill="#2d3142"/>
+      <rect x="272" y="240" width="152" height="64" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+      <rect x="280" y="246" width="36" height="12" rx="2" fill="none" stroke="#f5f5f5" stroke-width="0.8" stroke-opacity="0.40"/>
+      <text x="298" y="255" fill="#f5f5f5" font-size="7" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">PROXY</text>
+      <text x="348" y="276" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" text-anchor="middle">admin 代理</text>
+      <text x="348" y="292" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">api/stander.go</text>
+      <rect x="488" y="240" width="152" height="64" rx="6" fill="#2d3142"/>
+      <rect x="488" y="240" width="152" height="64" rx="6" fill="#f5f5f5" stroke="#bfc0c0" stroke-width="1" fill-opacity="0.05"/>
+      <rect x="496" y="246" width="20" height="12" rx="2" fill="none" stroke="#bfc0c0" stroke-width="0.8"/>
+      <text x="506" y="255" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">MD</text>
+      <text x="564" y="276" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" text-anchor="middle">接口文档</text>
+      <text x="564" y="292" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">docs/api.md</text>
+      <rect x="704" y="240" width="152" height="64" rx="6" fill="#2d3142"/>
+      <rect x="704" y="240" width="152" height="64" rx="6" fill="#f5f5f5" stroke="#bfc0c0" stroke-width="1" fill-opacity="0.05"/>
+      <rect x="712" y="246" width="20" height="12" rx="2" fill="none" stroke="#bfc0c0" stroke-width="0.8"/>
+      <text x="722" y="255" fill="#bfc0c0" font-size="7" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">TS</text>
+      <text x="780" y="276" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif" text-anchor="middle">前端 action 清单</text>
+      <text x="780" y="292" fill="#bfc0c0" font-size="9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">actions.gen.ts</text>
+      <line x1="40" y1="344" x2="872" y2="344" stroke="#f5f5f5" stroke-width="0.8" stroke-opacity="0.10"/>
+      <text x="40" y="364" fill="#bfc0c0" font-size="8" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" letter-spacing="0.18em">LEGEND</text>
+      <rect x="40" y="374" width="14" height="10" rx="2" fill="#f08a59" stroke="#f08a59" stroke-width="1" fill-opacity="0.08"/>
+      <text x="60" y="384" fill="#bfc0c0" font-size="12" font-weight="500" font-family="'Geist', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">单一事实来源</text>
+      <rect x="156" y="374" width="14" height="10" rx="2" fill="#393e53" stroke="#f5f5f5" stroke-width="1"/>
+      <text x="176" y="384" fill="#bfc0c0" font-size="12" font-weight="500" font-family="'Geist', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">运行时代码</text>
+      <rect x="260" y="374" width="14" height="10" rx="2" fill="#f5f5f5" stroke="#bfc0c0" stroke-width="1" fill-opacity="0.05"/>
+      <text x="280" y="384" fill="#bfc0c0" font-size="12" font-weight="500" font-family="'Geist', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">生成文件</text>
+      <line x1="352" y1="379" x2="380" y2="379" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#api-spec-dark-arrow)"/>
+      <text x="388" y="384" fill="#bfc0c0" font-size="12" font-weight="500" font-family="'Geist', -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">派生</text>
+    </svg>
