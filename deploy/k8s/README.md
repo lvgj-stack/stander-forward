@@ -46,7 +46,18 @@ kubectl apply -k .
 kubectl -n stander-forward get pods
 ```
 
-宿主机 nginx（`sf.byte.gs` 的 80/443 server 块）：
+宿主机 nginx（k8s-01）。80 端口整体跳转 HTTPS（`/etc/nginx/sites-available/my-site`）。证书由 acme.sh 用 Cloudflare DNS 验证签发
+（`*.byte.gs`），续期不依赖 80 端口：
+
+```nginx
+server {
+    listen 80;
+    server_name sf.byte.gs;
+    return 308 https://$host$request_uri;   # 308 保留请求方法
+}
+```
+
+443 server 块（`/etc/nginx/conf.d/ssl.conf`）：
 
 ```nginx
 # agent 注册与流量上报（v1.1.0+ agent 用 -a https://sf.byte.gs 时走这里）。

@@ -95,7 +95,8 @@ location / { proxy_pass http://10.200.0.1:30080; ... }   # 原有
   阶段二切换默认值后，没手填过的用户会自动用上新默认值。
 - 阶段一默认值：`${location.hostname}:8123`。安装脚本装的还是 v1.0.3，只支持 host:port。
 - 阶段二（v1.1.0 发布、宿主机 nginx 配好之后）：页面为 `https:` 时默认值改为 `location.origin`。
-  `http://sf.byte.gs` 也能打开控制台（80 端口不跳转），但 80 端口没有配 agent 的转发，所以 http 访问时仍用 `{hostname}:8123`。
+  当时 `http://sf.byte.gs` 也能打开控制台（80 端口不跳转），而 agent 的转发只配在 443 上，所以 http 访问时仍用 `{hostname}:8123`。
+  后来 80 端口已改为 308 跳转 HTTPS（2026-12-07），生产上不会再走到这个分支；这个分支保留给本地开发和其他 http 部署。
 - `InstallGuide.vue` 和 `Profile.vue` 的 placeholder 显示默认值，命令使用 `effectiveControllerAddr`；说明文字改为「host:port 或 https 地址」。
 
 ### 安装脚本
@@ -144,6 +145,9 @@ v1.1.0 发布后，新装或升级的节点自动具备 URL 支持，参数原�
   - `/api/v1/user?Action=ListUsers` → 404（不匹配新 location，没有暴露其他接口）；
   - 控制台 `https://sf.byte.gs/` → 200。
   - 80 端口的 `http://sf.byte.gs/api/v1/node` 是 404（转发只配在 443 上），所以 http 页面不用 origin 作默认值（见 T6）。
+  - 之后 80 端口改为整体 308 跳转 HTTPS：`GET /`、`POST /api/v1/node?Action=RegisterNode` 都 308 到同路径的 https，
+    `curl -L` 跟随跳转后 POST 仍到达控制面；https 控制台、验证码、测试环境 `:8444`、`file.byte.gs`、`:8123` 网关都不受影响；
+    生产 v1.0.3 节点流量上报照常返回 200。
 - R5 / R6：`make web-check` 通过；页面待部署后验证：https 访问时，清空地址后安装命令应带 `https://sf.byte.gs`。
 - R8：**待环境验证（合并前完成）**：在测试节点执行默认安装命令（`… install.sh https://sf.byte.gs <密钥>`），
   确认 `journalctl` 中有 `stander agent v1.1.0`、注册成功、无 panic，并且控制台里该节点的流量正常增长。
