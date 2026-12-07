@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -224,7 +223,7 @@ func TestListenErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pc.Close()
-	if _, err := ListenUDP(pc.LocalAddr().String(), Direct{}, "127.0.0.1:1"); err == nil || !strings.Contains(err.Error(), "address already in use") {
+	if _, err := ListenUDP(pc.LocalAddr().String(), Direct{}, "127.0.0.1:1", nil); err == nil || !strings.Contains(err.Error(), "address already in use") {
 		t.Fatalf("ListenUDP: expected address already in use, got %v", err)
 	}
 }
@@ -241,7 +240,7 @@ func TestCloseReleasesPortAndConns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	udp, err := ListenUDP(src, up, echo)
+	udp, err := ListenUDP(src, up, echo, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +284,7 @@ func TestCloseReleasesPortAndConns(t *testing.T) {
 func TestUDPSessionIdle(t *testing.T) {
 	echo := startEcho(t)
 	src := "127.0.0.1:" + strconv.Itoa(freePort(t))
-	udp, err := listenUDP(src, Direct{}, echo, 200*time.Millisecond)
+	udp, err := listenUDP(src, Direct{}, echo, 200*time.Millisecond, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,71 +296,174 @@ func TestUDPSessionIdle(t *testing.T) {
 	waitFor(t, func() bool { return udp.sessionCount() == 0 })
 }
 
-func TestTrafficReport(t *testing.T) {
+// TCP：上行 = 客户端发出的字节，下行 = 回显；新建 / 活跃连接与建连结果都应被统计（spec 0011 R6）。
+func TestRuleStatsTCP(t *testing.T) {
 	echo := startEcho(t)
 	port := freePort(t)
-	src := startRuleOn(t, "127.0.0.1:"+strconv.Itoa(port), Direct{}, echo, TrafficCounter(int32(port)))
-	assertTCPEcho(t, src)
+	st := StatsOf(int32(port))
+	src := startRuleOn(t, "127.0.0.1:"+strconv.Itoa(port), Direct{}, echo, st)
+
+	c, err := net.DialTimeout("tcp", src, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+	if _, err := c.Write(echoMsg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(c, make([]byte, len(echoMsg))); err != nil {
+		t.Fatal(err)
+	}
+	p := st.snapshot(int32(port))
+	if p.Conns != 1 || p.DialOK != 1 || p.DialFails != 0 || p.ActiveConns != 1 {
+		t.Fatalf("conns %d dialOK %d dialFails %d active %d", p.Conns, p.DialOK, p.DialFails, p.ActiveConns)
+	}
+	// 快照清零增量，保留当前值
+	q := st.snapshot(int32(port))
+	if q.Conns != 0 || q.ActiveConns != 1 {
+		t.Fatalf("second snapshot %+v", q)
+	}
+	// 零拷贝路径按块计数，连接结束时一定计完
+	_ = c.Close()
+	waitFor(t, func() bool { return st.active.Load() == 0 })
+	up, down := p.TCPUp+q.TCPUp+st.tcpUp.Load(), p.TCPDown+q.TCPDown+st.tcpDown.Load()
+	if up != int64(len(echoMsg)) || down != int64(len(echoMsg)) {
+		t.Fatalf("up/down = %d/%d, want %d each", up, down, len(echoMsg))
+	}
+
+	// 目标不可达：记一次建连失败
+	bad := freePort(t)
+	badSt := StatsOf(int32(bad))
+	badSrc := startRuleOn(t, "127.0.0.1:"+strconv.Itoa(bad), Direct{}, "127.0.0.1:1", badSt)
+	c2, err := net.DialTimeout("tcp", badSrc, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c2.Close()
+	waitFor(t, func() bool { return badSt.dialFails.Load() == 1 })
+}
+
+// UDP：上下行与会话数应被统计（spec 0011 R5）。
+func TestRuleStatsUDP(t *testing.T) {
+	echo := startEcho(t)
+	port := freePort(t)
+	st := StatsOf(int32(port))
+	src := startRuleOn(t, "127.0.0.1:"+strconv.Itoa(port), &RelayDialer{Addr: startRelay(t, nil)}, echo, st)
+	assertUDPEcho(t, src)
+	waitFor(t, func() bool { return st.udpDown.Load() > 0 })
+	p := st.snapshot(int32(port))
+	if p.UDPUp == 0 || p.UDPUp != p.UDPDown {
+		t.Fatalf("udp up/down = %d/%d", p.UDPUp, p.UDPDown)
+	}
+	if p.UDPSessions != 1 || p.DialOK != 1 {
+		t.Fatalf("udp sessions %d dialOK %d", p.UDPSessions, p.DialOK)
+	}
+}
+
+// 上报失败时同一批次原样重试，新数据不并入该批次；成功后再快照新批次（spec 0011 R3）。
+func TestStatsReporterRetrySameBatch(t *testing.T) {
+	port := int32(freePort(t))
+	st := StatsOf(port)
+	st.AddTCP(100, 200)
 
 	var (
-		mu       sync.Mutex
-		reported int64
-		fail     = true
+		sent []StatsBatch
+		ages []time.Duration
+		fail = true
 	)
-	report := func(p int32, n int64) error {
-		if p != int32(port) {
-			return nil
-		}
-		mu.Lock()
-		defer mu.Unlock()
+	r := newStatsReporter(func(b *StatsBatch, age time.Duration) error {
+		sent = append(sent, *b)
+		ages = append(ages, age)
 		if fail {
-			fail = false
 			return errors.New("controller unavailable")
 		}
-		reported += n
 		return nil
+	}, nil)
+	now := time.Unix(1000, 0)
+	r.now = func() time.Time { return now }
+
+	r.tick() // 失败，保留 pending
+	st.AddTCP(1, 0)
+	now = now.Add(time.Minute)
+	r.tick() // 重试仍失败，不快照新数据
+	if len(sent) != 2 || sent[0].ID != sent[1].ID || ages[1] != time.Minute {
+		t.Fatalf("expected same batch retried, got %+v ages %v", sent, ages)
 	}
-	// 入口连接双向都计：发出与收到的回显各 len(msg) 字节
-	want := int64(2 * len(echoMsg))
-	waitFor(t, func() bool { // 回显读完后计数可能还在更新
-		flushTraffic(func(int32, int64) error { return errors.New("not yet") })
-		return trafficOf(int32(port)) >= want
+	if got := portOf(sent[1], port); got.TCPUp != 100 || got.TCPDown != 200 {
+		t.Fatalf("retried batch changed: %+v", got)
+	}
+	fail = false
+	now = now.Add(time.Minute)
+	r.tick() // 重试成功，紧接着发送新批次
+	if len(sent) != 4 || sent[2].ID != sent[0].ID || sent[3].ID == sent[0].ID {
+		t.Fatalf("unexpected batches %+v", sent)
+	}
+	if got := portOf(sent[3], port); got.TCPUp != 1 || got.TCPDown != 0 {
+		t.Fatalf("new batch: %+v", got)
+	}
+	if r.pending != nil {
+		t.Fatal("pending should be cleared")
+	}
+}
+
+// 控制面不支持批量上报时退回旧接口；旧接口失败的端口把流量加回计数器（spec 0011 R7）。
+func TestStatsReporterLegacyFallback(t *testing.T) {
+	ok, bad := int32(freePort(t)), int32(freePort(t))
+	StatsOf(ok).AddTCP(10, 20)
+	StatsOf(ok).AddUDP(3, 4)
+	StatsOf(bad).AddTCP(5, 0)
+
+	legacy := map[int32]int64{}
+	r := newStatsReporter(func(*StatsBatch, time.Duration) error {
+		return fmt.Errorf("wrapped: %w", ErrStatsUnsupported)
+	}, func(port int32, n int64) error {
+		if port == bad {
+			return errors.New("boom")
+		}
+		legacy[port] += n
+		return nil
 	})
-	flushTraffic(report) // 第一次失败，流量加回
-	if reported != 0 || trafficOf(int32(port)) < want {
-		t.Fatalf("failed report must keep traffic, reported %d, pending %d", reported, trafficOf(int32(port)))
+	r.tick()
+	if legacy[ok] != 37 {
+		t.Fatalf("legacy traffic = %d, want 37", legacy[ok])
 	}
-	flushTraffic(report)
-	if reported < want || trafficOf(int32(port)) != 0 {
-		t.Fatalf("reported %d (want >= %d), pending %d", reported, want, trafficOf(int32(port)))
+	if r.pending != nil {
+		t.Fatal("unsupported batch must not stay pending")
 	}
+	if got := StatsOf(bad).snapshot(bad); got.TCPUp != 5 {
+		t.Fatalf("failed legacy port must keep traffic, got %+v", got)
+	}
+	if got := StatsOf(ok).snapshot(ok); got.Bytes() != 0 {
+		t.Fatalf("reported port must be cleared, got %+v", got)
+	}
+}
+
+func portOf(b StatsBatch, port int32) PortSnapshot {
+	for _, p := range b.Ports {
+		if p.Port == port {
+			return p
+		}
+	}
+	return PortSnapshot{}
 }
 
 // ---- helpers ----
 
 var echoMsg = bytes.Repeat([]byte("stander-tcp"), 1000)
 
-func trafficOf(port int32) int64 {
-	v, ok := traffic.Load(port)
-	if !ok {
-		return 0
-	}
-	return v.(interface{ Load() int64 }).Load()
+func startRule(t testing.TB, up Upstream, target string, st *PortStats) string {
+	t.Helper()
+	return startRuleOn(t, "127.0.0.1:"+strconv.Itoa(freePort(t)), up, target, st)
 }
 
-func startRule(t testing.TB, up Upstream, target string, count func(int64)) string {
+func startRuleOn(t testing.TB, src string, up Upstream, target string, st *PortStats) string {
 	t.Helper()
-	return startRuleOn(t, "127.0.0.1:"+strconv.Itoa(freePort(t)), up, target, count)
-}
-
-func startRuleOn(t testing.TB, src string, up Upstream, target string, count func(int64)) string {
-	t.Helper()
-	tcp, err := ListenTCP(src, up, target, count)
+	tcp, err := ListenTCP(src, up, target, st)
 	if err != nil {
 		t.Fatalf("listen tcp: %v", err)
 	}
 	t.Cleanup(func() { _ = tcp.Close() })
-	udp, err := ListenUDP(src, up, target)
+	udp, err := ListenUDP(src, up, target, st)
 	if err != nil {
 		t.Fatalf("listen udp: %v", err)
 	}

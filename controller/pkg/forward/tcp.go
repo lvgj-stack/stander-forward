@@ -3,6 +3,7 @@ package forward
 import (
 	"context"
 	"net"
+	"time"
 
 	"github.com/cloudwego/hertz/pkg/common/hlog"
 )
@@ -12,20 +13,23 @@ type TCPService struct {
 	ln       net.Listener
 	upstream Upstream
 	target   string
-	count    func(int64)
+	stats    *PortStats
+	up, down func(int64)
 	ctx      context.Context
 	cancel   context.CancelFunc
 	conns    connSet
 }
 
-// ListenTCP 在 addr 上启动 TCP 转发，监听失败时同步返回错误。count 非空时统计入口连接的双向字节数。
-func ListenTCP(addr string, upstream Upstream, target string, count func(int64)) (*TCPService, error) {
+// ListenTCP 在 addr 上启动 TCP 转发，监听失败时同步返回错误。
+// stats 非空时统计上 / 下行字节、新建 / 活跃连接与连接上游的结果和耗时。
+func ListenTCP(addr string, upstream Upstream, target string, stats *PortStats) (*TCPService, error) {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &TCPService{ln: ln, upstream: upstream, target: target, count: count, ctx: ctx, cancel: cancel}
+	s := &TCPService{ln: ln, upstream: upstream, target: target, stats: stats, ctx: ctx, cancel: cancel}
+	s.up, s.down = stats.tcpCounters()
 	hlog.Infof("[forward] tcp %s -> %s via %v", ln.Addr(), target, upstreamName(upstream))
 	go serve(ln, &s.conns, s.handle)
 	return s, nil
@@ -43,7 +47,12 @@ func (s *TCPService) Close() error {
 
 func (s *TCPService) handle(conn net.Conn) {
 	defer conn.Close()
+	s.stats.AddConns(1)
+	s.stats.AddActive(1)
+	defer s.stats.AddActive(-1)
+	start := time.Now()
 	up, err := s.upstream.Dial(s.ctx, "tcp", s.target)
+	s.stats.Dialed(time.Since(start), err)
 	if err != nil {
 		hlog.Warnf("[forward] tcp %s: connect %s via %v failed: %v", s.ln.Addr(), s.target, upstreamName(s.upstream), err)
 		return
@@ -53,7 +62,7 @@ func (s *TCPService) handle(conn net.Conn) {
 		return
 	}
 	defer s.conns.remove(up)
-	pipe(conn, up, s.count)
+	pipe(conn, up, s.up, s.down)
 }
 
 func upstreamName(u Upstream) any {

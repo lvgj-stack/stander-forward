@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { h, onMounted, reactive, ref } from 'vue'
+import { h, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   NButton, NDataTable, NIcon, NInput, NInputNumber, NModal, NForm, NFormItem, NRadioGroup, NRadioButton,
   NPopconfirm, NSpace, NTooltip, NSpin, useMessage, type DataTableColumns, type FormInst,
 } from 'naive-ui'
 import { Plus, Search, Refresh, Terminal2, Pencil, Trash, Server } from '@vicons/tabler'
-import { nodeApi } from '@/api'
-import type { Chain, NodeType, StanderNode } from '@/api/types'
+import { nodeApi, statsApi } from '@/api'
+import type { Chain, NodeStatus, NodeType, StanderNode } from '@/api/types'
 import { useTable } from '@/composables/useTable'
-import { fromNow, formatTime, nodeAddress } from '@/utils/format'
+import { formatBytes, formatDuration, formatRate, fromNow, formatTime, nodeAddress } from '@/utils/format'
 import CopyText from '@/components/CopyText.vue'
 import InstallGuide from '@/components/InstallGuide.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -21,6 +21,35 @@ const filter = reactive({ name: '', type: '' as NodeType | '' })
 const { rows, loading, pagination, load, search } = useTable<StanderNode>((PageNo, PageSize) =>
   nodeApi.list({ PageNo, PageSize, NodeName: filter.name || undefined, nodeType: filter.type || undefined }),
 )
+
+/* ---------- 运行状态（spec 0011） ---------- */
+// 列表刷新时一起刷新；接口不可用（旧控制面）时退回按地址判断接入
+const status = ref(new Map<number, NodeStatus>())
+async function loadStatus() {
+  try {
+    status.value = new Map((await statsApi.nodes()).map((s) => [s.NodeId, s]))
+  } catch {
+    status.value = new Map()
+  }
+}
+watch(rows, loadStatus)
+
+function stateOf(r: StanderNode): { cls: string; text: string } {
+  const s = status.value.get(r.id)
+  if (s?.Status === 'online') return { cls: 'on', text: `在线 · 运行 ${formatDuration(s.AgentUptime)}` }
+  if (s?.Status === 'offline') return { cls: 'off', text: `离线 · ${fromNow(s.LastReportAt)}上报` }
+  if (nodeAddress(r)) return { cls: 'unknown', text: s?.LastReportAt ? `已接入 · ${fromNow(s.LastReportAt)}上报流量` : '已接入（旧版 agent 无运行指标）' }
+  return { cls: 'off', text: '等待 agent 接入' }
+}
+
+function meter(label: string, pct: number, text: string) {
+  const tone = pct >= 90 ? 'var(--alert)' : pct >= 70 ? '#ff8a3d' : 'var(--ok)'
+  return h('div', { class: 'meter' }, [
+    h('span', { class: 'meter-k' }, label),
+    h('span', { class: 'meter-bar' }, [h('i', { style: { width: `${Math.min(pct, 100)}%`, background: tone } })]),
+    h('span', { class: 'meter-v mono' }, text),
+  ])
+}
 
 /* ---------- 新增 / 编辑 ---------- */
 const formRef = ref<FormInst | null>(null)
@@ -112,10 +141,10 @@ const columns: DataTableColumns<StanderNode> = [
     minWidth: 200,
     render: (r) =>
       h('div', { style: 'display:flex;align-items:center;gap:10px' }, [
-        h('span', { class: ['status-dot', nodeAddress(r) ? 'on' : 'off'] }),
+        h('span', { class: ['status-dot', stateOf(r).cls] }),
         h('div', [
           h('div', { class: 'cell-title' }, r.nodeName || `#${r.id}`),
-          h('div', { class: 'cell-sub' }, nodeAddress(r) ? '已接入' : '等待 agent 接入'),
+          h('div', { class: 'cell-sub' }, stateOf(r).text),
         ]),
       ]),
   },
@@ -136,6 +165,38 @@ const columns: DataTableColumns<StanderNode> = [
       if (r.ipv6) items.push(h('div', [h(CopyText, { text: r.ipv6, display: r.ipv6.length > 26 ? r.ipv6.slice(0, 24) + '…' : r.ipv6 })]))
       if (!items.length && r.managerIp) items.push(h(CopyText, { text: r.managerIp }))
       return items.length ? h('div', items) : h('span', { class: 'muted' }, '—')
+    },
+  },
+  {
+    title: '负载',
+    key: 'load',
+    minWidth: 190,
+    render: (r) => {
+      const s = status.value.get(r.id)
+      if (s?.Status !== 'online') return h('span', { class: 'muted' }, '—')
+      const mem = s.MemTotal ? (s.MemUsed / s.MemTotal) * 100 : 0
+      return h(NTooltip, null, {
+        trigger: () =>
+          h('div', { style: 'min-width:170px' }, [
+            meter('CPU', s.CPUPercent, `${s.CPUPercent.toFixed(0)}%`),
+            s.MemTotal ? meter('内存', mem, `${mem.toFixed(0)}%`) : null,
+          ]),
+        default: () =>
+          `${s.CPUs} 核，load1 ${s.Load1.toFixed(2)}；内存 ${formatBytes(s.MemUsed)} / ${formatBytes(s.MemTotal)}；agent 协程 ${s.Goroutines}`,
+      })
+    },
+  },
+  {
+    title: '网卡 / 连接',
+    key: 'net',
+    minWidth: 200,
+    render: (r) => {
+      const s = status.value.get(r.id)
+      if (s?.Status !== 'online') return h('span', { class: 'muted' }, '—')
+      return h('div', { class: 'mono', style: 'font-size:12px;line-height:1.5;white-space:nowrap' }, [
+        h('div', `↓ ${formatRate(s.RxRate)} · ↑ ${formatRate(s.TxRate)}`),
+        h('div', { class: 'muted' }, `${s.ActiveConns} TCP · ${s.UDPSessions} UDP`),
+      ])
     },
   },
   {
@@ -224,7 +285,7 @@ onMounted(() => {
         :pagination="pagination"
         :row-key="(r: StanderNode) => r.id"
         :bordered="false"
-        :scroll-x="1100"
+        :scroll-x="1480"
       >
         <template #empty>
           <EmptyState :icon="Server" title="还没有节点" desc="添加一个入口或出口节点开始使用">
@@ -284,4 +345,9 @@ onMounted(() => {
 :deep(.chips) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 :deep(.chain-chip) { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 3px 10px 3px 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
 .type-card.disabled { cursor: not-allowed; opacity: 0.6; }
+:deep(.meter) { display: grid; grid-template-columns: 30px 1fr 38px; align-items: center; gap: 8px; font-size: 12px; line-height: 1.7; }
+:deep(.meter-k) { color: var(--text-3); }
+:deep(.meter-bar) { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+:deep(.meter-bar i) { display: block; height: 100%; border-radius: 3px; }
+:deep(.meter-v) { text-align: right; }
 </style>

@@ -24,8 +24,8 @@ import (
 const testServerName = "stander-relay"
 
 var (
-	reportMu sync.Mutex
-	reported = map[int32]int64{}
+	statsMu   sync.Mutex
+	portStats = map[int32]*testStats{}
 )
 
 func TestMain(m *testing.M) {
@@ -43,12 +43,7 @@ func TestMain(m *testing.M) {
 	SetTLS(TLSFiles{CertFile: certFile, KeyFile: keyFile, CAFile: certFile, ServerName: testServerName})
 	if err := Init(Options{
 		LogLevel: "error",
-		Reporter: func(port int32, traffic int64) error {
-			reportMu.Lock()
-			reported[port] += traffic
-			reportMu.Unlock()
-			return nil
-		},
+		Stats:    func(port int32) PortStats { return statsOf(port) },
 	}); err != nil {
 		panic(err)
 	}
@@ -103,19 +98,63 @@ func TestTrafficReport(t *testing.T) {
 	t.Cleanup(func() { _ = DeleteForwardRule(int32(port)) })
 
 	assertTCPEcho(t, src)
+	assertUDPEcho(t, src)
 
+	st := statsOf(int32(port))
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		reportMu.Lock()
-		n := reported[int32(port)]
-		reportMu.Unlock()
-		if n > 0 {
+		if s := st.get(); s.tcpUp > 0 && s.tcpDown > 0 && s.udpUp > 0 && s.udpDown > 0 && s.conns > 0 {
 			return
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	t.Fatalf("no traffic reported for port %d", port)
+	t.Fatalf("stats not observed for port %d: %+v", port, st.get())
 }
+
+// testStats 记录 observer 汇入的统计。
+type testStats struct {
+	mu sync.Mutex
+	v  statVals
+}
+
+type statVals struct {
+	tcpUp, tcpDown, udpUp, udpDown, conns int64
+	fails, active, sessions               int64
+}
+
+func statsOf(port int32) *testStats {
+	statsMu.Lock()
+	defer statsMu.Unlock()
+	if portStats[port] == nil {
+		portStats[port] = &testStats{}
+	}
+	return portStats[port]
+}
+
+func (s *testStats) get() statVals {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.v
+}
+
+func (s *testStats) do(f func(v *statVals)) {
+	s.mu.Lock()
+	f(&s.v)
+	s.mu.Unlock()
+}
+
+func (s *testStats) AddTCP(up, down int64) {
+	s.do(func(v *statVals) { v.tcpUp, v.tcpDown = v.tcpUp+up, v.tcpDown+down })
+}
+
+func (s *testStats) AddUDP(up, down int64) {
+	s.do(func(v *statVals) { v.udpUp, v.udpDown = v.udpUp+up, v.udpDown+down })
+}
+
+func (s *testStats) AddConns(n int64)       { s.do(func(v *statVals) { v.conns += n }) }
+func (s *testStats) AddDialFails(n int64)   { s.do(func(v *statVals) { v.fails += n }) }
+func (s *testStats) SetActive(n int64)      { s.do(func(v *statVals) { v.active = n }) }
+func (s *testStats) SetUDPSessions(n int64) { s.do(func(v *statVals) { v.sessions = n }) }
 
 func TestDeleteForwardRuleReleasesPort(t *testing.T) {
 	echo := startEcho(t)

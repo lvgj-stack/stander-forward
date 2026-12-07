@@ -160,7 +160,7 @@ func buildNative(pool bool) func(t *testing.T, mode, target string, oneWay time.
 				up = &RelayDialer{Addr: relay, TLS: testTLS.Client}
 			}
 		}
-		return startRuleOn(t, src, up, target, TrafficCounter(int32(port)))
+		return startRuleOn(t, src, up, target, StatsOf(int32(port)))
 	}
 }
 

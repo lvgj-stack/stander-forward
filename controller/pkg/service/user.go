@@ -32,6 +32,8 @@ func getUserPlanInfo(ctx context.Context, _ *app.RequestContext, r *req.GetUserP
 		ResetTrafficTime: time.Now(),
 		PlanTraffic:      int32(user.TrafficPlan.TotalTraffic / gb),
 		UsedTraffic:      int32(usedTrafficGB(*user.ID)),
+		PlanBytes:        user.TrafficPlan.TotalTraffic,
+		UsedBytes:        usedTrafficBytes(*user.ID),
 		PlanName:         "测试套餐",
 	}
 	if user.ExpirationTime != nil {
@@ -44,7 +46,7 @@ func getUserPlanInfo(ctx context.Context, _ *app.RequestContext, r *req.GetUserP
 		res.PlanName = *user.TrafficPlan.PlanName
 	}
 	for _, d := range daily {
-		res.DailyTraffics = append(res.DailyTraffics, resp.DailyTraffic{Date: d.Date, Traffic: int32(d.TotalTraffic / gb)})
+		res.DailyTraffics = append(res.DailyTraffics, resp.DailyTraffic{Date: d.Date, Traffic: int32(d.TotalTraffic / gb), Bytes: d.TotalTraffic})
 	}
 	return res, nil
 }
@@ -69,7 +71,7 @@ func listUsers(ctx context.Context, _ *app.RequestContext, r *req.ListUsersReq) 
 	items := make([]*resp.UserTo, 0, len(users))
 	for _, user := range users {
 		user.Password = nil // 不把密码哈希返回给前端
-		items = append(items, &resp.UserTo{User: user, UsedTraffic: usedTrafficGB(*user.ID)})
+		items = append(items, &resp.UserTo{User: user, UsedTraffic: usedTrafficGB(*user.ID), UsedBytes: usedTrafficBytes(*user.ID)})
 	}
 	return &resp.ListUsersResp{PageSize: r.PageSize, PageNumber: r.PageNo, TotalCount: count, Users: items}, nil
 }

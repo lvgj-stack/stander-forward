@@ -288,7 +288,7 @@ func BenchmarkUDP(b *testing.B) {
 	} {
 		b.Run(name, func(b *testing.B) {
 			src := "127.0.0.1:" + strconv.Itoa(freePort(b))
-			u, err := ListenUDP(src, up(), echo)
+			u, err := ListenUDP(src, up(), echo, nil)
 			if err != nil {
 				b.Fatal(err)
 			}

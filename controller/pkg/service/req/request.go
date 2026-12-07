@@ -186,3 +186,51 @@ type AssociatePlanReq struct {
 	UserId int32 `json:"userId"`
 	PlanId int64 `json:"planId"`
 }
+
+// ReportStatsReq 是 agent 一个统计周期的批量上报（spec 0011）。
+type ReportStatsReq struct {
+	BatchID string          `json:"BatchID,required"` // 重试时不变，控制面据此去重
+	Age     int64           `json:"Age"`              // 批次快照到本次发送经过的秒数（重试时 > 0）
+	Period  int64           `json:"Period"`           // 统计周期（秒）
+	Rules   []RulePortStats `json:"Rules"`
+	Node    *NodeSysStats   `json:"Node"`
+}
+
+// RulePortStats 是一个规则端口在本周期的统计：字节 / 连接 / 建连为增量，ActiveConns / UDPSessions 为当前值。
+// 上行 = 客户端 → 目标，下行 = 目标 → 客户端。
+type RulePortStats struct {
+	Port        int32 `json:"Port"`
+	TCPUp       int64 `json:"TCPUp"`
+	TCPDown     int64 `json:"TCPDown"`
+	UDPUp       int64 `json:"UDPUp"`
+	UDPDown     int64 `json:"UDPDown"`
+	Conns       int64 `json:"Conns"`      // 新建 TCP 连接
+	DialOK      int64 `json:"DialOK"`     // 连接上游成功（TCP 连接 + UDP 会话）
+	DialFails   int64 `json:"DialFails"`  // 连接上游失败
+	DialMillis  int64 `json:"DialMillis"` // 成功建连耗时之和（毫秒）
+	ActiveConns int64 `json:"ActiveConns"`
+	UDPSessions int64 `json:"UDPSessions"`
+}
+
+// NodeSysStats 是 agent 所在节点的运行指标，不支持的项为 0。
+type NodeSysStats struct {
+	Uptime     int64   `json:"Uptime"` // agent 进程运行秒数
+	CPUs       int     `json:"CPUs"`
+	CPUPercent float64 `json:"CPUPercent"`
+	Load1      float64 `json:"Load1"`
+	MemTotal   int64   `json:"MemTotal"`
+	MemUsed    int64   `json:"MemUsed"`
+	NetRx      int64   `json:"NetRx"` // 网卡累计接收字节
+	NetTx      int64   `json:"NetTx"`
+	Goroutines int     `json:"Goroutines"`
+}
+
+type GetTrafficSeriesReq struct {
+	RuleId int64 `json:"RuleId"` // 非 0 时只看该规则
+	NodeId int64 `json:"NodeId"` // 非 0 时只看该入口节点上的规则
+	Hours  int   `json:"Hours"`  // 最近几小时，默认 24，最多 744（31 天）
+}
+
+type ListRuleStatsReq struct {
+	Hours int `json:"Hours"` // 汇总最近几小时，默认 24，最多 744
+}

@@ -112,13 +112,41 @@ const handlers = {
   user: {
     GetUserPlanInfo: (b) => {
       const u = users.find((x) => x.id === b.UserId); const p = plans.find((x) => x.id === u.planId)
-      return { Username: u.username, ExpirationTime: u.expirationTime || '0001-01-01T00:00:00Z', ResetTrafficTime: iso(18 * DAY), PlanTraffic: p.totalTraffic / GB, UsedTraffic: u.used, PlanName: p.planName,
-        DailyTraffics: Array.from({ length: 30 }, (_, i) => ({ Date: iso(-i * DAY), Traffic: Math.round(8 + 10 * Math.sin(i / 3) + Math.random() * 8 + (i % 7 === 5 ? 12 : 0)) })) }
+      const daily = Array.from({ length: 30 }, (_, i) => ({ Date: iso(-i * DAY), Bytes: Math.round((8 + 10 * Math.sin(i / 3) + Math.random() * 8 + (i % 7 === 5 ? 12 : 0)) * GB * (i === 0 ? 0.37 : 1)) }))
+      return { Username: u.username, ExpirationTime: u.expirationTime || '0001-01-01T00:00:00Z', ResetTrafficTime: iso(18 * DAY), PlanTraffic: p.totalTraffic / GB, UsedTraffic: Math.floor(u.used), PlanBytes: p.totalTraffic, UsedBytes: Math.round(u.used * GB), PlanName: p.planName,
+        DailyTraffics: daily.map((d) => ({ ...d, Traffic: Math.floor(d.Bytes / GB) })) }
     },
-    ListUsers: () => ({ pageData: users.map((u) => ({ id: u.id, username: u.username, planId: u.planId, expirationTime: u.expirationTime, traffic_plan: plans.find((p) => p.id === u.planId), UsedTraffic: u.used })), total: users.length }),
+    ListUsers: () => ({ pageData: users.map((u) => ({ id: u.id, username: u.username, planId: u.planId, expirationTime: u.expirationTime, traffic_plan: plans.find((p) => p.id === u.planId), UsedTraffic: Math.floor(u.used), UsedBytes: Math.round(u.used * GB) })), total: users.length }),
     EditUser: (b) => { users.find((u) => u.id === b.ID).expirationTime = b.ExpirationTime; return null },
   },
   plan: { ListPlans: () => ({ Plans: plans, TotalCount: plans.length }) },
+  // 流量统计与运行指标（spec 0011）
+  stats: {
+    GetTrafficSeries: (b) => {
+      const hours = b.Hours || 24
+      const MB = 1024 ** 2
+      const top = new Date(now); top.setMinutes(0, 0, 0)
+      return Array.from({ length: hours }, (_, i) => {
+        const t = new Date(top.getTime() - (hours - 1 - i) * 3600000)
+        const h = t.getHours()
+        const load = 0.25 + 0.75 * Math.max(0, Math.sin(((h - 6) / 24) * Math.PI * 2)) + Math.random() * 0.15
+        const up = Math.round(load * 180 * MB), down = Math.round(load * 1400 * MB)
+        const legacy = i % 9 === 4 ? Math.round(120 * MB) : 0
+        const conns = Math.round(load * 900 + Math.random() * 60)
+        return { Time: t.toISOString(), Up: up, Down: down, Raw: up + down + legacy, Billed: Math.round((up + down + legacy) * 1.3), Conns: conns, DialFails: Math.round(conns * (h === 3 ? 0.09 : 0.006)), AvgDialMs: 18 + Math.round(Math.random() * 30) }
+      })
+    },
+    ListRuleStats: () => rules.map((r, i) => {
+      const up = Math.round((r.traffic / 40) * 0.12), down = Math.round((r.traffic / 40) * 0.88)
+      return { RuleId: r.id, Up: up, Down: down, Raw: up + down, Billed: up + down, Conns: 1200 - i * 180, DialFails: i === 3 ? 140 : 3 * i, AvgDialMs: 20 + i * 11, PeakConns: 64 - i * 9, ActiveConns: i === 2 ? 0 : 24 - i * 4, UDPSessions: i === 0 ? 6 : 0, UpRate: 52000 - i * 9000, DownRate: 410000 - i * 70000, UpdatedAt: iso(-25000) }
+    }),
+    ListNodeStatus: () => nodes.map((n, i) => {
+      if (i === 4) return { NodeId: n.id, Status: 'unknown' }
+      if (i === 1) return { NodeId: n.id, Status: 'unknown', LastReportAt: iso(-90000) }
+      if (i === 3) return { NodeId: n.id, Status: 'offline', LastReportAt: iso(-26 * 60000), CPUs: 2 }
+      return { NodeId: n.id, Status: 'online', LastReportAt: iso(-20000), AgentUptime: 86400 * (i + 2) + 7200, CPUs: 2 + i * 2, CPUPercent: [23.4, 0, 78.2][i], Load1: [0.41, 0, 2.7][i], MemTotal: 2 * GB * (i + 1), MemUsed: 1.1 * GB * (i + 1), RxRate: [6.2e6, 0, 1.8e7][i], TxRate: [5.9e6, 0, 1.7e7][i], ActiveConns: [42, 0, 131][i], UDPSessions: [6, 0, 0][i], Goroutines: 180 + i * 40 }
+    }),
+  },
 }
 
 const CAPTCHA = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#f1f5f9"/><text x="60" y="27" font-family="monospace" font-size="22" text-anchor="middle" fill="#334155" letter-spacing="6">8K2M</text></svg>'

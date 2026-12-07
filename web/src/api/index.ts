@@ -1,7 +1,7 @@
 import { http, instance } from './http'
 import type {
-  AdminUser, Chain, ChainGroup, ChainGroupMember, PageData, PlanInfo, Role, Rule,
-  StanderNode, StanderUser, TestRuleResult, TrafficPlan, UserDetail, NodeType,
+  AdminUser, Chain, ChainGroup, ChainGroupMember, NodeStatus, PageData, PlanInfo, Role, Rule, RuleStats,
+  StanderNode, StanderUser, TestRuleResult, TrafficPlan, TrafficPoint, UserDetail, NodeType,
 } from './types'
 
 export const authApi = {
@@ -88,4 +88,15 @@ export const planApi = {
     http.action<{ Plans: { id: number; planName?: string; totalTraffic: number; period?: number }[] | null; TotalCount: number }>(
       'plan', 'ListPlans', {},
     ).then((r) => (r?.Plans ?? []) as TrafficPlan[]),
+}
+
+/** 流量统计与运行指标（spec 0011） */
+export const statsApi = {
+  /** 最近 Hours 小时逐小时序列（缺失补 0），可按规则或入口节点过滤 */
+  series: (body: { RuleId?: number; NodeId?: number; Hours?: number } = {}) =>
+    http.action<TrafficPoint[] | null>('stats', 'GetTrafficSeries', body).then((r) => r ?? []),
+  /** 可见规则最近 Hours 小时汇总与实时状态 */
+  rules: (Hours = 24) => http.action<RuleStats[] | null>('stats', 'ListRuleStats', { Hours }).then((r) => r ?? []),
+  /** 可见节点的在线状态与运行指标 */
+  nodes: () => http.action<NodeStatus[] | null>('stats', 'ListNodeStatus', {}).then((r) => r ?? []),
 }
