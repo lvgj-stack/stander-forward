@@ -163,7 +163,7 @@ const show = ref(false)
 const saving = ref(false)
 const editing = ref<Rule | null>(null)
 const formRef = ref<FormInst | null>(null)
-// 规则可以建在入口节点上，也可以建在出口节点上（仅直连，历史上一直支持），所以取全部节点
+// 规则可以建在入口节点上，也可以建在出口节点上（同样可选直连或隧道），所以取全部节点
 const ruleNodes = ref<StanderNode[]>([])
 const nodeChains = ref<Chain[]>([])
 const chainsLoading = ref(false)
@@ -197,20 +197,17 @@ const nodeOption = (n: StanderNode): SelectOption => ({
 const ruleNodeOptions = computed<SelectOption[]>(() =>
   [
     { type: 'group', label: '入口节点', key: 'inbound', children: ruleNodes.value.filter((n) => n.nodeType !== 'outbound').map(nodeOption) },
-    { type: 'group', label: '出口节点 · 仅直连', key: 'outbound', children: ruleNodes.value.filter((n) => n.nodeType === 'outbound').map(nodeOption) },
+    { type: 'group', label: '出口节点', key: 'outbound', children: ruleNodes.value.filter((n) => n.nodeType === 'outbound').map(nodeOption) },
   ].filter((g) => g.children.length),
 )
 const selectedNode = computed(() => ruleNodes.value.find((n) => n.id === form.NodeId))
-/** 出口节点上的规则只做直连：不拉隧道，隧道固定为「不使用」 */
-const onExitNode = computed(() => selectedNode.value?.nodeType === 'outbound')
-const chainOptions = computed<SelectOption[]>(() =>
-  onExitNode.value
-    ? [{ label: '不使用隧道（出口节点仅支持直连）', value: 0 }]
-    : [
-        { label: '不使用隧道（入口直连目标）', value: 0, disabled: !!editing.value },
-        ...nodeChains.value.map((c) => ({ label: `${c.chainName} · ${c.protocol} · ${c.node?.nodeName ?? ''}`, value: c.id })),
-      ],
-)
+const chainOptions = computed<SelectOption[]>(() => [
+  { label: '不使用隧道（直连目标）', value: 0, disabled: !!editing.value },
+  ...nodeChains.value
+    // 隧道落在规则所在节点上等于绕回自己，不提供（编辑时保留规则当前的隧道）
+    .filter((c) => c.nodeId !== form.NodeId || c.id === editing.value?.chainId)
+    .map((c) => ({ label: `${c.chainName} · ${c.protocol} · ${c.node?.nodeName ?? ''}`, value: c.id })),
+])
 const selectedChain = computed(() => nodeChains.value.find((c) => c.id === form.ChainId))
 
 watch(
@@ -218,7 +215,7 @@ watch(
   async (id) => {
     nodeChains.value = []
     if (!editing.value) form.ChainId = 0 // 换了节点，之前选的隧道不一定还可用
-    if (!id || onExitNode.value) return
+    if (!id) return
     chainsLoading.value = true
     try {
       nodeChains.value = (await nodeApi.chains(id)) || []
@@ -519,7 +516,7 @@ onMounted(() => {
           </NFormItem>
         </div>
         <NFormItem label="中转隧道">
-          <NSelect v-model:value="form.ChainId" :options="chainOptions" :loading="chainsLoading" :disabled="!form.NodeId || onExitNode" placeholder="先选择入口节点" />
+          <NSelect v-model:value="form.ChainId" :options="chainOptions" :loading="chainsLoading" :disabled="!form.NodeId" placeholder="先选择入口节点" />
         </NFormItem>
         <NFormItem label="目标地址" path="RemoteAddr">
           <NInput v-model:value="form.RemoteAddr" placeholder="例如 203.0.113.8:443 或 example.com:443" class="mono" />
