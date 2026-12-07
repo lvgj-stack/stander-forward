@@ -20,6 +20,9 @@ spec:
           image: ghcr.io/lvgj-stack/stander-forward:latest
           imagePullPolicy: Always
           args: ["-c", "/etc/stander/stander.yaml"]
+          env:
+            # 老控制面一直以 UTC 运行，库里 DATETIME 按 UTC 存储（DSN 使用 loc=Local），必须保持一致
+            - { name: TZ, value: UTC }
           ports:
             - { name: http, containerPort: 8123 }
           volumeMounts:

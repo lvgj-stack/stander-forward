@@ -56,14 +56,15 @@ async function load() {
   planLoading.value = true
   const tasks = [
     ruleApi.list({ PageNo: -1, OrderBy: 'traffic' }).then((r) => {
-      counts.value.rules = Number(r.total)
       const all = r.pageData || []
+      // PageNo=-1 时后端 total 不可靠（会带上负 offset），直接用返回条数
+      counts.value.rules = all.length
       totalTraffic.value = all.reduce((s, x) => s + (x.traffic || 0), 0)
       topRules.value = [...all].sort((a, b) => (b.traffic || 0) - (a.traffic || 0)).slice(0, 6)
     }),
     nodeApi.list({ PageNo: -1 }).then((r) => {
-      counts.value.nodes = Number(r.total)
       nodes.value = r.pageData || []
+      counts.value.nodes = nodes.value.length
     }),
     chainApi.list({ PageNo: 1, PageSize: 1 }).then((r) => (counts.value.chains = Number(r.total))),
   ]
