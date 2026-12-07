@@ -61,7 +61,7 @@ var Actions = []Action{
 	// ---- rule ----
 	{Group: "rule", Name: "ListRules", From: Web, Req: req.ListRuleReq{}, Resp: resp.ListRuleResp{},
 		View: Page("Rules", "TotalCount"),
-		Doc:  "分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）组合筛选，零值不筛。"},
+		Doc:  "分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）组合筛选，零值不筛。OrderBy 为 range_traffic 时按 [From, To) 时间段内的计费流量排序（时间段规则同 stats/GetTrafficSeries，都为 0 时为最近 24 小时）。"},
 	{Group: "rule", Name: "AddRule", From: Web, Req: req.AddRuleReq{}, Resp: resp.AddRuleResp{},
 		Doc: "新建转发规则：先下发到入口节点 agent，成功后落库。"},
 	{Group: "rule", Name: "ModifyRule", From: Web, Req: req.ModifyRuleReq{}, Resp: resp.ModifyRuleResp{},

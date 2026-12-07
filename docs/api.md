@@ -34,7 +34,7 @@
 | chain-group | [ListChainGroups](#listchaingroups-controller) | web → controller | `{pageData: Result.ChainGroups, total: 0}` | 列出中转链组（仅超级管理员可见）。 |
 | chain-group | [AddChainGroup](#addchaingroup-controller) | web → controller | `Result` | 用若干中转链创建一个中转链组。 |
 | chain-group | [DeleteChainGroup](#deletechaingroup-controller) | web → controller | `Result` | 删除中转链组。 |
-| rule | [ListRules](#listrules-controller) | web → controller | `{pageData: Result.Rules, total: Result.TotalCount}` | 分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）组合筛选，零值不筛。 |
+| rule | [ListRules](#listrules-controller) | web → controller | `{pageData: Result.Rules, total: Result.TotalCount}` | 分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）组合筛选，零值不筛。OrderBy 为 range_traffic 时按 [From, To) 时间段内的计费流量排序（时间段规则同 stats/GetTrafficSeries，都为 0 时为最近 24 小时）。 |
 | rule | [AddRule](#addrule-controller) | web → controller | `Result` | 新建转发规则：先下发到入口节点 agent，成功后落库。 |
 | rule | [ModifyRule](#modifyrule-controller) | web → controller | `Result` | 修改转发规则；端口 / 目标 / 中转链变化时重新下发到 agent。 |
 | rule | [DeleteRule](#deleterule-controller) | web → controller | `Result` | 删除转发规则；agent 不可达（connection refused）时仍删除记录。 |
@@ -409,7 +409,7 @@ agent：关闭 Port 上的中转监听。
 
 `POST /api/v1/rule?Action=ListRules` · web → controller
 
-分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）组合筛选，零值不筛。
+分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）组合筛选，零值不筛。OrderBy 为 range_traffic 时按 [From, To) 时间段内的计费流量排序（时间段规则同 stats/GetTrafficSeries，都为 0 时为最近 24 小时）。
 
 前端返回：`{pageData: Result.Rules, total: Result.TotalCount}`
 
@@ -427,6 +427,8 @@ agent：关闭 Port 上的中转监听。
 | `ListenPort` | `int32` |  |
 | `RemoteAddr` | `string` |  |
 | `UserId` | `int32` |  |
+| `From` | `int64` |  |
+| `To` | `int64` |  |
 
 **响应 Result** `resp.ListRuleResp`
 

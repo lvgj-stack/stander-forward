@@ -67,9 +67,14 @@ export const chainGroupApi = {
 
 /** ListRules 的 ChainId 特殊值：只看直连（不经隧道）的规则 */
 export const RULE_DIRECT = -1
+/** ListRules 的 OrderBy 特殊值：按 [From, To) 时间段内的计费流量排序（spec 0018） */
+export const RULE_ORDER_RANGE_TRAFFIC = 'range_traffic'
 
 export const ruleApi = {
-  /** 筛选字段零值不筛；ChainId 为 RULE_DIRECT（-1）时只看直连；UserId 仅超级管理员生效（spec 0014） */
+  /**
+   * 筛选字段零值不筛；ChainId 为 RULE_DIRECT（-1）时只看直连；UserId 仅超级管理员生效（spec 0014）。
+   * OrderBy 为 RULE_ORDER_RANGE_TRAFFIC 时按 [From, To)（Unix 秒，规则同 statsApi.series）的计费流量排序（spec 0018）
+   */
   list: (
     body: {
       PageNo?: number
@@ -82,6 +87,8 @@ export const ruleApi = {
       ListenPort?: number
       RemoteAddr?: string
       UserId?: number
+      From?: number
+      To?: number
     } = {},
   ) => http.action<PageData<Rule>>('rule', 'ListRules', body),
   add: (body: { RuleName: string; ListenPort: number; RemoteAddr: string; NodeId: number; ChainId?: number; ChainType?: string }) =>

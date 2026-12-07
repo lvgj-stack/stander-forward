@@ -101,10 +101,17 @@ type ListRuleReq struct {
 	ListenPort int32  `json:"ListenPort,omitempty"` // 监听端口，精确匹配
 	RemoteAddr string `json:"RemoteAddr,omitempty"` // 目标地址，包含匹配
 	UserId     int32  `json:"UserId,omitempty"`     // 所属用户，仅超级管理员生效
+
+	// 按时间段流量排序（spec 0018）：仅 OrderBy 为 ListRuleOrderRangeTraffic 时生效，规则同 GetTrafficSeriesReq。
+	From int64 `json:"From,omitempty"` // 起点（Unix 秒，含），向下取整到整点；From、To 都为 0 时为最近 24 小时
+	To   int64 `json:"To,omitempty"`   // 终点（Unix 秒，不含），向上取整到整点；0 或晚于当前小时末尾时取当前小时末尾
 }
 
 // ListRuleDirect 是 ListRuleReq.ChainId 的特殊值：只看直连规则。
 const ListRuleDirect int64 = -1
+
+// ListRuleOrderRangeTraffic 是 ListRuleReq.OrderBy 的特殊值：按 [From, To) 时间段内的计费流量排序（spec 0018）。
+const ListRuleOrderRangeTraffic = "range_traffic"
 
 type ModifyRuleReq struct {
 	ID int64 `json:"ID,required"`
