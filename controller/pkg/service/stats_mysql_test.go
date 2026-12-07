@@ -180,3 +180,130 @@ func TestMySQLStats(t *testing.T) {
 		t.Fatalf("hourly rows after cleanup = %d", n)
 	}
 }
+
+// TestMySQLTrafficRange 验证按时间段 / 入口节点查询（spec 0015）。
+func TestMySQLTrafficRange(t *testing.T) {
+	setupMySQL(t)
+	ctx := context.Background()
+	db := model.GetDb()
+
+	nodeA := &entity.Node{NodeName: ptr("a"), Key: ptr("k-a"), Rate: 1}
+	nodeB := &entity.Node{NodeName: ptr("b"), Key: ptr("k-b"), Rate: 1}
+	db.Create(nodeA)
+	db.Create(nodeB)
+	rA1 := &entity.Rule{RuleName: ptr("a1"), NodeID: &nodeA.ID, ListenPort: ptr(int32(8000)), UserID: ptr(int32(3))}
+	rA2 := &entity.Rule{RuleName: ptr("a2"), NodeID: &nodeA.ID, ListenPort: ptr(int32(8001)), UserID: ptr(int32(4))}
+	rB1 := &entity.Rule{RuleName: ptr("b1"), NodeID: &nodeB.ID, ListenPort: ptr(int32(8000)), UserID: ptr(int32(3))}
+	for _, r := range []*entity.Rule{rA1, rA2, rB1} {
+		if err := db.Create(r).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	const deletedRule = 99999 // 已删除的规则：小时表里还有数据，rules 表里没有
+
+	d1 := dayOf(time.Now()).AddDate(0, 0, -2)
+	d2 := d1.AddDate(0, 0, 1)
+	insert := func(ruleID, nodeID int64, userID int32, hour time.Time, raw int64) {
+		t.Helper()
+		err := db.Exec(`INSERT INTO rule_traffic_hourly (rule_id, hour, node_id, user_id, up_bytes, down_bytes, raw_bytes, billed_bytes, conns)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`, ruleID, hour, nodeID, userID, raw/2, raw-raw/2, raw, raw*2).Error
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(rA1.ID, nodeA.ID, 3, d1.Add(-time.Hour), 5000) // 前一天最后一小时：不计入 d1
+	insert(rA1.ID, nodeA.ID, 3, d1, 100)
+	insert(rA1.ID, nodeA.ID, 3, d1.Add(23*time.Hour), 10)
+	insert(rA1.ID, nodeA.ID, 3, d2, 1000) // To 所在整点：不计入 d1
+	insert(rA2.ID, nodeA.ID, 4, d1.Add(5*time.Hour), 200)
+	insert(rB1.ID, nodeB.ID, 3, d1.Add(6*time.Hour), 300)
+	insert(deletedRule, nodeA.ID, 3, d1.Add(7*time.Hour), 7)
+
+	admin, user3 := webCtx(1, common.SUPER_ADMIN), webCtx(3, "USER")
+	day1 := func(r req.GetTrafficSeriesReq) req.GetTrafficSeriesReq {
+		r.From, r.To = d1.Unix(), d2.Unix()
+		return r
+	}
+	sumRaw := func(c *app.RequestContext, r req.GetTrafficSeriesReq) (int64, []int64) {
+		t.Helper()
+		out, err := getTrafficSeries(ctx, c, &r)
+		if err != nil {
+			t.Fatalf("%+v: %v", r, err)
+		}
+		var sum int64
+		raws := make([]int64, len(out.Points))
+		for i, p := range out.Points {
+			sum += p.Raw
+			raws[i] = p.Raw
+		}
+		return sum, raws
+	}
+
+	// R1 / R3：一天 24 个点，首尾整点在区间内，前一天与 To 所在整点不计入
+	sum, raws := sumRaw(admin, day1(req.GetTrafficSeriesReq{}))
+	if len(raws) != 24 || raws[0] != 100 || raws[23] != 10 || raws[5] != 200 || sum != 617 {
+		t.Fatalf("admin day1 = %d %v", sum, raws)
+	}
+	for _, c := range []struct {
+		name string
+		ctx  *app.RequestContext
+		r    req.GetTrafficSeriesReq
+		want int64
+	}{
+		{"admin node A (incl. deleted rule)", admin, day1(req.GetTrafficSeriesReq{NodeId: nodeA.ID}), 317},
+		{"admin node B", admin, day1(req.GetTrafficSeriesReq{NodeId: nodeB.ID}), 300},
+		{"admin rule a1", admin, day1(req.GetTrafficSeriesReq{RuleId: rA1.ID}), 110},
+		{"user3 all", user3, day1(req.GetTrafficSeriesReq{}), 417},
+		{"user3 node A", user3, day1(req.GetTrafficSeriesReq{NodeId: nodeA.ID}), 117},
+		{"from only runs to now", admin, req.GetTrafficSeriesReq{From: d1.Unix()}, 1617},
+		{"unaligned to ceils", admin, req.GetTrafficSeriesReq{From: d1.Unix(), To: d1.Add(30 * time.Minute).Unix()}, 100},
+		{"hours ignored with from", admin, day1(req.GetTrafficSeriesReq{Hours: 1}), 617},
+	} {
+		if got, _ := sumRaw(c.ctx, c.r); got != c.want {
+			t.Errorf("%s: raw = %d, want %d", c.name, got, c.want)
+		}
+	}
+	if _, err := getTrafficSeries(ctx, user3, &req.GetTrafficSeriesReq{RuleId: rA2.ID, From: d1.Unix(), To: d2.Unix()}); err != permissionDenyError {
+		t.Fatalf("expected permission denied, got %v", err)
+	}
+	if _, err := getTrafficSeries(ctx, admin, &req.GetTrafficSeriesReq{From: d2.Unix(), To: d1.Unix()}); err != errBadRange {
+		t.Fatalf("expected bad range, got %v", err)
+	}
+
+	// R4：按规则汇总支持时间段与入口过滤；已删除规则不在列表里（前端用差额行补）
+	ruleRaw := func(c *app.RequestContext, r req.ListRuleStatsReq) map[int64]int64 {
+		t.Helper()
+		out, err := listRuleStats(ctx, c, &r)
+		if err != nil {
+			t.Fatalf("%+v: %v", r, err)
+		}
+		m := map[int64]int64{}
+		for _, vo := range out.Rules {
+			m[vo.RuleId] = vo.Raw
+		}
+		return m
+	}
+	eq := func(name string, got, want map[int64]int64) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Errorf("%s: %v, want %v", name, got, want)
+			return
+		}
+		for k, v := range want {
+			if got[k] != v {
+				t.Errorf("%s: %v, want %v", name, got, want)
+				return
+			}
+		}
+	}
+	eq("admin node A day1", ruleRaw(admin, req.ListRuleStatsReq{NodeId: nodeA.ID, From: d1.Unix(), To: d2.Unix()}),
+		map[int64]int64{rA1.ID: 110, rA2.ID: 200})
+	eq("user3 node A day1", ruleRaw(user3, req.ListRuleStatsReq{NodeId: nodeA.ID, From: d1.Unix(), To: d2.Unix()}),
+		map[int64]int64{rA1.ID: 110})
+	eq("admin two days", ruleRaw(admin, req.ListRuleStatsReq{From: d1.Unix(), To: d2.AddDate(0, 0, 1).Unix()}),
+		map[int64]int64{rA1.ID: 1110, rA2.ID: 200, rB1.ID: 300})
+	eq("admin node B default hours", ruleRaw(admin, req.ListRuleStatsReq{NodeId: nodeB.ID}), map[int64]int64{rB1.ID: 0})
+	if _, err := listRuleStats(ctx, admin, &req.ListRuleStatsReq{To: d2.Unix()}); err != errBadRange {
+		t.Fatalf("expected bad range, got %v", err)
+	}
+}

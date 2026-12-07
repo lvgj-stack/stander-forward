@@ -244,9 +244,14 @@ type NodeSysStats struct {
 type GetTrafficSeriesReq struct {
 	RuleId int64 `json:"RuleId"` // 非 0 时只看该规则
 	NodeId int64 `json:"NodeId"` // 非 0 时只看该入口节点上的规则
-	Hours  int   `json:"Hours"`  // 最近几小时，默认 24，最多 744（31 天）
+	Hours  int   `json:"Hours"`  // 最近几小时，默认 24，最多 744（31 天）；From > 0 时忽略
+	From   int64 `json:"From"`   // 时间段起点（Unix 秒，含），向下取整到整点；0 表示按 Hours
+	To     int64 `json:"To"`     // 时间段终点（Unix 秒，不含），向上取整到整点；0 或晚于当前小时末尾时取当前小时末尾
 }
 
 type ListRuleStatsReq struct {
-	Hours int `json:"Hours"` // 汇总最近几小时，默认 24，最多 744
+	Hours  int   `json:"Hours"`  // 汇总最近几小时，默认 24，最多 744；From > 0 时忽略
+	NodeId int64 `json:"NodeId"` // 非 0 时只返回入口为该节点的规则
+	From   int64 `json:"From"`   // 同 GetTrafficSeriesReq
+	To     int64 `json:"To"`
 }
