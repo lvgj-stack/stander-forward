@@ -1,0 +1,278 @@
+<script setup lang="ts">
+import { h, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import {
+  NButton, NDataTable, NIcon, NInput, NInputNumber, NModal, NForm, NFormItem, NRadioGroup, NRadioButton, NTag,
+  NPopconfirm, NSpace, NTooltip, NSpin, useMessage, type DataTableColumns, type FormInst,
+} from 'naive-ui'
+import { Plus, Search, Refresh, Terminal2, Pencil, Trash, Server } from '@vicons/tabler'
+import { nodeApi } from '@/api'
+import type { Chain, NodeType, StanderNode } from '@/api/types'
+import { useTable } from '@/composables/useTable'
+import { fromNow, formatTime, nodeAddress } from '@/utils/format'
+import CopyText from '@/components/CopyText.vue'
+import InstallGuide from '@/components/InstallGuide.vue'
+import EmptyState from '@/components/EmptyState.vue'
+
+const message = useMessage()
+const route = useRoute()
+const filter = reactive({ name: '', type: '' as NodeType | '' })
+
+const { rows, loading, pagination, load, search } = useTable<StanderNode>((PageNo, PageSize) =>
+  nodeApi.list({ PageNo, PageSize, NodeName: filter.name || undefined, nodeType: filter.type || undefined }),
+)
+
+/* ---------- 新增 / 编辑 ---------- */
+const formRef = ref<FormInst | null>(null)
+const showForm = ref(false)
+const saving = ref(false)
+const editing = ref<StanderNode | null>(null)
+const form = reactive({ NodeName: '', NodeType: 'inbound' as NodeType, Rate: 1 })
+
+function openCreate() {
+  editing.value = null
+  Object.assign(form, { NodeName: '', NodeType: 'inbound', Rate: 1 })
+  showForm.value = true
+}
+function openEdit(n: StanderNode) {
+  editing.value = n
+  Object.assign(form, { NodeName: n.nodeName || '', NodeType: n.nodeType || 'inbound', Rate: n.rate ?? 1 })
+  showForm.value = true
+}
+async function submit() {
+  try { await formRef.value?.validate() } catch { return }
+  saving.value = true
+  try {
+    if (editing.value) {
+      await nodeApi.edit({ ID: editing.value.id, NodeName: form.NodeName, Rate: form.Rate })
+      message.success('节点已更新')
+      showForm.value = false
+    } else {
+      const key = await nodeApi.add({ NodeName: form.NodeName, NodeType: form.NodeType, Rate: form.Rate })
+      message.success('节点已创建')
+      showForm.value = false
+      install.value = { key, name: form.NodeName }
+    }
+    load()
+  } catch (e: any) {
+    message.error(e.message)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function remove(n: StanderNode) {
+  try {
+    await nodeApi.remove(n.id)
+    message.success('已删除')
+    load()
+  } catch (e: any) {
+    message.error(e.message)
+  }
+}
+
+/* ---------- 安装指引 ---------- */
+const install = ref<{ key: string; name?: string } | null>(null)
+
+/* ---------- 可用隧道 ---------- */
+const chainsOf = ref<Record<number, Chain[] | 'loading'>>({})
+async function loadChains(id: number) {
+  if (chainsOf.value[id]) return
+  chainsOf.value[id] = 'loading'
+  try {
+    chainsOf.value[id] = (await nodeApi.chains(id)) || []
+  } catch {
+    chainsOf.value[id] = []
+  }
+}
+
+const columns: DataTableColumns<StanderNode> = [
+  {
+    type: 'expand',
+    expandable: (r) => r.nodeType === 'inbound',
+    renderExpand: (r) => {
+      loadChains(r.id)
+      const v = chainsOf.value[r.id]
+      if (!v || v === 'loading') return h(NSpin, { size: 'small' })
+      if (!v.length) return h('span', { class: 'muted' }, '该入口节点暂无可用隧道')
+      return h('div', { class: 'chips' }, [
+        h('span', { class: 'muted', style: 'margin-right:8px' }, '可用隧道：'),
+        ...v.map((c) =>
+          h(NTag, { size: 'small', bordered: false, type: c.protocol === 'TLS' ? 'primary' : 'info', style: 'margin:2px 6px 2px 0' },
+            { default: () => `${c.chainName} · ${c.protocol} · ${c.node?.nodeName ?? ''}` }),
+        ),
+      ])
+    },
+  },
+  {
+    title: '节点',
+    key: 'nodeName',
+    minWidth: 200,
+    render: (r) =>
+      h('div', { style: 'display:flex;align-items:center;gap:10px' }, [
+        h('span', { class: ['status-dot', nodeAddress(r) ? 'on' : 'off'] }),
+        h('div', [
+          h('div', { class: 'cell-title' }, r.nodeName || `#${r.id}`),
+          h('div', { class: 'cell-sub' }, nodeAddress(r) ? '已接入' : '等待 agent 接入'),
+        ]),
+      ]),
+  },
+  {
+    title: '类型',
+    key: 'nodeType',
+    width: 90,
+    render: (r) =>
+      h(NTag, { size: 'small', bordered: false, type: r.nodeType === 'inbound' ? 'info' : 'primary' },
+        { default: () => (r.nodeType === 'inbound' ? '入口' : '出口') }),
+  },
+  {
+    title: '地址',
+    key: 'ipv4',
+    minWidth: 220,
+    render: (r) => {
+      const items = []
+      if (r.ipv4) items.push(h('div', [h(CopyText, { text: r.ipv4 })]))
+      if (r.ipv6) items.push(h('div', [h(CopyText, { text: r.ipv6, display: r.ipv6.length > 26 ? r.ipv6.slice(0, 24) + '…' : r.ipv6 })]))
+      if (!items.length && r.managerIp) items.push(h(CopyText, { text: r.managerIp }))
+      return items.length ? h('div', items) : h('span', { class: 'muted' }, '—')
+    },
+  },
+  {
+    title: '管理端口',
+    key: 'port',
+    width: 100,
+    render: (r) => h('span', { class: 'mono' }, r.port ? String(r.port) : '—'),
+  },
+  {
+    title: '流量倍率',
+    key: 'rate',
+    width: 100,
+    render: (r) => h('span', { class: 'mono' }, `×${r.rate ?? 1}`),
+  },
+  {
+    title: '更新',
+    key: 'updatedAt',
+    width: 120,
+    render: (r) =>
+      h(NTooltip, null, {
+        trigger: () => h('span', { class: 'muted' }, fromNow(r.updatedAt)),
+        default: () => formatTime(r.updatedAt, 'YYYY-MM-DD HH:mm:ss'),
+      }),
+  },
+  {
+    title: '操作',
+    key: 'actions',
+    width: 200,
+    fixed: 'right',
+    render: (r) =>
+      h(NSpace, { size: 4, wrap: false }, () => [
+        h(NButton, { size: 'small', quaternary: true, type: 'primary', disabled: !r.key, onClick: () => (install.value = { key: r.key!, name: r.nodeName }) },
+          { icon: () => h(NIcon, { component: Terminal2 }), default: () => '安装' }),
+        h(NButton, { size: 'small', quaternary: true, onClick: () => openEdit(r) },
+          { icon: () => h(NIcon, { component: Pencil }), default: () => '编辑' }),
+        h(NPopconfirm, { onPositiveClick: () => remove(r) }, {
+          trigger: () => h(NButton, { size: 'small', quaternary: true, type: 'error' }, { icon: () => h(NIcon, { component: Trash }) }),
+          default: () => `删除节点「${r.nodeName}」？其上的隧道/规则将无法使用`,
+        }),
+      ]),
+  },
+]
+
+onMounted(() => {
+  load()
+  if (route.query.create) openCreate()
+})
+</script>
+
+<template>
+  <div class="page">
+    <div class="page-head">
+      <div>
+        <h1>节点</h1>
+        <p>入口节点接收用户流量，出口节点承载隧道。新建后在服务器执行安装命令即可接入。</p>
+      </div>
+      <NButton type="primary" @click="openCreate">
+        <template #icon><NIcon :component="Plus" /></template>添加节点
+      </NButton>
+    </div>
+
+    <div class="panel">
+      <div class="toolbar">
+        <NInput v-model:value="filter.name" placeholder="搜索节点名称" clearable style="width: 220px" @keyup.enter="search" @clear="search">
+          <template #prefix><NIcon :component="Search" /></template>
+        </NInput>
+        <NRadioGroup v-model:value="filter.type" @update:value="search">
+          <NRadioButton value="">全部</NRadioButton>
+          <NRadioButton value="inbound">入口</NRadioButton>
+          <NRadioButton value="outbound">出口</NRadioButton>
+        </NRadioGroup>
+        <div class="spacer" />
+        <NButton quaternary @click="load"><template #icon><NIcon :component="Refresh" /></template></NButton>
+      </div>
+      <NDataTable
+        remote
+        :columns="columns"
+        :data="rows"
+        :loading="loading"
+        :pagination="pagination"
+        :row-key="(r: StanderNode) => r.id"
+        :bordered="false"
+        :scroll-x="1100"
+      >
+        <template #empty>
+          <EmptyState :icon="Server" title="还没有节点" desc="添加一个入口或出口节点开始使用">
+            <NButton type="primary" size="small" @click="openCreate">添加节点</NButton>
+          </EmptyState>
+        </template>
+      </NDataTable>
+    </div>
+
+    <NModal v-model:show="showForm" preset="card" :title="editing ? '编辑节点' : '添加节点'" style="width: 480px; max-width: 92vw" :mask-closable="!saving">
+      <NForm ref="formRef" :model="form" label-placement="top">
+        <NFormItem label="节点名称" path="NodeName" :rule="{ required: true, message: '请输入节点名称', trigger: 'blur' }">
+          <NInput v-model:value="form.NodeName" placeholder="例如：香港-HKT-01" />
+        </NFormItem>
+        <NFormItem label="节点类型">
+          <div class="type-cards">
+            <button
+              v-for="t in [{ v: 'inbound', t: '入口节点', d: '监听端口，接收用户连接' }, { v: 'outbound', t: '出口节点', d: '承载隧道，转发到目标' }]"
+              :key="t.v"
+              type="button"
+              class="type-card"
+              :class="{ active: form.NodeType === t.v, disabled: !!editing }"
+              :disabled="!!editing"
+              @click="form.NodeType = t.v as NodeType"
+            >
+              <strong>{{ t.t }}</strong><span>{{ t.d }}</span>
+            </button>
+          </div>
+        </NFormItem>
+        <NFormItem label="流量倍率">
+          <NInputNumber v-model:value="form.Rate" :min="0" :step="0.1" :precision="2" style="width: 100%">
+            <template #prefix>×</template>
+          </NInputNumber>
+        </NFormItem>
+        <div class="muted" style="font-size: 12px; margin-top: -8px">经过该节点的流量按此倍率计入用户套餐，链路上多个节点倍率累加。</div>
+      </NForm>
+      <template #footer>
+        <NSpace justify="end">
+          <NButton @click="showForm = false">取消</NButton>
+          <NButton type="primary" :loading="saving" @click="submit">{{ editing ? '保存' : '创建' }}</NButton>
+        </NSpace>
+      </template>
+    </NModal>
+
+    <NModal :show="!!install" preset="card" title="接入节点" style="width: 620px; max-width: 94vw" @update:show="(v: boolean) => !v && (install = null)">
+      <InstallGuide v-if="install" :node-key="install.key" :node-name="install.name" />
+    </NModal>
+  </div>
+</template>
+
+<style scoped>
+.type-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+.type-card { text-align: left; border: 1.5px solid var(--line); background: var(--surface); color: var(--text-1); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; transition: all 0.15s; font: inherit; }
+.type-card span { font-size: 12px; color: var(--text-3); }
+.type-card:hover:not(.disabled) { border-color: #a5b4fc; }
+.type-card.active { border-color: #6366f1; background: color-mix(in srgb, #6366f1 8%, var(--surface)); }
+.type-card.disabled { cursor: not-allowed; opacity: 0.6; }
+</style>

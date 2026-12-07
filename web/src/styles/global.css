@@ -1,0 +1,54 @@
+:root {
+  --accent-a: #22d3ee;
+  --accent-b: #6366f1;
+  --accent-c: #a855f7;
+  --grad: linear-gradient(135deg, var(--accent-a) 0%, var(--accent-b) 55%, var(--accent-c) 100%);
+  --text-1: #0f172a;
+  --text-2: #475569;
+  --text-3: #94a3b8;
+  --surface: #ffffff;
+  --surface-2: #f8f9fc;
+  --line: #eceef3;
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.12);
+  --bg: #f5f6fa;
+}
+:root[data-theme='dark'] {
+  --text-1: #e6e8f0;
+  --text-2: #a3a9bc;
+  --text-3: #6b7287;
+  --surface: #12151f;
+  --surface-2: #151926;
+  --line: #1f2332;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px -16px rgba(0, 0, 0, 0.6);
+  --bg: #0b0d14;
+}
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text-1); -webkit-font-smoothing: antialiased; }
+.mono { font-family: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 12.5px; }
+.muted { color: var(--text-3); }
+.text-2 { color: var(--text-2); }
+.grad-text { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+.page { padding: 24px 28px 40px; max-width: 1480px; margin: 0 auto; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+.page-head h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+.page-head p { margin: 4px 0 0; color: var(--text-3); font-size: 13px; }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+.toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.toolbar .spacer { flex: 1; }
+
+.cell-title { font-weight: 600; color: var(--text-1); }
+.cell-sub { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+
+.status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.status-dot.on { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18); }
+.status-dot.off { background: #94a3b8; box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.18); }
+
+.n-data-table .n-data-table-td { vertical-align: middle; }
+
+@media (max-width: 768px) {
+  .page { padding: 16px; }
+  .page-head h1 { font-size: 19px; }
+}
