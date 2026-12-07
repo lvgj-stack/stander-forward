@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 	_ "net/http/pprof" // 匿名导入
@@ -14,7 +15,11 @@ import (
 	"github.com/Mr-LvGJ/stander/pkg/gost"
 )
 
+// version 由构建时 -ldflags "-X main.version=…" 注入：release 为 tag，镜像为 sha-xxx。
+var version = "dev"
+
 var (
+	showVersion    bool
 	configPath     string
 	controllerAddr string
 	nodeKey        string
@@ -34,6 +39,7 @@ var (
 )
 
 func init() {
+	pflag.BoolVarP(&showVersion, "version", "", false, "打印版本并退出")
 	pflag.StringVarP(&configPath, "config-path", "c", "stander.yaml", "define config path")
 	pflag.StringVarP(&controllerAddr, "controller-addr", "a", "", "controller ip + port")
 	pflag.StringVarP(&nodeKey, "node-key", "k", "", "node specify key")
@@ -54,6 +60,10 @@ func init() {
 }
 
 func main() {
+	if showVersion {
+		fmt.Println(version)
+		return
+	}
 	c := &config.Config{
 		Server: &config.Server{},
 		Agent:  &config.Agent{},
@@ -85,6 +95,7 @@ func main() {
 		c.Agent.ListenIp = listenIp
 		c.Agent.ManagerIp = managerIp
 		config.SetConfig(c)
+		log.Printf("stander agent %s", version)
 		pkg.RunAgent(c)
 	} else {
 		c = config.InitConfig(configPath)
