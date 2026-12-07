@@ -49,5 +49,5 @@ func editNode(ctx context.Context, c *app.RequestContext, r *req.EditNodeReq) (*
 
 ## 约束
 
-- `From: Agent / Controller` 的 action 是与已部署 agent（v1.0.3）的线上协议，保持兼容（见根目录 CLAUDE.md）。
+- `From: Agent / Controller` 的 action 是与已部署 agent（最低 v1.1.0）的线上协议，保持兼容（见根目录 CLAUDE.md）。
 - 控制面 handler 不要再判断 `config.GetRole()`：agent 侧逻辑写在 `agent.go`，由 spec 的 `From` 决定挂在哪一侧。

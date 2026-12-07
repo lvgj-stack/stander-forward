@@ -14,7 +14,6 @@ import (
 	"github.com/Mr-LvGJ/stander/pkg/client"
 	"github.com/Mr-LvGJ/stander/pkg/common"
 	"github.com/Mr-LvGJ/stander/pkg/config"
-	"github.com/Mr-LvGJ/stander/pkg/gost"
 	"github.com/Mr-LvGJ/stander/pkg/tune"
 )
 
@@ -34,9 +33,6 @@ var (
 	preferIpv6     bool
 	enableUdp      bool
 	enableGost     bool
-	gostCertFile   string
-	gostKeyFile    string
-	gostCAFile     string
 	gostLogLevel   string
 	listenIp       string
 	gogc           int
@@ -57,9 +53,11 @@ func init() {
 	pflag.BoolVarP(&preferIpv6, "prefer-ipv6", "", false, "prefer ipv6")
 	pflag.BoolVarP(&enableUdp, "enable-udp", "", true, "prefer ipv6")
 	pflag.BoolVarP(&enableGost, "enable-gost", "", false, "使用内置 gost 引擎转发（无需再单独部署 gost）")
-	pflag.StringVarP(&gostCertFile, "gost-cert-file", "", gost.DefaultCertFile, "控制面未下发证书时（旧版控制面）使用的本地 relay+tls 证书（原生转发与内置 gost 共用）")
-	pflag.StringVarP(&gostKeyFile, "gost-key-file", "", gost.DefaultKeyFile, "控制面未下发证书时使用的本地 relay+tls 私钥（原生转发与内置 gost 共用）")
-	pflag.StringVarP(&gostCAFile, "gost-ca-file", "", "", "控制面未下发证书时使用的 CA，留空使用系统根证书（原生转发与内置 gost 共用）")
+	// 已废弃（spec 0012）：隧道证书只由控制面下发。保留参数只为已有 unit 带着它们时 agent 仍能启动
+	for _, name := range []string{"gost-cert-file", "gost-key-file", "gost-ca-file"} {
+		pflag.String(name, "", "已废弃，忽略")
+		_ = pflag.CommandLine.MarkDeprecated(name, "隧道证书由控制面下发，该参数已忽略")
+	}
 	pflag.StringVarP(&gostLogLevel, "gost-log-level", "", "warn", "内置 gost 日志级别：trace/debug/info/warn/error")
 	pflag.IntVarP(&gogc, "gogc", "", tune.DefaultGOGC, "agent 的 GC 百分比（调高可提升短连接吞吐）；0 表示不调整，沿用 GOGC 环境变量或 Go 默认 100")
 	pflag.Int64VarP(&memoryLimit, "memory-limit", "", 0, "agent 的内存软上限（MiB）；0 自动取可用内存的 1/2，-1 不设置")
@@ -101,9 +99,6 @@ func main() {
 		c.Agent.PreferIpv6 = preferIpv6
 		c.Agent.EnableUdp = enableUdp
 		c.Agent.EnableGost = enableGost
-		c.Agent.GostCertFile = gostCertFile
-		c.Agent.GostKeyFile = gostKeyFile
-		c.Agent.GostCAFile = gostCAFile
 		c.Agent.GostLogLevel = gostLogLevel
 		c.Agent.ListenIp = listenIp
 		c.Agent.ManagerIp = managerIp

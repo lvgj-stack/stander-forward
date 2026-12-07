@@ -144,32 +144,23 @@ download() {
 	asset="stander-linux-$arch"
 	url="$(release_url "$asset")"
 	log "下载 $url"
-	if ! fetch "$url" "$TMP_DIR/stander"; then
-		[ "$arch" = "amd64" ] || die "下载失败: $url"
-		# v1.0.3 及更早的 release 只有 amd64 的 stander
-		asset="stander"
-		url="$(release_url "$asset")"
-		warn "未找到 stander-linux-${arch}，尝试旧资产名 $url"
-		fetch "$url" "$TMP_DIR/stander" || die "下载失败，请检查版本号 / 网络（可用 --base-url 指定镜像）"
-	fi
+	fetch "$url" "$TMP_DIR/stander" || die "下载失败: ${url}，请检查版本号 / 网络（可用 --base-url 指定镜像；不支持 v1.0.3）"
 
-	if fetch "$(release_url sha256sums.txt)" "$TMP_DIR/sha256sums.txt" 2>/dev/null; then
-		local want got
-		want="$(awk -v f="$asset" '$2 == f || $2 == "*" f {print $1}' "$TMP_DIR/sha256sums.txt")"
-		[ -n "$want" ] || die "sha256sums.txt 中没有 $asset"
-		got="$(sha256_of "$TMP_DIR/stander")"
-		[ "$want" = "$got" ] || die "sha256 校验失败: 期望 ${want}，实际 $got"
-		log "sha256 校验通过"
-	else
-		warn "该 release 没有 sha256sums.txt，跳过校验"
-	fi
+	local want got
+	fetch "$(release_url sha256sums.txt)" "$TMP_DIR/sha256sums.txt" 2>/dev/null ||
+		die "下载 sha256sums.txt 失败，无法校验: $(release_url sha256sums.txt)"
+	want="$(awk -v f="$asset" '$2 == f || $2 == "*" f {print $1}' "$TMP_DIR/sha256sums.txt")"
+	[ -n "$want" ] || die "sha256sums.txt 中没有 $asset"
+	got="$(sha256_of "$TMP_DIR/stander")"
+	[ "$want" = "$got" ] || die "sha256 校验失败: 期望 ${want}，实际 $got"
+	log "sha256 校验通过"
 
 	[ "$(head -c 4 "$TMP_DIR/stander" | tail -c 3)" = "ELF" ] || die "下载的文件不是 Linux 可执行文件"
 	chmod 0755 "$TMP_DIR/stander"
 }
 
 version_of() {
-	"$1" --version 2>/dev/null || echo "未知（v1.0.3 及更早版本不支持 --version）"
+	"$1" --version 2>/dev/null || echo "未知"
 }
 
 render_unit() {

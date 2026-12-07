@@ -74,10 +74,11 @@ type RegisterNodeReq struct {
 	PreferIpv6 bool   `json:"PreferIpv6"`
 	ManagerIp  string `json:"ManagerIp"`
 
-	// WantRelayTLS 新版 agent 置 true 才下发 RelayTLS（含私钥）：v1.0.3 会把注册响应整体打进日志，不能给它。
+	// WantRelayTLS 已不再判断，控制面总是下发 RelayTLS（spec 0012）；
+	// agent 继续置 true，兼容尚未升级、仍按该字段决定是否下发的控制面。
 	WantRelayTLS bool `json:"WantRelayTLS,omitempty"`
 
-	// AgentVersion 新版 agent 上报自身构建版本（spec 0008）；v1.0.3 不带，控制面记为空。
+	// AgentVersion agent 上报自身构建版本（spec 0008）；v1.1.0 不带，控制面记为空。
 	AgentVersion string `json:"AgentVersion,omitempty"`
 }
 

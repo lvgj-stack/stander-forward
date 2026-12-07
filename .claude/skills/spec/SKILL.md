@@ -17,7 +17,7 @@ description: 在 stander-forward 中按 spec 驱动开发——把需求写成 s
 3. 填写：
    - **需求与验收标准**：每条写成「当 … 时，系统应 …」，并给出验证方式（单测名 / 命令 / 页面操作）。
    - **接口变更**：直接写出要加到 `controller/pkg/api/spec/actions.go` 的条目和 req / resp 结构体；说明 `From`（web / internal / agent / controller）和前端返回形状（`Page` / `Field` / `Empty` / 原样）。
-   - **兼容性**：涉及 `From: agent / controller` 必须说明如何兼容已部署 agent（v1.0.3）——通常是新增 action 而不是修改。
+   - **兼容性**：涉及 `From: agent / controller` 必须说明如何兼容已部署 agent（最低 v1.1.0）——通常是新增 action 而不是修改。
    - **数据变更**：改 `controller/scripts/db_init.sql` 的 DDL 与迁移方式。
    - **任务**：按可独立验证切分，最后一项固定为「make gen + make check + 更新状态」。
 4. 在 `specs/README.md` 索引中加一行，状态 `草稿`。

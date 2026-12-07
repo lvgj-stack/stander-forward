@@ -131,7 +131,7 @@ func registerNode(ctx context.Context, c *app.RequestContext, r *req.RegisterNod
 			ChainAddr:  chainAddrOf(&rule.Chain),
 		})
 	}
-	res.RelayTLS = relayTLSFor(r, relaytls.Current())
+	res.RelayTLS = relayTLSFor(relaytls.Current())
 
 	_, err = dal.Node.WithContext(ctx).Where(dal.Node.Key.Eq(key)).Updates(entity.Node{
 		IP:        &clientIP,
@@ -143,7 +143,7 @@ func registerNode(ctx context.Context, c *app.RequestContext, r *req.RegisterNod
 	if err != nil {
 		return nil, err
 	}
-	// 单独更新版本：列缺失（迁移失败）时不影响注册；v1.0.3 不上报，记为空即「未知」
+	// 单独更新版本：列缺失（迁移失败）时不影响注册；v1.1.0 不上报，记为空即「未知」
 	if _, err := dal.Node.WithContext(ctx).Where(dal.Node.ID.Eq(node.ID)).
 		UpdateSimple(dal.Node.AgentVersion.Value(r.AgentVersion)); err != nil {
 		hlog.Warnf("Node: RegisterNode, update agent version of node %d failed: %v", node.ID, err)
@@ -248,9 +248,9 @@ func getNodePermissions(ctx context.Context, c *app.RequestContext, _ *req.Empty
 	return ids, err
 }
 
-// relayTLSFor 只给声明了 WantRelayTLS 的 agent 下发隧道证书。
-func relayTLSFor(r *req.RegisterNodeReq, b *relaytls.Bundle) *resp.RelayTLSVO {
-	if !r.WantRelayTLS || b == nil {
+// relayTLSFor 返回下发给 agent 的隧道证书；控制面没有证书时为 nil。
+func relayTLSFor(b *relaytls.Bundle) *resp.RelayTLSVO {
+	if b == nil {
 		return nil
 	}
 	return &resp.RelayTLSVO{CA: b.CA, Cert: b.Cert, Key: b.Key, ServerName: b.ServerName}

@@ -155,6 +155,7 @@ EOF
 
 	publish v1.0.3 "" "" 0
 	mkbin "$ROOT/releases/download/v1.0.3/stander" "v1.0.3-legacy"
+	publish v5.0.0 "amd64 arm64" "" 0
 	publish v2.0.0 "amd64 arm64" "" 1
 	publish v3.0.0 "amd64 arm64" "" 1
 	publish v9.9.9 "amd64 arm64" "CRASH" 1
@@ -228,7 +229,7 @@ test_reinstall_upgrades() {
 	grep -qF -- "-a 1.2.3.4:8123" "$ROOT/state/backup/stander-agent.service" && ok || fail "应备份旧 unit"
 }
 
-# R2：v1.0.3 老脚本装的节点直接执行安装命令
+# R2：老脚本装的节点（unit 参数不同、二进制不支持 --version）直接执行安装命令
 test_reinstall_over_legacy() {
 	mkbin "$STANDER_INSTALL_DIR/stander-agent" "v1.0.3-legacy"
 	printf '[Service]\nExecStart=%s -a old:8123 -k OLD \nRestartSec=120\n' "$STANDER_INSTALL_DIR/stander-agent" >"$STANDER_SYSTEMD_DIR/stander-agent.service"
@@ -291,19 +292,21 @@ test_console_options() {
 	grep -qF -- "--version" "$STANDER_SYSTEMD_DIR/stander-agent.service" && fail "--version 不应写入 unit" || ok
 }
 
-# R5：latest 仍为 v1.0.3（只有 amd64 的 stander，无校验文件）
-test_legacy_asset() {
-	set_latest v1.0.3
-	run_install 1.2.3.4:8123 KEY || fail "应回退旧资产名"
-	assert_bin "v1.0.3-legacy"
-	assert_out "跳过校验"
+# spec 0012 R5：不再支持 v1.0.3（只有旧资产名 stander），不回退
+test_legacy_asset_unsupported() {
+	run_install 1.2.3.4:8123 KEY --version v1.0.3 && fail "v1.0.3 应失败" || ok
+	assert_out "下载失败"
+	assert_no_call "releases/download/v1.0.3/stander "
+	[ ! -f "$STANDER_INSTALL_DIR/stander-agent" ] && ok || fail "失败时不应安装"
 }
 
-test_legacy_asset_arm64_fails() {
-	set_latest v1.0.3
-	FAKE_ARCH=aarch64
-	run_install 1.2.3.4:8123 KEY && fail "arm64 没有旧资产应失败" || ok
-	[ ! -f "$STANDER_INSTALL_DIR/stander-agent" ] && ok || fail "失败时不应安装"
+# spec 0012 R6：release 没有 sha256sums.txt 时中止，节点不变
+test_missing_checksums() {
+	run_install 1.2.3.4:8123 KEY || fail "安装应成功"
+	run_install upgrade --version v5.0.0 && fail "缺少校验文件应失败" || ok
+	assert_out "下载 sha256sums.txt 失败"
+	assert_bin "v2.0.0-amd64"
+	assert_active stander-agent
 }
 
 # R6：校验失败 / 下载失败 / 非 ELF，节点不变
@@ -325,6 +328,7 @@ test_download_fail() {
 test_not_elf() {
 	mkdir -p "$ROOT/releases/download/v4.0.0"
 	echo "<html>404</html>" >"$ROOT/releases/download/v4.0.0/stander-linux-amd64"
+	echo "$(sha "$ROOT/releases/download/v4.0.0/stander-linux-amd64")  stander-linux-amd64" >"$ROOT/releases/download/v4.0.0/sha256sums.txt"
 	run_install 1.2.3.4:8123 KEY --version v4.0.0 && fail "非 ELF 应失败" || ok
 	assert_out "不是 Linux 可执行文件"
 }
@@ -499,8 +503,8 @@ test_upgrade_same
 test_reinstall_same_noop
 test_version_pin
 test_console_options
-test_legacy_asset
-test_legacy_asset_arm64_fails
+test_legacy_asset_unsupported
+test_missing_checksums
 test_checksum_mismatch
 test_download_fail
 test_not_elf

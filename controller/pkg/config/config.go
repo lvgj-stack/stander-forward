@@ -32,10 +32,7 @@ type Agent struct {
 	EnableGost     bool
 	ListenIp       string
 
-	// 控制面未下发隧道证书时使用的本地文件（原生转发与内置 gost 共用）；GostLogLevel 只对内置 gost 生效
-	GostCertFile string
-	GostKeyFile  string
-	GostCAFile   string
+	// 只对内置 gost 生效
 	GostLogLevel string
 }
 

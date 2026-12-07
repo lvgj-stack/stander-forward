@@ -7,7 +7,7 @@ import (
 
 // Actions 是全部接口清单。按 Group 分段，同一 Group 内先列控制面、再列 agent。
 //
-// 兼容性约束：From == Agent / Controller 的 action 是控制面与已部署 agent（release v1.0.3）
+// 兼容性约束：From == Agent / Controller 的 action 是控制面与已部署 agent（最低 release v1.1.0）
 // 之间的线上协议，不要修改它们的名字、字段名与语义；需要新能力时新增 action。
 var Actions = []Action{
 	// ---- node ----
@@ -29,7 +29,7 @@ var Actions = []Action{
 	{Group: "node", Name: "GetNodePermissions", From: Web, Req: req.EmptyReq{}, Resp: []int64{},
 		Doc: "返回当前用户有权限的节点 ID 列表。"},
 	{Group: "node", Name: "RegisterNode", From: Agent, Req: req.RegisterNodeReq{}, Resp: resp.RegisterNodeResp{},
-		Doc: "agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该节点上应运行的中转链与规则，以及 relay+tls 隧道证书 RelayTLS（新增可选字段，仅当请求带 WantRelayTLS=true 时返回；v1.0.3 不带，拿不到私钥）；新版 agent 还会带 AgentVersion（新增可选字段），记到节点的 agentVersion。"},
+		Doc: "agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该节点上应运行的中转链与规则，以及 relay+tls 隧道证书 RelayTLS（控制面有证书时总是返回；请求里的 WantRelayTLS 不再判断，agent 继续置 true 以兼容旧控制面）；agent 还会带 AgentVersion（可选，v1.1.0 不带），记到节点的 agentVersion。"},
 
 	// ---- chain ----
 	{Group: "chain", Name: "ListChains", From: Web, Req: req.ListChainReq{}, Resp: resp.ListChainResp{},
