@@ -2,24 +2,28 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: stander-web
-  namespace: stander
+  namespace: stander-forward
   labels: { app: stander-web }
 spec:
   replicas: 1
+  strategy: { type: Recreate }
   selector:
     matchLabels: { app: stander-web }
   template:
     metadata:
       labels: { app: stander-web }
     spec:
+      # 宿主机 nginx（sf.byte.gs，负责 HTTPS）转发到 10.200.0.1:30080；只绑定内网 IP，不直接暴露公网
+      nodeSelector: { kubernetes.io/hostname: k8s-01 }
+      imagePullSecrets: [{ name: ghcr }]
       containers:
         - name: web
-          image: ghcr.io/lvgj-stack/stander-web:latest
+          image: ghcr.io/lvgj-stack/stander-forward-web:latest
           imagePullPolicy: Always
           env:
-            - { name: BACKEND_HOST, value: "naive-admin-go.stander.svc.cluster.local:8085" }
+            - { name: BACKEND_HOST, value: "naive-admin-go.stander-forward.svc.cluster.local:8085" }
           ports:
-            - { name: http, containerPort: 80 }
+            - { name: http, containerPort: 80, hostPort: 30080, hostIP: 10.200.0.1 }
           readinessProbe:
             httpGet: { path: /, port: http }
           resources:
@@ -30,9 +34,8 @@ apiVersion: v1
 kind: Service
 metadata:
   name: stander-web
-  namespace: stander
+  namespace: stander-forward
 spec:
-  type: NodePort
   selector: { app: stander-web }
   ports:
-    - { name: http, port: 80, targetPort: http, nodePort: 30080 }
+    - { name: http, port: 80, targetPort: http }

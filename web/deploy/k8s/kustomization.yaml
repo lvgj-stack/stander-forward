@@ -1,6 +1,6 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: stander
+namespace: stander-forward
 resources:
   - namespace.yaml
   - stander-controller.yaml
@@ -11,4 +11,4 @@ resources:
 # images:
 #   - { name: ghcr.io/lvgj-stack/stander-forward, newTag: sha-xxxxxxx }
 #   - { name: ghcr.io/lvgj-stack/naive-admin-go, newTag: sha-xxxxxxx }
-#   - { name: ghcr.io/lvgj-stack/stander-web, newTag: sha-xxxxxxx }
+#   - { name: ghcr.io/lvgj-stack/stander-forward-web, newTag: sha-xxxxxxx }
