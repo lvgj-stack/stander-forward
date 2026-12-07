@@ -1,17 +1,16 @@
 <script setup lang="ts">
-import { computed, h, ref } from 'vue'
-import { useRoute, useRouter, RouterLink } from 'vue-router'
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
-  NLayout, NLayoutSider, NLayoutHeader, NLayoutContent, NMenu, NButton, NIcon, NDropdown, NAvatar,
-  NTooltip, NDrawer, NDrawerContent, NTag, useMessage, type MenuOption,
+  NLayout, NLayoutSider, NLayoutHeader, NLayoutContent, NButton, NIcon, NDropdown, NTooltip, NDrawer, NDrawerContent, useMessage,
 } from 'naive-ui'
 import {
   Sun, Moon, LayoutSidebarLeftCollapse, LayoutSidebarLeftExpand, Logout, Settings, Menu2, SwitchHorizontal, ChevronDown,
 } from '@vicons/tabler'
-import { menuRoutes } from '@/router'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 import { renderIcon } from '@/components/AppIcon'
+import SideNav from '@/components/SideNav.vue'
 
 const app = useAppStore()
 const user = useUserStore()
@@ -20,23 +19,6 @@ const router = useRouter()
 const message = useMessage()
 const mobileOpen = ref(false)
 
-const menuOptions = computed<MenuOption[]>(() => {
-  const groups = new Map<string, MenuOption[]>()
-  for (const r of menuRoutes) {
-    if (r.meta?.hidden) continue
-    if (r.meta?.admin && !user.isAdmin) continue
-    const g = r.meta?.group || '其他'
-    if (!groups.has(g)) groups.set(g, [])
-    groups.get(g)!.push({
-      key: r.name as string,
-      icon: renderIcon(r.meta?.icon || 'dashboard', 18),
-      label: () => h(RouterLink, { to: { name: r.name as string } }, { default: () => r.meta?.title }),
-    })
-  }
-  return [...groups.entries()].map(([g, children]) => ({ type: 'group', key: `g-${g}`, label: g, children }))
-})
-
-const activeKey = computed(() => route.name as string)
 const title = computed(() => route.meta.title || '')
 
 const roleOptions = computed(() =>
@@ -81,7 +63,7 @@ const avatarText = computed(() => (user.displayName || 'U').slice(0, 1).toUpperC
       bordered
       collapse-mode="width"
       :collapsed-width="72"
-      :width="236"
+      :width="228"
       :collapsed="app.collapsed"
       :native-scrollbar="false"
     >
@@ -89,22 +71,13 @@ const avatarText = computed(() => (user.displayName || 'U').slice(0, 1).toUpperC
         <img src="/logo.svg" alt="" />
         <div v-if="!app.collapsed" class="brand-text">
           <strong>Stander</strong>
-          <span>Forward Console</span>
+          <span>转发控制台</span>
         </div>
       </div>
-      <NMenu
-        :value="activeKey"
-        :options="menuOptions"
-        :collapsed="app.collapsed"
-        :collapsed-width="72"
-        :collapsed-icon-size="20"
-        :indent="18"
-      />
+      <SideNav :collapsed="app.collapsed" />
       <div v-if="!app.collapsed" class="sider-foot">
-        <div class="role-chip">
-          <span class="status-dot on" />
-          {{ user.detail?.currentRole?.name || '未分配角色' }}
-        </div>
+        <span class="status-dot on" />
+        {{ user.detail?.currentRole?.name || '未分配角色' }}
       </div>
     </NLayoutSider>
 
@@ -112,20 +85,25 @@ const avatarText = computed(() => (user.displayName || 'U').slice(0, 1).toUpperC
       <NDrawerContent body-content-style="padding: 0">
         <div class="brand">
           <img src="/logo.svg" alt="" />
-          <div class="brand-text"><strong>Stander</strong><span>Forward Console</span></div>
+          <div class="brand-text"><strong>Stander</strong><span>转发控制台</span></div>
         </div>
-        <NMenu :value="activeKey" :options="menuOptions" @update:value="mobileOpen = false" />
+        <SideNav @navigate="mobileOpen = false" />
       </NDrawerContent>
     </NDrawer>
 
     <NLayout class="main" :native-scrollbar="false">
       <NLayoutHeader class="header">
-        <NButton quaternary circle class="hide-mobile" @click="app.collapsed = !app.collapsed">
-          <template #icon>
-            <NIcon :component="app.collapsed ? LayoutSidebarLeftExpand : LayoutSidebarLeftCollapse" />
+        <NTooltip>
+          <template #trigger>
+            <NButton quaternary circle class="hide-mobile" :aria-label="app.collapsed ? '展开侧栏' : '收起侧栏'" @click="app.collapsed = !app.collapsed">
+              <template #icon>
+                <NIcon :component="app.collapsed ? LayoutSidebarLeftExpand : LayoutSidebarLeftCollapse" />
+              </template>
+            </NButton>
           </template>
-        </NButton>
-        <NButton quaternary circle class="show-mobile" @click="mobileOpen = true">
+          {{ app.collapsed ? '展开侧栏' : '收起侧栏' }}
+        </NTooltip>
+        <NButton quaternary circle class="show-mobile" aria-label="打开菜单" @click="mobileOpen = true">
           <template #icon><NIcon :component="Menu2" /></template>
         </NButton>
         <div class="crumb">{{ title }}</div>
@@ -137,13 +115,11 @@ const avatarText = computed(() => (user.displayName || 'U').slice(0, 1).toUpperC
             {{ user.detail?.currentRole?.name }}
           </NButton>
         </NDropdown>
-        <NTag v-else-if="user.detail?.currentRole" size="small" :bordered="false" type="primary" class="hide-mobile">
-          {{ user.detail?.currentRole?.name }}
-        </NTag>
+        <span v-else-if="user.detail?.currentRole" class="role hide-mobile">{{ user.detail?.currentRole?.name }}</span>
 
         <NTooltip>
           <template #trigger>
-            <NButton quaternary circle @click="app.dark = !app.dark">
+            <NButton quaternary circle :aria-label="app.dark ? '切换到浅色' : '切换到深色'" @click="app.dark = !app.dark">
               <template #icon><NIcon :component="app.dark ? Sun : Moon" /></template>
             </NButton>
           </template>
@@ -151,17 +127,17 @@ const avatarText = computed(() => (user.displayName || 'U').slice(0, 1).toUpperC
         </NTooltip>
 
         <NDropdown :options="userMenu" trigger="click" @select="onUserMenu">
-          <div class="user-btn">
-            <NAvatar round :size="30" class="avatar">{{ avatarText }}</NAvatar>
+          <button type="button" class="user-btn">
+            <span class="avatar">{{ avatarText }}</span>
             <span class="hide-mobile">{{ user.displayName }}</span>
             <NIcon :component="ChevronDown" class="hide-mobile muted" />
-          </div>
+          </button>
         </NDropdown>
       </NLayoutHeader>
 
       <NLayoutContent class="content">
         <RouterView v-slot="{ Component }">
-          <Transition name="fade-slide" mode="out-in">
+          <Transition name="fade" mode="out-in">
             <component :is="Component" :key="route.fullPath" />
           </Transition>
         </RouterView>
@@ -171,22 +147,22 @@ const avatarText = computed(() => (user.displayName || 'U').slice(0, 1).toUpperC
 </template>
 
 <style scoped>
-.shell { height: 100vh; }
-.brand { display: flex; align-items: center; gap: 10px; height: 64px; padding: 0 20px; }
+.shell { height: 100vh; background: var(--bg); }
+.brand { display: flex; align-items: center; gap: 12px; height: 68px; padding: 0 20px; }
 .brand.collapsed { justify-content: center; padding: 0; }
-.brand img { width: 32px; height: 32px; border-radius: 9px; box-shadow: 0 6px 16px -6px rgba(99, 102, 241, 0.6); }
-.brand-text { display: flex; flex-direction: column; line-height: 1.15; }
-.brand-text strong { font-size: 16px; letter-spacing: 0.01em; }
-.brand-text span { font-size: 11px; color: var(--text-3); letter-spacing: 0.06em; text-transform: uppercase; }
+.brand img { width: 34px; height: 34px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
+.brand-text { display: flex; flex-direction: column; line-height: 1.2; }
+.brand-text strong { font-family: var(--font-display); font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+.brand-text span { font-size: 12px; color: var(--text-3); }
 .sider :deep(.n-layout-sider-scroll-container) { display: flex; flex-direction: column; }
-.sider-foot { margin-top: auto; padding: 16px; }
-.role-chip { font-size: 12px; color: var(--text-2); background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
-.header { position: sticky; top: 0; z-index: 10; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 20px; backdrop-filter: saturate(180%) blur(12px); border-bottom: 1px solid var(--line); }
-.crumb { font-weight: 600; font-size: 15px; margin-left: 4px; }
+.sider-foot { margin-top: auto; padding: 16px 20px 20px; font-size: 12.5px; color: var(--text-2); border-top: 1px solid var(--line); }
+.header { position: sticky; top: 0; z-index: 10; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 20px; background: color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter: saturate(160%) blur(14px); border-bottom: 1px solid var(--line); }
+.crumb { font-weight: 650; font-size: 15px; margin-left: 4px; }
 .spacer { flex: 1; }
-.user-btn { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 4px 8px 4px 4px; border-radius: 999px; transition: background 0.2s; font-size: 13.5px; }
+.role { font-size: 12.5px; color: var(--text-2); padding: 0 8px; }
+.user-btn { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 4px 10px 4px 4px; border-radius: 999px; border: none; background: transparent; color: var(--text-1); font: inherit; font-size: 13.5px; transition: background 0.2s; }
 .user-btn:hover { background: var(--surface-2); }
-.avatar { background: var(--grad); color: #fff; font-weight: 600; }
+.avatar { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-family: var(--font-display); font-size: 13px; font-weight: 700; background: var(--signal); color: #1a1203; }
 .content { min-height: calc(100vh - 60px); }
 .show-mobile { display: none; }
 @media (max-width: 768px) {
@@ -197,7 +173,6 @@ const avatarText = computed(() => (user.displayName || 'U').slice(0, 1).toUpperC
 </style>
 
 <style>
-.fade-slide-enter-active, .fade-slide-leave-active { transition: opacity 0.18s ease, transform 0.18s ease; }
-.fade-slide-enter-from { opacity: 0; transform: translateY(6px); }
-.fade-slide-leave-to { opacity: 0; transform: translateY(-4px); }
+.fade-enter-active, .fade-leave-active { transition: opacity 0.16s ease; }
+.fade-enter-from, .fade-leave-to { opacity: 0; }
 </style>

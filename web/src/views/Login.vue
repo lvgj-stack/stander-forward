@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NForm, NFormItem, NInput, NButton, NIcon, NCheckbox, useMessage, type FormInst, type FormRules } from 'naive-ui'
-import { User, Lock, ShieldLock, Sun, Moon } from '@vicons/tabler'
+import { NConfigProvider, darkTheme, NForm, NFormItem, NInput, NButton, NIcon, NCheckbox, useMessage, type FormInst, type FormRules } from 'naive-ui'
+import { User, Lock, ShieldLock } from '@vicons/tabler'
 import { authApi } from '@/api'
 import { useUserStore } from '@/stores/user'
-import { useAppStore } from '@/stores/app'
+import { darkOverrides } from '@/styles/theme'
+import RelayMap, { type MapRoute } from '@/components/RelayMap.vue'
 
-const app = useAppStore()
 const user = useUserStore()
 const router = useRouter()
 const route = useRoute()
@@ -68,121 +68,94 @@ async function submit() {
 }
 
 onMounted(refreshCaptcha)
+
+// 登录前没有真实数据，用示意线路（文档保留地址段）
+const demo: MapRoute[] = [
+  { id: 1, name: '', entryKey: 'sh', entry: '上海 入口', via: { key: 'tk', name: '东京', proto: 'TLS' }, target: '203.0.113.8:443', traffic: 9 },
+  { id: 2, name: '', entryKey: 'gz', entry: '广州 入口', via: { key: 'hk', name: '香港', proto: 'TLS' }, target: '198.51.100.20:27015', traffic: 5 },
+  { id: 3, name: '', entryKey: 'gz', entry: '广州 入口', via: { key: 'hk2', name: '香港', proto: 'TCP' }, target: '192.0.2.50:8080', traffic: 3 },
+  { id: 4, name: '', entryKey: 'sh', entry: '上海 入口', target: '10.0.0.8:22', traffic: 1 },
+]
 </script>
 
 <template>
-  <div class="login">
+  <NConfigProvider :theme="darkTheme" :theme-overrides="darkOverrides" abstract>
+  <div class="login night">
     <section class="hero">
-      <div class="hero-inner">
-        <div class="logo-row">
-          <img src="/logo.svg" alt="" />
-          <span>Stander</span>
-        </div>
-        <h1>
-          稳定、可观测的<br />
-          <span class="grad-text">端口转发控制台</span>
-        </h1>
-        <p>统一管理入口节点、出口隧道与转发规则。实时测速、流量统计、套餐配额，一屏掌控。</p>
-
-        <svg class="topo" viewBox="0 0 520 240" fill="none">
-          <defs>
-            <linearGradient id="lg" x1="0" x2="1">
-              <stop offset="0" stop-color="#22d3ee" />
-              <stop offset="1" stop-color="#a855f7" />
-            </linearGradient>
-          </defs>
-          <path class="wire" d="M60 120 C 140 120, 160 60, 260 60 S 380 120, 460 120" stroke="url(#lg)" />
-          <path class="wire" d="M60 120 C 140 120, 160 180, 260 180 S 380 120, 460 120" stroke="url(#lg)" />
-          <path class="flow" d="M60 120 C 140 120, 160 60, 260 60 S 380 120, 460 120" />
-          <path class="flow f2" d="M60 120 C 140 120, 160 180, 260 180 S 380 120, 460 120" />
-          <g class="node"><circle cx="60" cy="120" r="22" /><text x="60" y="160">入口</text></g>
-          <g class="node"><circle cx="260" cy="60" r="18" /><text x="260" y="30">TLS 隧道</text></g>
-          <g class="node"><circle cx="260" cy="180" r="18" /><text x="260" y="222">TCP 隧道</text></g>
-          <g class="node"><circle cx="460" cy="120" r="22" /><text x="460" y="160">目标</text></g>
-        </svg>
-
-        <div class="feat">
-          <div><strong>多级链路</strong><span>入口 → 隧道 → 目标</span></div>
-          <div><strong>一键测速</strong><span>分段延迟可视化</span></div>
-          <div><strong>流量计费</strong><span>倍率与周期套餐</span></div>
-        </div>
+      <div class="logo-row">
+        <img src="/logo.svg" alt="" />
+        <span>Stander</span>
+      </div>
+      <div class="hero-body">
+        <h1>把每个端口，<br />接到该去的地方</h1>
+        <p>管理入口节点、隧道和转发规则，查看每条线路的流量与延迟。</p>
+        <RelayMap class="map" :routes="demo" :captions="false" :interactive="false" :width="760" aria-hidden="true" />
       </div>
     </section>
 
     <section class="form-side">
-      <button class="theme-btn" @click="app.dark = !app.dark" :aria-label="app.dark ? '浅色' : '深色'">
-        <NIcon :component="app.dark ? Sun : Moon" :size="18" />
-      </button>
       <div class="card">
-        <h2>登录</h2>
-        <p class="muted">使用管理员分配的账号登录控制台</p>
+        <h2>登录控制台</h2>
+        <p class="muted">使用管理员分配的账号</p>
         <NForm ref="formRef" :model="form" :rules="rules" size="large" :show-label="false" @keyup.enter="submit">
           <NFormItem path="username">
-            <NInput v-model:value="form.username" placeholder="用户名" :input-props="{ autocomplete: 'username' }">
+            <NInput v-model:value="form.username" placeholder="用户名" :input-props="{ autocomplete: 'username', 'aria-label': '用户名' }">
               <template #prefix><NIcon :component="User" /></template>
             </NInput>
           </NFormItem>
           <NFormItem path="password">
-            <NInput v-model:value="form.password" type="password" show-password-on="click" placeholder="密码" :input-props="{ autocomplete: 'current-password' }">
+            <NInput v-model:value="form.password" type="password" show-password-on="click" placeholder="密码" :input-props="{ autocomplete: 'current-password', 'aria-label': '密码' }">
               <template #prefix><NIcon :component="Lock" /></template>
             </NInput>
           </NFormItem>
           <NFormItem path="captcha">
             <div class="captcha-row">
-              <NInput v-model:value="form.captcha" placeholder="验证码" :maxlength="8">
+              <NInput v-model:value="form.captcha" placeholder="验证码" :maxlength="8" :input-props="{ 'aria-label': '验证码' }">
                 <template #prefix><NIcon :component="ShieldLock" /></template>
               </NInput>
-              <img v-if="captchaSrc" :src="captchaSrc" class="captcha" title="看不清？点击刷新" alt="验证码" @click="refreshCaptcha" />
-              <button v-else type="button" class="captcha captcha-retry" @click="refreshCaptcha">{{ captchaLoading ? '加载中…' : '点击加载' }}</button>
+              <img v-if="captchaSrc" :src="captchaSrc" class="captcha" title="看不清？点击换一张" alt="验证码，点击换一张" @click="refreshCaptcha" />
+              <button v-else type="button" class="captcha captcha-retry" @click="refreshCaptcha">{{ captchaLoading ? '加载中…' : '加载验证码' }}</button>
             </div>
           </NFormItem>
           <div class="row-between">
             <NCheckbox v-model:checked="remember">记住用户名</NCheckbox>
-            <a class="link" @click="refreshCaptcha">换一张验证码</a>
+            <button type="button" class="link" @click="refreshCaptcha">换一张验证码</button>
           </div>
-          <NButton type="primary" block size="large" :loading="loading" class="submit" @click="submit">登 录</NButton>
+          <NButton type="primary" block size="large" :loading="loading" class="submit" @click="submit">登录</NButton>
         </NForm>
       </div>
-      <div class="foot muted">stander-forward</div>
     </section>
   </div>
+  </NConfigProvider>
 </template>
 
 <style scoped>
-.login { min-height: 100vh; display: grid; grid-template-columns: 1.15fr 1fr; background: var(--bg); }
-.hero { position: relative; overflow: hidden; color: #e6e8f0; background: radial-gradient(1200px 600px at -10% -20%, rgba(34, 211, 238, 0.25), transparent 60%), radial-gradient(900px 500px at 110% 120%, rgba(168, 85, 247, 0.28), transparent 60%), #0b0d14; display: flex; align-items: center; justify-content: center; padding: 48px; }
-.hero::before { content: ''; position: absolute; inset: 0; background-image: linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px); background-size: 36px 36px; mask-image: radial-gradient(ellipse at center, #000 30%, transparent 75%); }
-.hero-inner { position: relative; max-width: 560px; width: 100%; }
-.logo-row { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; margin-bottom: 40px; }
-.logo-row img { width: 36px; height: 36px; border-radius: 10px; }
-.hero h1 { font-size: 40px; line-height: 1.2; margin: 0 0 16px; letter-spacing: -0.02em; }
-.hero p { color: #a3a9bc; font-size: 15px; line-height: 1.7; margin: 0 0 28px; }
-.topo { width: 100%; height: auto; margin: 8px 0 28px; }
-.wire { stroke-width: 2; opacity: 0.35; }
-.flow { stroke: #fff; stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 6 60; animation: flow 2.4s linear infinite; opacity: 0.9; }
-.flow.f2 { animation-delay: -1.2s; }
-@keyframes flow { to { stroke-dashoffset: -264; } }
-.node circle { fill: #151926; stroke: url(#lg); stroke-width: 2; }
-.node text { fill: #a3a9bc; font-size: 12px; text-anchor: middle; }
-.feat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.feat div { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
-.feat strong { font-size: 13.5px; }
-.feat span { font-size: 12px; color: #8a90a6; }
+.login { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(380px, 1fr); background: var(--bg); color: var(--text-1); }
+.hero { position: relative; overflow: hidden; display: flex; flex-direction: column; padding: 40px 48px 48px; background-image: radial-gradient(var(--map-dot) 1.2px, transparent 1.2px); background-size: 24px 24px; }
+.logo-row { display: flex; align-items: center; gap: 12px; font-family: var(--font-display); font-weight: 700; font-size: 18px; }
+.logo-row img { width: 36px; height: 36px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
+.hero-body { margin: auto 0; padding: 40px 0 24px; }
+.hero h1 { font-size: clamp(32px, 3.6vw, 48px); line-height: 1.18; margin: 0 0 16px; font-weight: 800; letter-spacing: -0.01em; }
+.hero p { color: var(--text-2); font-size: 15px; line-height: 1.7; margin: 0; max-width: 30em; }
+.map { margin-top: 40px; max-width: 820px; }
 
-.form-side { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 24px; }
-.theme-btn { position: absolute; top: 20px; right: 20px; border: 1px solid var(--line); background: var(--surface); color: var(--text-2); width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; cursor: pointer; }
-.card { width: 100%; max-width: 380px; }
-.card h2 { font-size: 26px; margin: 0 0 6px; }
+.form-side { display: flex; align-items: center; justify-content: center; padding: 40px 32px; background: var(--surface); border-left: 1px solid var(--line); }
+.card { width: 100%; max-width: 360px; }
+.card h2 { font-size: 24px; margin: 0 0 6px; font-weight: 800; }
 .card > p { margin: 0 0 28px; font-size: 13.5px; }
 .captcha-row { display: flex; gap: 10px; width: 100%; }
-.captcha { height: 40px; width: 120px; border-radius: 10px; cursor: pointer; border: 1px solid var(--line); background: #fff; object-fit: cover; flex-shrink: 0; }
-.captcha-retry { font-size: 12px; color: #64748b; font-family: inherit; }
-.row-between { display: flex; justify-content: space-between; align-items: center; margin: -4px 0 18px; font-size: 13px; }
-.link { color: var(--n-color, #6366f1); cursor: pointer; font-size: 13px; color: #6366f1; }
-.submit { height: 44px; font-weight: 600; letter-spacing: 0.2em; background: var(--grad); border: none; }
-.foot { position: absolute; bottom: 20px; font-size: 12px; }
+.captcha { height: 40px; width: 120px; border-radius: 8px; cursor: pointer; border: 1px solid var(--line); background: #fff; object-fit: cover; flex-shrink: 0; }
+.captcha-retry { font-size: 12px; color: #44506e; font-family: inherit; }
+.row-between { display: flex; justify-content: space-between; align-items: center; margin: -4px 0 20px; font-size: 13px; }
+.link { border: none; background: none; padding: 0; font: inherit; font-size: 13px; color: var(--signal-text); cursor: pointer; }
+.link:hover { text-decoration: underline; }
+.submit { height: 46px; font-size: 15px; }
 @media (max-width: 960px) {
   .login { grid-template-columns: 1fr; }
-  .hero { display: none; }
+  .hero { padding: 28px 20px 8px; }
+  .hero-body { padding: 28px 0 0; }
+  .hero h1 { font-size: 28px; }
+  .map { display: none; }
+  .form-side { border-left: none; align-items: flex-start; padding: 28px 20px 48px; background: var(--bg); }
 }
 </style>

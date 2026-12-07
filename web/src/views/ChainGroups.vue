@@ -166,7 +166,7 @@ onMounted(load)
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
 .g-card { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
 .g-head { display: flex; align-items: center; gap: 12px; }
-.g-icon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: #a855f7; background: color-mix(in srgb, #a855f7 14%, transparent); }
+.g-icon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--line-tls); border: 2px solid var(--line-tls); border-radius: 50%; background: var(--surface); }
 .g-title { flex: 1; min-width: 0; }
 .g-title .cell-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .members { display: flex; flex-direction: column; gap: 10px; }
@@ -174,8 +174,8 @@ onMounted(load)
 .m-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m-w { font-size: 12px; }
 .m-bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; }
-.m-bar div { height: 100%; background: #6366f1; border-radius: 3px; }
-.m-bar div.backup { background: repeating-linear-gradient(45deg, rgba(245, 158, 11, 0.5) 0 4px, transparent 4px 8px); }
+.m-bar div { height: 100%; background: var(--line-tls); border-radius: 3px; }
+.m-bar div.backup { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--signal) 55%, transparent) 0 4px, transparent 4px 8px); }
 .g-foot { font-size: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .m-head, .m-row { display: grid; grid-template-columns: minmax(0, 1fr) 80px 80px 80px 50px 32px; gap: 8px; align-items: center; }
 .m-head { font-size: 12px; color: var(--text-3); margin-bottom: 6px; }

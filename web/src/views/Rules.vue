@@ -321,7 +321,7 @@ onMounted(() => {
     </NModal>
 
     <!-- 测速 -->
-    <NModal :show="!!testing" preset="card" :title="`链路测速 · ${testing?.rule.ruleName ?? ''}`" style="width: 680px; max-width: 95vw"
+    <NModal :show="!!testing" preset="card" :title="`链路测速：${testing?.rule.ruleName ?? ''}`" style="width: 680px; max-width: 95vw"
       @update:show="(v: boolean) => !v && (testing = null)">
       <div v-if="testing?.loading" class="testing">
         <NSpin size="large" />

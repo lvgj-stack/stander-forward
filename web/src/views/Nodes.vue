@@ -2,7 +2,7 @@
 import { h, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import {
-  NButton, NDataTable, NIcon, NInput, NInputNumber, NModal, NForm, NFormItem, NRadioGroup, NRadioButton, NTag,
+  NButton, NDataTable, NIcon, NInput, NInputNumber, NModal, NForm, NFormItem, NRadioGroup, NRadioButton,
   NPopconfirm, NSpace, NTooltip, NSpin, useMessage, type DataTableColumns, type FormInst,
 } from 'naive-ui'
 import { Plus, Search, Refresh, Terminal2, Pencil, Trash, Server } from '@vicons/tabler'
@@ -98,8 +98,10 @@ const columns: DataTableColumns<StanderNode> = [
       return h('div', { class: 'chips' }, [
         h('span', { class: 'muted', style: 'margin-right:8px' }, '可用隧道：'),
         ...v.map((c) =>
-          h(NTag, { size: 'small', bordered: false, type: c.protocol === 'TLS' ? 'primary' : 'info', style: 'margin:2px 6px 2px 0' },
-            { default: () => `${c.chainName} · ${c.protocol} · ${c.node?.nodeName ?? ''}` }),
+          h('span', { class: 'chain-chip' }, [
+            h('span', { class: ['proto-chip', (c.protocol || 'TCP').toLowerCase()] }, c.protocol || 'TCP'),
+            `${c.chainName}，出口 ${c.node?.nodeName ?? '—'}`,
+          ]),
         ),
       ])
     },
@@ -122,8 +124,7 @@ const columns: DataTableColumns<StanderNode> = [
     key: 'nodeType',
     width: 90,
     render: (r) =>
-      h(NTag, { size: 'small', bordered: false, type: r.nodeType === 'inbound' ? 'info' : 'primary' },
-        { default: () => (r.nodeType === 'inbound' ? '入口' : '出口') }),
+      h('span', { class: ['stop-tag', r.nodeType] }, r.nodeType === 'inbound' ? '入口' : '出口'),
   },
   {
     title: '地址',
@@ -272,7 +273,9 @@ onMounted(() => {
 .type-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
 .type-card { text-align: left; border: 1.5px solid var(--line); background: var(--surface); color: var(--text-1); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; transition: all 0.15s; font: inherit; }
 .type-card span { font-size: 12px; color: var(--text-3); }
-.type-card:hover:not(.disabled) { border-color: #a5b4fc; }
-.type-card.active { border-color: #6366f1; background: color-mix(in srgb, #6366f1 8%, var(--surface)); }
+.type-card:hover:not(.disabled) { border-color: var(--text-3); }
+.type-card.active { border-color: var(--signal); background: var(--signal-soft); }
+:deep(.chips) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+:deep(.chain-chip) { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 3px 10px 3px 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
 .type-card.disabled { cursor: not-allowed; opacity: 0.6; }
 </style>
