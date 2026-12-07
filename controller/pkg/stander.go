@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/Mr-LvGJ/stander/pkg/relaytls"
 	"github.com/Mr-LvGJ/stander/pkg/rpc"
 	"github.com/Mr-LvGJ/stander/pkg/server"
+	"github.com/Mr-LvGJ/stander/pkg/service"
 	"github.com/Mr-LvGJ/stander/pkg/service/req"
 	"github.com/Mr-LvGJ/stander/pkg/service/resp"
 	"github.com/Mr-LvGJ/stander/pkg/sysinfo"
@@ -29,10 +31,13 @@ import (
 
 func RunController(c *config.Config) {
 	model.InitMysql(c.Database)
-	if err := model.Migrate(model.GetDb()); err != nil {
-		// 缺列只影响节点版本展示：查询用 SELECT *，注册时写版本失败会被忽略
-		hlog.Errorf("[model] migrate failed, agent version will not be recorded: %v", err)
+	added, err := model.Migrate(model.GetDb())
+	if err != nil {
+		// 缺列不阻止启动（查询用 SELECT *）：缺 agent_version 只影响节点版本展示（注册时写版本失败会被忽略）；
+		// 缺 period_used 时套餐用量不计量、周期不顺延，流量统计照常落库（spec 0013）
+		hlog.Errorf("[model] migrate failed: %v", err)
 	}
+	service.ConfigurePlanUsage(model.HasPeriodUsed(model.GetDb()), slices.Contains(added, model.ColPeriodUsed))
 	if err := model.EnsureStatsTables(model.GetDb()); err != nil {
 		// 统计表不可用只影响统计落库：ReportStats 会失败，agent 会保留批次重试
 		hlog.Errorf("[model] %v, traffic stats will not be recorded", err)

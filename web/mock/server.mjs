@@ -16,12 +16,24 @@ const plans = [
   { id: 2, planName: '专业版', totalTraffic: 1000 * GB, period: 0 },
   { id: 3, planName: '年付旗舰', totalTraffic: 5000 * GB, period: 3 },
 ]
+// used 为本期已用（GB）；resetTrafficTime 为当前流量周期结束（spec 0013）
 const users = [
-  { id: 1, username: 'admin', enable: true, createTime: iso(-200 * DAY), roles: [roles[0], roles[1]], planId: 2, expirationTime: iso(42 * DAY), used: 386 },
-  { id: 2, username: 'alice', enable: true, createTime: iso(-90 * DAY), roles: [roles[1]], planId: 1, expirationTime: iso(5 * DAY), used: 171 },
-  { id: 3, username: 'bob', enable: false, createTime: iso(-40 * DAY), roles: [roles[1]], planId: 3, expirationTime: iso(-3 * DAY), used: 920 },
-  { id: 4, username: 'carol', enable: true, createTime: iso(-12 * DAY), roles: [roles[1]], planId: 1, expirationTime: null, used: 24 },
+  { id: 1, username: 'admin', enable: true, createTime: iso(-200 * DAY), roles: [roles[0], roles[1]], planId: 2, expirationTime: iso(42 * DAY), resetTrafficTime: iso(18 * DAY), used: 386 },
+  { id: 2, username: 'alice', enable: true, createTime: iso(-90 * DAY), roles: [roles[1]], planId: 1, expirationTime: iso(5 * DAY), resetTrafficTime: iso(5 * DAY), used: 212 },
+  { id: 3, username: 'bob', enable: false, createTime: iso(-40 * DAY), roles: [roles[1]], planId: 3, expirationTime: iso(-3 * DAY), resetTrafficTime: iso(325 * DAY), used: 920 },
+  { id: 4, username: 'carol', enable: true, createTime: iso(-12 * DAY), roles: [roles[1]], planId: 1, expirationTime: null, resetTrafficTime: iso(18 * DAY), used: 24 },
+  { id: 5, username: 'dave', enable: true, createTime: iso(-2 * DAY), roles: [roles[1]], planId: 0, expirationTime: null, resetTrafficTime: null, used: 0 },
 ]
+const PERIOD_MONTHS = { 0: 1, 1: 3, 2: 6, 3: 12 }
+const afterPeriod = (period) => { const d = new Date(now); d.setMonth(d.getMonth() + (PERIOD_MONTHS[period] ?? 1)); return d.toISOString() }
+// 与控制面 planStatusOf 一致：未绑定 / 已过期（优先）/ 流量用尽 / 正常
+function planStatus(u) {
+  const p = plans.find((x) => x.id === u.planId)
+  if (!p) return 'none'
+  if (u.expirationTime && new Date(u.expirationTime).getTime() <= Date.now()) return 'expired'
+  if (p.totalTraffic > 0 && u.used * GB >= p.totalTraffic) return 'exceeded'
+  return 'active'
+}
 let nodes = [
   { id: 1, nodeName: '上海-电信-入口', nodeType: 'inbound', ipv4: '101.89.12.34', ip: '101.89.12.34', managerIp: '101.89.12.34', port: 8123, rate: 1, agentVersion: 'v1.2.0', key: '5f0c3a2e-1b7d-4c1e-9a8f-2d6e4b1c7a90' },
   { id: 2, nodeName: '广州-移动-入口', nodeType: 'inbound', ipv4: '120.232.5.66', ip: '120.232.5.66', ipv6: '2409:8c54:1000::66', managerIp: '120.232.5.66', port: 8123, rate: 1.5, key: 'a1b2c3d4-0000-4c1e-9a8f-2d6e4b1c7a91' },
@@ -113,11 +125,31 @@ const handlers = {
     GetUserPlanInfo: (b) => {
       const u = users.find((x) => x.id === b.UserId); const p = plans.find((x) => x.id === u.planId)
       const daily = Array.from({ length: 30 }, (_, i) => ({ Date: iso(-i * DAY), Bytes: Math.round((8 + 10 * Math.sin(i / 3) + Math.random() * 8 + (i % 7 === 5 ? 12 : 0)) * GB * (i === 0 ? 0.37 : 1)) }))
-      return { Username: u.username, ExpirationTime: u.expirationTime || '0001-01-01T00:00:00Z', ResetTrafficTime: iso(18 * DAY), PlanTraffic: p.totalTraffic / GB, UsedTraffic: Math.floor(u.used), PlanBytes: p.totalTraffic, UsedBytes: Math.round(u.used * GB), PlanName: p.planName,
-        DailyTraffics: daily.map((d) => ({ ...d, Traffic: Math.floor(d.Bytes / GB) })) }
+      const DailyTraffics = daily.map((d) => ({ ...d, Traffic: Math.floor(d.Bytes / GB) }))
+      const status = planStatus(u)
+      if (status === 'none') return { Username: u.username, PlanId: 0, PlanName: '', PlanPeriod: 0, Status: status, ExpirationTime: null, ResetTrafficTime: null, PlanTraffic: 0, UsedTraffic: 0, PlanBytes: 0, UsedBytes: 0, DailyTraffics }
+      return { Username: u.username, PlanId: p.id, PlanName: p.planName, PlanPeriod: p.period, Status: status, ExpirationTime: u.expirationTime, ResetTrafficTime: u.resetTrafficTime, PlanTraffic: p.totalTraffic / GB, UsedTraffic: Math.floor(u.used), PlanBytes: p.totalTraffic, UsedBytes: Math.round(u.used * GB), DailyTraffics }
     },
-    ListUsers: () => ({ pageData: users.map((u) => ({ id: u.id, username: u.username, planId: u.planId, expirationTime: u.expirationTime, traffic_plan: plans.find((p) => p.id === u.planId), UsedTraffic: Math.floor(u.used), UsedBytes: Math.round(u.used * GB) })), total: users.length }),
-    EditUser: (b) => { users.find((u) => u.id === b.ID).expirationTime = b.ExpirationTime; return null },
+    ListUsers: () => ({ pageData: users.map((u) => { const status = planStatus(u); const used = status === 'none' ? 0 : u.used; return { id: u.id, username: u.username, planId: u.planId, expirationTime: u.expirationTime, resetTrafficTime: u.resetTrafficTime, periodUsed: Math.round(used * GB), traffic_plan: plans.find((p) => p.id === u.planId), Status: status, UsedTraffic: Math.floor(used), UsedBytes: Math.round(used * GB) } }), total: users.length }),
+    // 与控制面 editUserFields 一致（spec 0013）
+    EditUser: (b) => {
+      const u = users.find((x) => x.id === b.ID)
+      if (b.ExpirationTime && b.NeverExpire) throw new Error('ExpirationTime 与 NeverExpire 不能同时设置')
+      let startNew = !!b.ResetTraffic
+      if (b.PlanId !== undefined && b.PlanId !== u.planId) {
+        if (b.PlanId !== 0 && !plans.find((p) => p.id === b.PlanId)) throw new Error(`套餐 ${b.PlanId} 不存在`)
+        if (b.PlanId === 0) Object.assign(u, { planId: 0, resetTrafficTime: null, used: 0 })
+        else { if (!u.planId || !u.resetTrafficTime) startNew = true; u.planId = b.PlanId }
+      }
+      if (startNew) {
+        const p = plans.find((x) => x.id === u.planId)
+        if (!p) throw new Error('用户未绑定套餐，无法开始新的流量周期')
+        Object.assign(u, { used: 0, resetTrafficTime: afterPeriod(p.period) })
+      }
+      if (b.ExpirationTime) u.expirationTime = b.ExpirationTime
+      if (b.NeverExpire) u.expirationTime = null
+      return null
+    },
   },
   plan: { ListPlans: () => ({ Plans: plans, TotalCount: plans.length }) },
   // 流量统计与运行指标（spec 0011）
@@ -170,7 +202,7 @@ http.createServer(async (req, res) => {
   if (p.startsWith('/auth/current-role/switch/')) return ok(res, { accessToken: 'mock-token' }, p)
   if (p === '/user/detail') { const u = users[0]; return ok(res, { id: 1, username: u.username, enable: true, createTime: u.createTime, profile: { id: 1, nickName: 'Admin', email: '', address: '', gender: 0, avatar: '' }, roles: u.roles, currentRole: roles[0] }, p) }
   if (p === '/user' && req.method === 'GET') return ok(res, { pageData: users.filter((u) => !url.searchParams.get('username') || u.username.includes(url.searchParams.get('username'))), total: users.length }, p)
-  if (p === '/user' && req.method === 'POST') { users.push({ id: users.length + 1, username: b.username, enable: b.enable, createTime: iso(), roles: roles.filter((r) => b.roleIds.includes(r.id)), planId: b.planId || 1, expirationTime: null, used: 0 }); return ok(res, '', p) }
+  if (p === '/user' && req.method === 'POST') { users.push({ id: users.length + 1, username: b.username, enable: b.enable, createTime: iso(), roles: roles.filter((r) => b.roleIds.includes(r.id)), planId: b.planId || 0, expirationTime: b.planId ? afterPeriod(plans.find((x) => x.id === b.planId)?.period) : null, resetTrafficTime: b.planId ? afterPeriod(plans.find((x) => x.id === b.planId)?.period) : null, used: 0 }); return ok(res, '', p) }
   if (p.startsWith('/user') && req.method === 'PATCH') { const u = users.find((x) => x.id === b.id); if (u && b.enable !== undefined) u.enable = b.enable; return ok(res, null, p) }
   if (p.startsWith('/user/') && req.method === 'DELETE') return ok(res, null, p)
   if (p === '/role') return ok(res, roles, p)

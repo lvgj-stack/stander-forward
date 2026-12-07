@@ -41,7 +41,7 @@ fmt: ## gofmt 全部 Go 代码
 	gofmt -w $(GO_MODULES)
 
 dal: ## 按表结构重新生成 controller/pkg/model（需要 MySQL，读取 STANDER_DB_USER / STANDER_DB_PASSWORD / STANDER_DB_ADDR）
-	cd controller && go run ./dal/cmd
+	cd controller/dal/cmd && go run . # 生成器的输出路径相对于 dal/cmd
 
 dev-controller: ## 本地运行控制面 + 控制台接口（etc/stander.yaml；未设置 JWT_SIGNING_KEY 时使用仅限本地的开发密钥）
 	cd controller && JWT_SIGNING_KEY=$${JWT_SIGNING_KEY:-local-dev-only} go run . -c etc/stander.yaml

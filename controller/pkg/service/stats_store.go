@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,6 +47,11 @@ func saveStats(ctx context.Context, nodeID int64, batchID string, w statsWrites,
 		if err := upsertUserDaily(tx, w.UserDaily, day, now); err != nil {
 			return err
 		}
+		if planUsageReady.Load() {
+			if err := addPeriodUsed(tx, w.UserDaily); err != nil {
+				return err
+			}
+		}
 		if err := upsertRuleStatus(tx, w.Status, now); err != nil {
 			return err
 		}
@@ -86,13 +93,23 @@ func upsertUserDaily(tx *gorm.DB, daily map[int32]int64, day, now time.Time) err
 		return nil
 	}
 	args := make([]any, 0, len(daily)*5)
-	for uid, billed := range daily {
-		args = append(args, day, uid, billed, now, now)
+	for _, uid := range slices.Sorted(maps.Keys(daily)) { // 固定加锁顺序，避免不同节点的并发批次死锁
+		args = append(args, day, uid, daily[uid], now, now)
 	}
 	sql := `INSERT INTO user_daily_traffic (date, user_id, total_traffic, created_at, updated_at)
 VALUES ` + placeholders(len(daily), 5) + `
 ON DUPLICATE KEY UPDATE total_traffic = total_traffic + VALUES(total_traffic), updated_at = VALUES(updated_at)`
 	return tx.Exec(sql, args...).Error
+}
+
+// addPeriodUsed 把用户的计费流量累加到当前套餐周期的已用（spec 0013）。按用户 ID 顺序更新，避免并发批次死锁。
+func addPeriodUsed(tx *gorm.DB, daily map[int32]int64) error {
+	for _, uid := range slices.Sorted(maps.Keys(daily)) {
+		if err := tx.Exec("UPDATE `user` SET period_used = period_used + ? WHERE id = ?", daily[uid], uid).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func upsertRuleStatus(tx *gorm.DB, rows []ruleStatusRow, now time.Time) error {

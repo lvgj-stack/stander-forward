@@ -168,9 +168,14 @@ type ListUsersReq struct {
 	OrderBy  string
 	Asc      bool
 }
+
+// EditUserReq 修改用户套餐（spec 0013），除 ID 外都可选，只改给出的部分。
 type EditUserReq struct {
-	ID             int32
-	ExpirationTime *time.Time
+	ID             int32      `json:"ID,required"`
+	ExpirationTime *time.Time `json:"ExpirationTime"` // 设置到期时间
+	NeverExpire    bool       `json:"NeverExpire"`    // 清空到期时间（永不过期），不能与 ExpirationTime 同时给出
+	PlanId         *int64     `json:"PlanId"`         // 更换套餐：0 解绑；原来没有进行中的周期时从现在开始新周期，否则保留当前周期与已用
+	ResetTraffic   bool       `json:"ResetTraffic"`   // 从现在开始新的流量周期（已用清零）
 }
 
 type EmptyReq struct {
@@ -185,7 +190,7 @@ type ListPlansReq struct {
 
 type AssociatePlanReq struct {
 	UserId int32 `json:"userId"`
-	PlanId int64 `json:"planId"`
+	PlanId int64 `json:"planId"` // 0 表示不绑定
 }
 
 // ReportStatsReq 是 agent 一个统计周期的批量上报（spec 0011）。

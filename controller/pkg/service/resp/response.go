@@ -97,15 +97,19 @@ type ListNodeResp struct {
 type ReportNetworkTrafficResp struct {
 }
 
+// GetUserPlanInfoResp 是用户的套餐信息（spec 0013）。未绑定套餐时 PlanId 为 0、Status 为 none、到期 / 重置时间为 null。
 type GetUserPlanInfoResp struct {
 	Username         string
-	ExpirationTime   time.Time
-	ResetTrafficTime time.Time
-	PlanTraffic      int32 // GB（取整），保留兼容；新代码用 PlanBytes
-	UsedTraffic      int32 // GB（取整），保留兼容；新代码用 UsedBytes
-	PlanBytes        int64
-	UsedBytes        int64
+	PlanId           int64
 	PlanName         string
+	PlanPeriod       int32      // 0 月 / 1 季 / 2 半年 / 3 年
+	Status           string     // none 未绑定 / active 正常 / exceeded 本期流量用尽 / expired 已过期
+	ExpirationTime   *time.Time // null = 永不过期
+	ResetTrafficTime *time.Time // 本周期结束 = 下次重置流量
+	PlanTraffic      int32      // GB（取整），保留兼容；新代码用 PlanBytes
+	UsedTraffic      int32      // GB（取整），保留兼容；新代码用 UsedBytes
+	PlanBytes        int64      // 每周期总量（字节）
+	UsedBytes        int64      // 本期已用计费流量（字节）
 	DailyTraffics    []DailyTraffic
 }
 
@@ -140,8 +144,9 @@ type PlanTo struct {
 
 type UserTo struct {
 	*entity.User
-	UsedTraffic int64 // GB（取整），保留兼容；新代码用 UsedBytes
-	UsedBytes   int64
+	Status      string // 套餐状态：none / active / exceeded / expired（spec 0013）
+	UsedTraffic int64  // GB（取整），保留兼容；新代码用 UsedBytes
+	UsedBytes   int64  // 本期已用计费流量（字节），未绑定套餐时为 0
 }
 
 type EmptyResp struct {

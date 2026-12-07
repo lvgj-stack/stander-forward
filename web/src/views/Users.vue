@@ -2,13 +2,13 @@
 import { computed, h, onMounted, reactive, ref } from 'vue'
 import {
   NButton, NDataTable, NIcon, NInput, NModal, NForm, NFormItem, NSelect, NSwitch, NTag, NPopconfirm, NSpace, NProgress,
-  NDatePicker, NTooltip, useMessage, type DataTableColumns, type FormInst, type FormRules,
+  NDatePicker, NCheckbox, useMessage, type DataTableColumns, type FormInst, type FormRules,
 } from 'naive-ui'
 import { Plus, Search, Refresh, Trash, Key, Calendar, Users as UsersIcon } from '@vicons/tabler'
 import { planApi, roleApi, standerUserApi, userApi } from '@/api'
 import type { AdminUser, Role, StanderUser, TrafficPlan } from '@/api/types'
 import { useTable } from '@/composables/useTable'
-import { formatBytes, formatTime, isValidTime, PERIOD_LABEL } from '@/utils/format'
+import { formatBytes, formatTime, isValidTime, PERIOD_LABEL, PLAN_STATUS_TAG } from '@/utils/format'
 import { useUserStore } from '@/stores/user'
 import EmptyState from '@/components/EmptyState.vue'
 import dayjs from 'dayjs'
@@ -104,24 +104,47 @@ async function submitPwd() {
   }
 }
 
-/* ---------- 到期时间 ---------- */
-const expUser = ref<AdminUser | null>(null)
-const expValue = ref<number | null>(null)
-function openExp(u: AdminUser) {
-  expUser.value = u
+/* ---------- 套餐与到期（spec 0013） ---------- */
+const planUser = ref<AdminUser | null>(null)
+const planForm = reactive({ planId: 0, expiration: null as number | null, resetTraffic: false })
+const planOrig = reactive({ planId: 0, expiration: null as number | null })
+const planSelectOptions = computed(() => [{ label: '不绑定套餐', value: 0 }, ...planOptions.value])
+// 对话框里的说明：换套餐时周期如何处理（与后端 EditUser 一致）
+const planHint = computed(() => {
+  if (planForm.planId === planOrig.planId) return ''
+  if (planForm.planId === 0) return '解绑后不再计量套餐用量，本期已用清零。'
+  if (planOrig.planId === 0) return '绑定后从现在开始新的流量周期。'
+  return '保留当前流量周期与已用流量；需要重新计算请勾选下方「从现在开始新周期」。'
+})
+function openPlan(u: AdminUser) {
   const su = planUsers.value.get(u.id)
-  expValue.value = su && isValidTime(su.expirationTime) ? dayjs(su.expirationTime).valueOf() : dayjs().add(30, 'day').valueOf()
+  planOrig.planId = su?.planId ?? 0
+  planOrig.expiration = su && isValidTime(su.expirationTime) ? dayjs(su.expirationTime!).valueOf() : null
+  Object.assign(planForm, { planId: planOrig.planId, expiration: planOrig.expiration, resetTraffic: false })
+  planUser.value = u
 }
 function extend(days: number) {
-  const base = expValue.value && expValue.value > Date.now() ? expValue.value : Date.now()
-  expValue.value = dayjs(base).add(days, 'day').valueOf()
+  const base = planForm.expiration && planForm.expiration > Date.now() ? planForm.expiration : Date.now()
+  planForm.expiration = dayjs(base).add(days, 'day').valueOf()
 }
-async function submitExp() {
-  if (!expUser.value) return
+async function submitPlan() {
+  if (!planUser.value) return
+  // 只提交有变化的部分
+  const body: Parameters<typeof standerUserApi.edit>[0] = { ID: planUser.value.id }
+  if (planForm.expiration !== planOrig.expiration) {
+    if (planForm.expiration) body.ExpirationTime = dayjs(planForm.expiration).toISOString()
+    else body.NeverExpire = true
+  }
+  if (planForm.planId !== planOrig.planId) body.PlanId = planForm.planId
+  if (planForm.resetTraffic && planForm.planId !== 0) body.ResetTraffic = true
+  if (Object.keys(body).length === 1) {
+    planUser.value = null
+    return
+  }
   try {
-    await standerUserApi.edit({ ID: expUser.value.id, ExpirationTime: expValue.value ? dayjs(expValue.value).toISOString() : null })
-    message.success('到期时间已更新')
-    expUser.value = null
+    await standerUserApi.edit(body)
+    message.success('套餐已更新')
+    planUser.value = null
     load()
   } catch (e: any) {
     message.error(e.message)
@@ -151,7 +174,7 @@ const columns: DataTableColumns<AdminUser> = [
     render: (u) => {
       const su = planUsers.value.get(u.id)
       const p = su?.traffic_plan
-      if (!p?.planName) return h('span', { class: 'muted' }, '未绑定')
+      if (!su?.planId || !p?.id) return h('span', { class: 'muted' }, '未绑定')
       return h('div', [h('div', p.planName), h('div', { class: 'cell-sub' }, `${Math.round(p.totalTraffic / GB)} GB · ${PERIOD_LABEL[p.period ?? 0] ?? ''}`)])
     },
   },
@@ -162,15 +185,19 @@ const columns: DataTableColumns<AdminUser> = [
     render: (u) => {
       const su = planUsers.value.get(u.id)
       const total = su?.traffic_plan?.totalTraffic || 0
-      if (!su || !total) return h('span', { class: 'muted' }, '—')
+      if (!su?.planId || !total) return h('span', { class: 'muted' }, '—')
       const used = su.UsedBytes ?? (su.UsedTraffic || 0) * GB
       const pct = Math.min((used / total) * 100, 100)
+      const exceeded = su.Status === 'exceeded'
       return h('div', { style: 'min-width:160px' }, [
         h('div', { style: 'display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px' }, [
           h('span', { class: 'mono' }, `${formatBytes(used, 1)} / ${Math.round(total / GB)} GB`),
-          h('span', { class: 'muted' }, `${pct.toFixed(0)}%`),
+          exceeded
+            ? h(NTag, { size: 'tiny', bordered: false, type: PLAN_STATUS_TAG.exceeded.type }, { default: () => PLAN_STATUS_TAG.exceeded.label })
+            : h('span', { class: 'muted' }, `${pct.toFixed(0)}%`),
         ]),
         h(NProgress, { type: 'line', percentage: pct, showIndicator: false, height: 6, status: pct >= 90 ? 'error' : pct >= 70 ? 'warning' : 'success' }),
+        isValidTime(su.resetTrafficTime) ? h('div', { class: 'cell-sub' }, `${formatTime(su.resetTrafficTime, 'YYYY-MM-DD')} 重置`) : null,
       ])
     },
   },
@@ -180,7 +207,8 @@ const columns: DataTableColumns<AdminUser> = [
     width: 150,
     render: (u) => {
       const su = planUsers.value.get(u.id)
-      if (!su || !isValidTime(su.expirationTime)) return h('span', { class: 'muted' }, '永不过期')
+      if (!su?.planId) return h('span', { class: 'muted' }, '—')
+      if (!isValidTime(su.expirationTime)) return h('span', { class: 'muted' }, '永不过期')
       const days = dayjs(su.expirationTime).diff(dayjs(), 'day')
       return h('div', [
         h('div', formatTime(su.expirationTime, 'YYYY-MM-DD')),
@@ -201,7 +229,7 @@ const columns: DataTableColumns<AdminUser> = [
     fixed: 'right',
     render: (u) =>
       h(NSpace, { size: 4, wrap: false }, () => [
-        h(NButton, { size: 'small', quaternary: true, onClick: () => openExp(u) }, { icon: () => h(NIcon, { component: Calendar }), default: () => '续期' }),
+        h(NButton, { size: 'small', quaternary: true, onClick: () => openPlan(u) }, { icon: () => h(NIcon, { component: Calendar }), default: () => '套餐' }),
         h(NButton, { size: 'small', quaternary: true, onClick: () => { pwdUser.value = u; newPwd.value = '' } }, { icon: () => h(NIcon, { component: Key }), default: () => '重置密码' }),
         h(NPopconfirm, { onPositiveClick: () => remove(u) }, {
           trigger: () => h(NButton, { size: 'small', quaternary: true, type: 'error', disabled: u.id === me.detail?.id }, { icon: () => h(NIcon, { component: Trash }) }),
@@ -254,7 +282,7 @@ onMounted(async () => {
         <NFormItem label="用户名" path="username"><NInput v-model:value="form.username" :input-props="{ autocomplete: 'off' }" /></NFormItem>
         <NFormItem label="初始密码" path="password"><NInput v-model:value="form.password" type="password" show-password-on="click" :input-props="{ autocomplete: 'new-password' }" /></NFormItem>
         <NFormItem label="角色" path="roleIds"><NSelect v-model:value="form.roleIds" multiple :options="roleOptions" /></NFormItem>
-        <NFormItem label="流量套餐"><NSelect v-model:value="form.planId" :options="planOptions" placeholder="选择套餐" clearable /></NFormItem>
+        <NFormItem label="流量套餐"><NSelect v-model:value="form.planId" :options="planOptions" placeholder="不绑定套餐" clearable /></NFormItem>
         <NFormItem label="立即启用" :show-feedback="false"><NSwitch v-model:value="form.enable" /></NFormItem>
       </NForm>
       <template #footer>
@@ -270,16 +298,28 @@ onMounted(async () => {
       <NInput v-model:value="newPwd" type="password" show-password-on="click" placeholder="新密码（至少 6 位）" style="margin-top: 8px" />
     </NModal>
 
-    <NModal :show="!!expUser" preset="dialog" :title="`设置「${expUser?.username}」的到期时间`" positive-text="保存" negative-text="取消"
-      @update:show="(v: boolean) => !v && (expUser = null)" @positive-click="submitExp">
-      <NDatePicker v-model:value="expValue" type="datetime" clearable style="width: 100%; margin-top: 8px" />
-      <NSpace style="margin-top: 10px" :size="6">
-        <NButton size="tiny" secondary @click="extend(30)">+30 天</NButton>
-        <NButton size="tiny" secondary @click="extend(90)">+90 天</NButton>
-        <NButton size="tiny" secondary @click="extend(180)">+180 天</NButton>
-        <NButton size="tiny" secondary @click="extend(365)">+1 年</NButton>
-        <NTooltip><template #trigger><NButton size="tiny" quaternary @click="expValue = null">永不过期</NButton></template>清空到期时间</NTooltip>
-      </NSpace>
+    <NModal :show="!!planUser" preset="dialog" :title="`「${planUser?.username}」的套餐`" positive-text="保存" negative-text="取消"
+      style="width: 460px; max-width: 92vw" @update:show="(v: boolean) => !v && (planUser = null)" @positive-click="submitPlan">
+      <NForm label-placement="top" style="margin-top: 8px">
+        <NFormItem label="流量套餐" :feedback="planHint" :show-feedback="!!planHint">
+          <NSelect v-model:value="planForm.planId" :options="planSelectOptions" />
+        </NFormItem>
+        <NFormItem label="到期时间" :show-feedback="false">
+          <div style="width: 100%">
+            <NDatePicker v-model:value="planForm.expiration" type="datetime" clearable placeholder="永不过期" style="width: 100%" />
+            <NSpace style="margin-top: 8px" :size="6">
+              <NButton size="tiny" secondary @click="extend(30)">+30 天</NButton>
+              <NButton size="tiny" secondary @click="extend(90)">+90 天</NButton>
+              <NButton size="tiny" secondary @click="extend(180)">+180 天</NButton>
+              <NButton size="tiny" secondary @click="extend(365)">+1 年</NButton>
+              <NButton size="tiny" quaternary @click="planForm.expiration = null">永不过期</NButton>
+            </NSpace>
+          </div>
+        </NFormItem>
+        <NCheckbox v-model:checked="planForm.resetTraffic" :disabled="planForm.planId === 0" style="margin-top: 14px">
+          从现在开始新的流量周期（本期已用清零）
+        </NCheckbox>
+      </NForm>
     </NModal>
   </div>
 </template>

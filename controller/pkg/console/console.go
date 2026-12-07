@@ -36,7 +36,7 @@ type Options struct {
 	Handlers rpc.Handlers
 	// DB 返回控制面的数据库连接。
 	DB func() *gorm.DB
-	// AssociatePlan 给用户绑定套餐（新建用户时调用）。
+	// AssociatePlan 给用户绑定套餐（新建用户时调用），planID 为 0 时不绑定。
 	AssociatePlan func(ctx context.Context, userID int32, planID int64) error
 }
 

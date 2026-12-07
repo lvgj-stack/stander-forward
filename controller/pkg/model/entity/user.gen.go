@@ -21,6 +21,7 @@ type User struct {
 	PlanID           int64       `gorm:"column:plan_id;type:bigint;not null" json:"planId"`
 	ExpirationTime   *time.Time  `gorm:"column:expiration_time;type:datetime(3)" json:"expirationTime"`
 	ResetTrafficTime *time.Time  `gorm:"column:reset_traffic_time;type:datetime(3)" json:"resetTrafficTime"`
+	PeriodUsed       int64       `gorm:"column:period_used;type:bigint;not null;comment:当前流量周期已用计费流量（字节）" json:"periodUsed"` // 当前流量周期已用计费流量（字节）
 	TrafficPlan      TrafficPlan `gorm:"foreignKey:ID;references:PlanID" json:"traffic_plan"`
 }
 

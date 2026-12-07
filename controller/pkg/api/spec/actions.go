@@ -83,19 +83,19 @@ var Actions = []Action{
 
 	// ---- user ----
 	{Group: "user", Name: "GetUserPlanInfo", From: Web, Req: req.GetUserPlanInfoReq{}, Resp: resp.GetUserPlanInfoResp{},
-		Doc: "用户套餐信息与最近 30 天每日流量（GB）。"},
+		Doc: "用户套餐信息（状态、本期已用、到期 / 重置时间）与最近 30 天每日流量。普通用户只能查自己。"},
 	{Group: "user", Name: "ListUsers", From: Web, Req: req.ListUsersReq{}, Resp: resp.ListUsersResp{},
 		View: Page("Users", "TotalCount"),
-		Doc:  "分页查询用户及当前周期已用流量（GB）。"},
+		Doc:  "分页查询用户及套餐状态、本期已用流量（仅超级管理员）。"},
 	{Group: "user", Name: "EditUser", From: Web, Req: req.EditUserReq{}, Resp: resp.EmptyResp{},
 		View: Empty(),
-		Doc:  "修改用户到期时间。"},
+		Doc:  "修改用户套餐：到期时间 / 永不过期、更换或解绑套餐、从现在开始新的流量周期（仅超级管理员）。"},
 
 	// ---- plan ----
 	{Group: "plan", Name: "ListPlans", From: Web, Req: req.ListPlansReq{}, Resp: resp.ListPlansResp{},
 		Doc: "列出全部流量套餐。"},
 	{Group: "plan", Name: "AssociatePlan", From: Internal, Req: req.AssociatePlanReq{}, Resp: resp.EmptyResp{},
-		Doc: "给用户绑定套餐，并把到期时间 / 流量重置时间设为一个周期之后（控制台新建用户时在进程内调用）。"},
+		Doc: "新建用户时绑定套餐：PlanId 为 0 时不绑定；否则到期时间与流量重置时间设为一个周期之后、已用清零（控制台在进程内调用）。"},
 
 	// ---- data ----
 	{Group: "data", Name: "ReportNetworkTraffic", From: Agent, Req: req.ReportNetworkTrafficReq{}, Resp: resp.ReportNetworkTrafficResp{},
