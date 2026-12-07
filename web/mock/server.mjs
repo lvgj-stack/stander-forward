@@ -141,6 +141,11 @@ const handlers = {
         (!b.RemoteAddr || r.remoteAddr.includes(b.RemoteAddr)) &&
         (!b.UserId || r.userId === b.UserId))
       if (b.OrderBy === 'traffic') l = [...l].sort((x, y) => (b.Asc ? x.traffic - y.traffic : y.traffic - x.traffic))
+      // 按时间段计费流量排序（spec 0018）：与 ListRuleStats 同一份数据，同流量按 ID 同向
+      if (b.OrderBy === 'range_traffic') {
+        const billed = new Map(l.map((r) => [r.id, trafficSeries({ From: b.From, To: b.To, Hours: 24, RuleId: r.id }).reduce((s, p) => s + p.Billed, 0)]))
+        l = [...l].sort((x, y) => (billed.get(x.id) - billed.get(y.id) || x.id - y.id) * (b.Asc ? 1 : -1))
+      }
       return { pageData: page(l, b.PageNo || 1, b.PageSize || 10).map(withRel.rule), total: l.length }
     },
     AddRule: (b) => { rules.unshift({ id: ++seq, ruleName: b.RuleName, nodeId: b.NodeId, chainId: b.ChainId, listenPort: b.ListenPort, remoteAddr: b.RemoteAddr, traffic: 0, protocol: b.ChainType, createdAt: iso(), updatedAt: iso() }); return {} },
@@ -206,7 +211,7 @@ const handlers = {
   stats: {
     GetTrafficSeries: (b) => trafficSeries(b),
     // 带 From / To 时按时间段汇总（spec 0015）：与 GetTrafficSeries 同一份确定性数据，按规则流量占比分摊，留 8% 给「已删除的规则」
-    ListRuleStats: (b) => rules.filter((r) => !b.NodeId || r.nodeId === b.NodeId).map((r, i) => {
+    ListRuleStats: (b) => (process.env.MOCK_STATS_FAIL ? (() => { throw new Error('mock: 统计不可用') })() : rules).filter((r) => !b.NodeId || r.nodeId === b.NodeId).map((r, i) => {
       const live = { PeakConns: 64 - i * 9, ActiveConns: i === 2 ? 0 : 24 - i * 4, UDPSessions: i === 0 ? 6 : 0, UpRate: 52000 - i * 9000, DownRate: 410000 - i * 70000, UpdatedAt: iso(-25000) }
       if (b.From || b.To) {
         const pts = trafficSeries({ From: b.From, To: b.To, RuleId: r.id })

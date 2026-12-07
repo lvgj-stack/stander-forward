@@ -2,11 +2,12 @@
 import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
-  NButton, NDataTable, NIcon, NInput, NInputNumber, NModal, NForm, NFormItem, NSelect, NPopconfirm, NSpace,
+  NButton, NDataTable, NDatePicker, NIcon, NInput, NInputGroup, NInputGroupLabel, NInputNumber, NModal, NForm, NFormItem, NSelect, NPopconfirm, NSpace,
   NTooltip, NSpin, NAlert, NResult, useMessage, type DataTableColumns, type FormInst, type FormRules, type SelectOption,
 } from 'naive-ui'
 import { Plus, Search, Refresh, Pencil, Trash, Bolt, Route, FilterOff } from '@vicons/tabler'
-import { chainApi, nodeApi, RULE_DIRECT, ruleApi, standerUserApi, statsApi } from '@/api'
+import dayjs, { type Dayjs } from 'dayjs'
+import { chainApi, nodeApi, RULE_DIRECT, RULE_ORDER_RANGE_TRAFFIC, ruleApi, standerUserApi, statsApi } from '@/api'
 import type { Chain, Rule, RuleStats, StanderNode, StanderUser, TestRuleResult } from '@/api/types'
 import { useUserStore } from '@/stores/user'
 import { useTable } from '@/composables/useTable'
@@ -33,19 +34,83 @@ const emptyFilter = () => ({
 const filter = reactive(emptyFilter())
 const filtered = computed(() => Object.entries(emptyFilter()).some(([k, v]) => filter[k as keyof typeof filter] !== v))
 
-const { rows, loading, pagination, load, search } = useTable<Rule>((PageNo, PageSize) =>
-  ruleApi.list({
-    PageNo,
-    PageSize,
-    ...sort.value,
-    RuleName: filter.name.trim() || undefined,
-    NodeId: filter.nodeId ?? undefined,
-    ChainId: filter.chainId ?? undefined,
-    ListenPort: filter.port ?? undefined,
-    RemoteAddr: filter.remoteAddr.trim() || undefined,
-    UserId: user.isAdmin ? filter.userId ?? undefined : undefined,
-  }),
-)
+/* ---------- 流量时间范围（spec 0018）：不算筛选，不影响「重置」 ---------- */
+type RangeKey = '24h' | 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'lastMonth' | 'custom'
+const MAX_DAYS = 90 // 小时表保留 90 天
+const today = () => dayjs().startOf('day')
+/** 按本地自然日的预设：[开始日, 结束日]（含） */
+const DAY_PRESETS: Record<Exclude<RangeKey, '24h' | 'custom'>, () => [Dayjs, Dayjs]> = {
+  today: () => [today(), today()],
+  yesterday: () => [today().subtract(1, 'day'), today().subtract(1, 'day')],
+  '7d': () => [today().subtract(6, 'day'), today()],
+  '30d': () => [today().subtract(29, 'day'), today()],
+  month: () => [today().startOf('month'), today()],
+  lastMonth: () => {
+    const m = today().subtract(1, 'month')
+    return [m.startOf('month'), m.endOf('month').startOf('day')]
+  },
+}
+const rangeOptions: SelectOption[] = [
+  { label: '近 24 小时', value: '24h' },
+  { label: '今天', value: 'today' },
+  { label: '昨天', value: 'yesterday' },
+  { label: '近 7 天', value: '7d' },
+  { label: '近 30 天', value: '30d' },
+  { label: '本月', value: 'month' },
+  { label: '上月', value: 'lastMonth' },
+  { label: '自定义', value: 'custom' },
+]
+const rangeKey = ref<RangeKey>('24h')
+const customRange = ref<[number, number]>([today().subtract(6, 'day').valueOf(), today().valueOf()])
+const dateDisabled = (ts: number) => ts > today().endOf('day').valueOf() || ts < today().subtract(MAX_DAYS - 1, 'day').valueOf()
+
+/** 查询用的 [From, To)（Unix 秒），每次加载时现算：「近 24 小时」随时间滚动，To 缺省即到当前小时末尾 */
+function rangeSpan(): { From: number; To?: number } {
+  if (rangeKey.value === '24h') return { From: dayjs().startOf('hour').subtract(23, 'hour').unix() }
+  const [a, b] = rangeKey.value === 'custom'
+    ? customRange.value.map((v) => dayjs(v).startOf('day'))
+    : DAY_PRESETS[rangeKey.value]()
+  return { From: a.unix(), To: b.add(1, 'day').unix() }
+}
+const rangeLabel = computed(() => {
+  if (rangeKey.value !== 'custom') return String(rangeOptions.find((o) => o.value === rangeKey.value)?.label)
+  const fmt = (d: Dayjs) => d.format(d.year() === dayjs().year() ? 'MM-DD' : 'YYYY-MM-DD')
+  const [a, b] = customRange.value.map((v) => dayjs(v))
+  return a.isSame(b, 'day') ? fmt(a) : `${fmt(a)} ~ ${fmt(b)}`
+})
+watch([rangeKey, customRange], () => search())
+
+// 规则在所选时间段的汇总与实时状态（spec 0011 / 0018）：与列表并行请求、同一个 [From, To)，一起更新；
+// 统计接口失败时为 null（流量列显示「—」），不影响列表。shownRange 是当前数据对应的时间段名称。
+const ruleStats = ref<Map<number, RuleStats> | null>(null)
+const shownRange = ref(rangeLabel.value)
+let statsSeq = 0 // 与 useTable 一样只采用最后一次加载（useTable 每次加载调用一次 fetcher，两边序号同步）
+
+const { rows, loading, pagination, load, search } = useTable<Rule>(async (PageNo, PageSize) => {
+  const my = ++statsSeq
+  const span = rangeSpan()
+  const label = rangeLabel.value
+  const [page, stats] = await Promise.all([
+    ruleApi.list({
+      PageNo,
+      PageSize,
+      ...sort.value,
+      ...(sort.value.OrderBy === RULE_ORDER_RANGE_TRAFFIC ? span : {}),
+      RuleName: filter.name.trim() || undefined,
+      NodeId: filter.nodeId ?? undefined,
+      ChainId: filter.chainId ?? undefined,
+      ListenPort: filter.port ?? undefined,
+      RemoteAddr: filter.remoteAddr.trim() || undefined,
+      UserId: user.isAdmin ? filter.userId ?? undefined : undefined,
+    }),
+    statsApi.rules(span).catch(() => null),
+  ])
+  if (my === statsSeq) {
+    ruleStats.value = stats ? new Map(stats.map((s) => [s.RuleId, s])) : null
+    shownRange.value = label
+  }
+  return page
+})
 
 function resetFilter() {
   Object.assign(filter, emptyFilter())
@@ -76,19 +141,8 @@ const userFilterOptions = computed<SelectOption[]>(() =>
   filterUsers.value.map((u) => ({ label: u.username || `#${u.id}`, value: u.id })),
 )
 
-// 规则最近 24 小时汇总与实时状态（spec 0011）：表格数据刷新时一起刷新；接口不可用时显示「—」
-const ruleStats = ref(new Map<number, RuleStats>())
-async function loadStats() {
-  try {
-    ruleStats.value = new Map((await statsApi.rules({ Hours: 24 })).map((s) => [s.RuleId, s]))
-  } catch {
-    ruleStats.value = new Map()
-  }
-}
-watch(rows, loadStats)
-
-/** 已用流量占比条：以本页流量最大的规则为满格，便于一眼比较；有流量的至少露出一点 */
-const maxTraffic = computed(() => Math.max(0, ...rows.value.map((r) => r.traffic || 0)))
+/** 流量占比条：以本页所选时间段计费流量最大的规则为满格，便于一眼比较；有流量的至少露出一点 */
+const maxTraffic = computed(() => Math.max(0, ...rows.value.map((r) => ruleStats.value?.get(r.id)?.Billed || 0)))
 function trafficShare(t?: number) {
   if (!t || !maxTraffic.value) return 0
   return Math.max(t / maxTraffic.value, 0.03)
@@ -100,7 +154,7 @@ function statsLine(k: string, v: string) {
 
 function onSorter(s: { columnKey: string; order: 'ascend' | 'descend' | false } | null) {
   if (!s || !s.order) sort.value = {}
-  else sort.value = { OrderBy: s.columnKey === 'traffic' ? 'traffic' : s.columnKey === 'listenPort' ? 'listen_port' : 'created_at', Asc: s.order === 'ascend' }
+  else sort.value = { OrderBy: s.columnKey === 'traffic' ? RULE_ORDER_RANGE_TRAFFIC : s.columnKey === 'listenPort' ? 'listen_port' : 'created_at', Asc: s.order === 'ascend' }
   search()
 }
 
@@ -290,39 +344,43 @@ const columns: DataTableColumns<Rule> = [
       }),
   },
   {
-    title: '流量',
+    // 所选时间段的计费流量（spec 0018），排序也按它；累计计费流量在悬浮提示里
+    title: () => h('span', { class: 'traffic-th' }, ['流量', h('span', { class: 'traffic-th-range' }, ` · ${shownRange.value}`)]),
     key: 'traffic',
     width: 210,
     sorter: true,
     render: (r) => {
-      const s = ruleStats.value.get(r.id)
-      const has24h = !!s && (s.Raw > 0 || s.Conns > 0)
-      const fail = has24h ? failRate(s.DialFails, s.Conns) : null
+      const stats = ruleStats.value
+      const s = stats?.get(r.id)
+      const has = !!s && (s.Raw > 0 || s.Conns > 0)
+      const fail = has ? failRate(s.DialFails, s.Conns) : null
       const cell = h('div', { class: 'traffic' }, [
         h('div', { class: 'traffic-head' }, [
-          h('span', { class: 'traffic-total' }, formatBytes(r.traffic)),
+          h('span', { class: 'traffic-total' }, stats ? formatBytes(s?.Billed) : '—'),
           fail !== null && fail >= 5 ? h('span', { class: 'traffic-fail' }, `失败 ${fail.toFixed(fail >= 10 ? 0 : 1)}%`) : null,
         ]),
-        h('div', { class: 'traffic-bar' }, h('i', { style: { width: `${trafficShare(r.traffic) * 100}%` } })),
-        h('div', { class: 'traffic-day' }, [
-          h('span', { class: 'muted' }, '24h'),
-          !has24h ? ' —' : s.Up || s.Down ? ` ↑${formatBytes(s.Up, 1)} ↓${formatBytes(s.Down, 1)}` : ` ${formatBytes(s.Raw, 1)}`,
-        ]),
+        h('div', { class: 'traffic-bar' }, h('i', { style: { width: `${trafficShare(s?.Billed) * 100}%` } })),
+        h('div', { class: 'traffic-day' }, !has ? '—' : s.Up || s.Down ? `↑${formatBytes(s.Up, 1)} ↓${formatBytes(s.Down, 1)}` : formatBytes(s.Raw, 1)),
       ])
-      if (!has24h) return cell
       return h(NTooltip, null, {
         trigger: () => cell,
         default: () =>
-          h('div', { style: 'min-width:180px' }, [
-            h('div', { style: 'margin-bottom:4px;opacity:.7' }, '近 24 小时'),
-            statsLine('上行', formatBytes(s.Up)),
-            statsLine('下行', formatBytes(s.Down)),
-            s.Raw > s.Up + s.Down ? statsLine('未拆分（旧版 agent）', formatBytes(s.Raw - s.Up - s.Down)) : null,
-            statsLine('计费', formatBytes(s.Billed)),
-            statsLine('新建连接', String(s.Conns)),
-            statsLine('峰值并发', String(s.PeakConns)),
-            statsLine('建连失败', fail === null ? '—' : `${s.DialFails}（${fail.toFixed(1)}%）`),
-            statsLine('平均建连', s.AvgDialMs ? `${s.AvgDialMs} ms` : '—'),
+          h('div', { style: 'min-width:200px' }, [
+            h('div', { style: 'margin-bottom:4px;opacity:.7' }, stats ? shownRange.value : '时间段统计暂不可用'),
+            ...(has
+              ? [
+                  statsLine('上行', formatBytes(s.Up)),
+                  statsLine('下行', formatBytes(s.Down)),
+                  s.Raw > s.Up + s.Down ? statsLine('未拆分（旧版 agent）', formatBytes(s.Raw - s.Up - s.Down)) : null,
+                  statsLine('计费', formatBytes(s.Billed)),
+                  statsLine('新建连接', String(s.Conns)),
+                  statsLine('峰值并发', String(s.PeakConns)),
+                  statsLine('建连失败', fail === null ? '—' : `${s.DialFails}（${fail.toFixed(1)}%）`),
+                  statsLine('平均建连', s.AvgDialMs ? `${s.AvgDialMs} ms` : '—'),
+                ]
+              : stats ? [h('div', '该时间段没有流量')] : []),
+            h('div', { style: 'height:1px;margin:6px 0;background:currentColor;opacity:.2' }),
+            statsLine('累计计费（创建以来）', formatBytes(r.traffic)),
           ]),
       })
     },
@@ -332,7 +390,7 @@ const columns: DataTableColumns<Rule> = [
     key: 'live',
     width: 140,
     render: (r) => {
-      const s = ruleStats.value.get(r.id)
+      const s = ruleStats.value?.get(r.id)
       if (!s?.UpdatedAt) return h('span', { class: 'muted' }, '—')
       const conns = s.ActiveConns + s.UDPSessions
       return h(NTooltip, null, {
@@ -412,6 +470,14 @@ onMounted(() => {
           />
           <NInput v-model:value="filter.remoteAddr" placeholder="目标地址" clearable class="f-text mono" @keyup.enter="search" @clear="search" />
           <NSelect v-if="user.isAdmin" v-model:value="filter.userId" :options="userFilterOptions" placeholder="所属用户" filterable clearable class="f-select" @update:value="search" />
+          <NInputGroup class="f-range">
+            <NInputGroupLabel>流量</NInputGroupLabel>
+            <NSelect v-model:value="rangeKey" :options="rangeOptions" :consistent-menu-width="false" aria-label="流量时间范围" />
+          </NInputGroup>
+          <NDatePicker
+            v-if="rangeKey === 'custom'" v-model:value="customRange" type="daterange" :is-date-disabled="dateDisabled"
+            :clearable="false" class="f-date"
+          />
         </div>
         <NButton secondary @click="search">搜索</NButton>
         <NButton v-if="filtered" quaternary @click="resetFilter"><template #icon><NIcon :component="FilterOff" /></template>重置</NButton>
@@ -520,6 +586,10 @@ onMounted(() => {
 .filters { flex: 1 1 560px; min-width: 0; display: flex; flex-wrap: wrap; gap: 10px; }
 .filters > * { flex: 1 1 140px; min-width: 0; max-width: 240px; }
 .filters > .f-port { flex: 0 1 110px; }
+.filters > .f-range { flex: 0 1 190px; }
+.filters > .f-date { flex: 1 1 240px; max-width: 280px; }
+.panel :deep(.traffic-th) { white-space: normal; }
+.panel :deep(.traffic-th-range) { font-weight: 500; color: var(--text-3); }
 .row2 { display: grid; grid-template-columns: 1fr 160px; gap: 12px; }
 .preview { padding: 14px 16px; border-radius: 12px; border: 1px dashed var(--line); background: var(--surface-2); }
 .testing { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 40px 0; }

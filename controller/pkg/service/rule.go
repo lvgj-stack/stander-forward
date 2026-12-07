@@ -1,9 +1,12 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/common/hlog"
@@ -152,6 +155,9 @@ func listRule(ctx context.Context, c *app.RequestContext, r *req.ListRuleReq) (*
 	if r.RemoteAddr != "" {
 		q = append(q, dal.Rule.RemoteAddr.Like(likeContains(r.RemoteAddr)))
 	}
+	if r.OrderBy == req.ListRuleOrderRangeTraffic {
+		return listRuleByRangeTraffic(ctx, q, r)
+	}
 	order := dal.Rule.UpdatedAt.Desc()
 	if r.Asc {
 		order = dal.Rule.UpdatedAt.Asc()
@@ -169,6 +175,66 @@ func listRule(ctx context.Context, c *app.RequestContext, r *req.ListRuleReq) (*
 		return nil, err
 	}
 	return &resp.ListRuleResp{Rules: rules, TotalCount: cnt}, nil
+}
+
+// listRuleByRangeTraffic 按 [From, To) 时间段内的计费流量排序分页（spec 0018）：
+// 先按筛选条件取全部 ID，用 queryRuleSums（与 stats/ListRuleStats 同源）聚合，内存排序后只查当前页。
+func listRuleByRangeTraffic(ctx context.Context, conds []gen.Condition, r *req.ListRuleReq) (*resp.ListRuleResp, error) {
+	start, n, err := seriesRange(0, r.From, r.To, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	if err := dal.Rule.WithContext(ctx).Where(conds...).Select(dal.Rule.ID).Scan(&ids); err != nil {
+		return nil, err
+	}
+	billed := make(map[int64]int64, len(ids))
+	if n > 0 && len(ids) > 0 {
+		sums, err := queryRuleSums(ctx, ids, start, start.Add(time.Duration(n)*time.Hour))
+		if err != nil {
+			return nil, err
+		}
+		for id, s := range sums {
+			billed[id] = s.Billed
+		}
+	}
+	offset, limit := pageOf(r.PageNo, r.PageSize)
+	page := pageByBilled(ids, billed, r.Asc, offset, limit)
+	out := &resp.ListRuleResp{Rules: []*entity.Rule{}, TotalCount: int64(len(ids))}
+	if len(page) == 0 {
+		return out, nil
+	}
+	rules, err := dal.Rule.WithContext(ctx).Where(dal.Rule.ID.In(page...)).Preload(dal.Rule.Node, dal.Rule.Chain).Find()
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int64]*entity.Rule, len(rules))
+	for _, rule := range rules {
+		byID[rule.ID] = rule
+	}
+	for _, id := range page {
+		if rule, ok := byID[id]; ok { // 两次查询之间被删除的规则跳过
+			out.Rules = append(out.Rules, rule)
+		}
+	}
+	return out, nil
+}
+
+// pageByBilled 把 ids 按（计费流量, ID）排序（asc 为升序，否则降序；没有流量的记 0）后截取 [offset, offset+limit)。
+// offset < 0 视为 0（pageOf(-1, …) 给出负 offset，与 gorm 忽略负 offset 一致）。会原地排序 ids。
+func pageByBilled(ids []int64, billed map[int64]int64, asc bool, offset, limit int) []int64 {
+	slices.SortFunc(ids, func(a, b int64) int {
+		c := cmp.Or(cmp.Compare(billed[a], billed[b]), cmp.Compare(a, b))
+		if asc {
+			return c
+		}
+		return -c
+	})
+	offset = max(offset, 0)
+	if offset >= len(ids) {
+		return []int64{}
+	}
+	return ids[offset:min(offset+limit, len(ids))]
 }
 
 // agentRuleOf 用规则当前配置构造下发给 agent 的 ModifyRule 请求。
