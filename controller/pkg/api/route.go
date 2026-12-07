@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"os"
 	"strconv"
 
 	"github.com/cloudwego/hertz/pkg/app"
@@ -17,6 +18,7 @@ import (
 // req.Header.Set("X-Role-Id", ctx.GetString("roleId"))
 func InitControllerRoute(h *server.Hertz) {
 	api := h.Group("/api/v1")
+	api.Use(internalAuth(os.Getenv(InternalTokenEnv)))
 	api.Use(func(c context.Context, ctx *app.RequestContext) {
 		roleId := string(ctx.GetHeader(common.HeaderRoleKey))
 		uid, _ := strconv.Atoi(string(ctx.GetHeader(common.HeaderUserKey)))
@@ -41,7 +43,8 @@ func InitAgentRoute(h *server.Hertz) {
 	api.Use(func(c context.Context, ctx *app.RequestContext) {
 		k := string(ctx.GetHeader(common.KeyHeader))
 		if k != config.GetKey() {
-			ctx.JSON(http.StatusForbidden, map[string]any{
+			// 必须 Abort，否则 403 写出后后续 handler 仍会执行
+			ctx.AbortWithStatusJSON(http.StatusForbidden, map[string]any{
 				"Error": "request forbidden",
 			})
 		}

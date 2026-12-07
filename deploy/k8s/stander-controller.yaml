@@ -1,4 +1,4 @@
-# stander 控制面：只在集群内暴露（ClusterIP）。它的 /api/v1 没有鉴权，不能直接对公网开放。
+# stander 控制面：只在集群内暴露（ClusterIP）。/api/v1 信任 X-Role-Id 请求头，靠内部令牌限制只有 naive-admin-go 能调用。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -23,6 +23,9 @@ spec:
           env:
             # 老控制面一直以 UTC 运行，库里 DATETIME 按 UTC 存储（DSN 使用 loc=Local），必须保持一致
             - { name: TZ, value: UTC }
+            # /api/v1 管理接口只接受带该令牌的请求（naive-admin-go 持有同一个值）；agent 的两个接口不受影响
+            - name: STANDER_INTERNAL_TOKEN
+              valueFrom: { secretKeyRef: { name: stander-secrets, key: INTERNAL_TOKEN } }
           ports:
             - { name: http, containerPort: 8123 }
           volumeMounts:

@@ -27,6 +27,8 @@ spec:
               valueFrom: { secretKeyRef: { name: stander-secrets, key: Mysql } }
             - name: JWT_SIGNING_KEY
               valueFrom: { secretKeyRef: { name: stander-secrets, key: JWT_SIGNING_KEY } }
+            - name: STANDER_INTERNAL_TOKEN
+              valueFrom: { secretKeyRef: { name: stander-secrets, key: INTERNAL_TOKEN } }
           readinessProbe:
             httpGet: { path: /auth/captcha, port: http }
             periodSeconds: 10
