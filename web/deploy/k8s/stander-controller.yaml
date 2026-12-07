@@ -1,0 +1,55 @@
+# stander 控制面：只在集群内暴露（ClusterIP）。它的 /api/v1 没有鉴权，不能直接对公网开放。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stander-controller
+  namespace: stander-forward
+  labels: { app: stander-controller }
+spec:
+  replicas: 1                 # 内置定时任务（流量周期重置），只能单实例
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: stander-controller }
+  template:
+    metadata:
+      labels: { app: stander-controller }
+    spec:
+      imagePullSecrets: [{ name: ghcr }]
+      containers:
+        - name: controller
+          image: ghcr.io/lvgj-stack/stander-forward:latest
+          imagePullPolicy: Always
+          args: ["-c", "/etc/stander/stander.yaml"]
+          env:
+            # 老控制面一直以 UTC 运行，库里 DATETIME 按 UTC 存储（DSN 使用 loc=Local），必须保持一致
+            - { name: TZ, value: UTC }
+          ports:
+            - { name: http, containerPort: 8123 }
+          volumeMounts:
+            - { name: config, mountPath: /etc/stander, readOnly: true }
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 512Mi }
+      volumes:
+        - name: config
+          secret:
+            secretName: stander-secrets
+            items:
+              - { key: stander.yaml, path: stander.yaml }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: stander-controller
+  namespace: stander-forward
+spec:
+  selector: { app: stander-controller }
+  ports:
+    - { name: http, port: 8123, targetPort: http }

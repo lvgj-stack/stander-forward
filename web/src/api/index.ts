@@ -1,0 +1,86 @@
+import { http, instance } from './http'
+import type {
+  AdminUser, Chain, ChainGroup, ChainGroupMember, PageData, PlanInfo, Role, Rule,
+  StanderNode, StanderUser, TestRuleResult, TrafficPlan, UserDetail, NodeType,
+} from './types'
+
+export const authApi = {
+  /** 获取验证码：图片转为 blob URL，验证码 id 来自响应头 X-Captcha-Id（无需 cookie） */
+  captcha: async () => {
+    const res = await instance.get<Blob>('/auth/captcha', { params: { _t: Date.now() }, responseType: 'blob' })
+    return { id: String(res.headers['x-captcha-id'] || ''), url: URL.createObjectURL(res.data) }
+  },
+  login: (body: { username: string; password: string; captcha: string; captchaId: string }) =>
+    http.post<{ accessToken: string }>('/auth/login', body),
+  logout: () => http.post<boolean>('/auth/logout'),
+  switchRole: (code: string) => http.post<{ accessToken: string }>(`/auth/current-role/switch/${code}`),
+}
+
+export const userApi = {
+  detail: () => http.get<UserDetail>('/user/detail'),
+  list: (params: { pageNo: number; pageSize: number; username?: string; enable?: string }) =>
+    http.get<PageData<AdminUser>>('/user', params),
+  add: (body: { username: string; password: string; enable: boolean; roleIds: number[]; planId?: number }) =>
+    http.post<string>('/user', body),
+  update: (id: number, body: Record<string, unknown>) => http.patch(`/user/${id}`, { id, ...body }),
+  resetPassword: (id: number, password: string) => http.patch(`/user/password/reset/${id}`, { id, password }),
+  changePassword: (id: number, oldPassword: string, newPassword: string) =>
+    http.patch(`/user/${id}`, { id, oldPassword, newPassword }),
+  updateProfile: (id: number, body: { nickName?: string; email?: string; address?: string; gender?: number; avatar?: string }) =>
+    http.patch(`/user/profile/${id}`, { id, ...body }),
+  remove: (id: number) => http.delete(`/user/${id}`),
+}
+
+export const roleApi = {
+  all: () => http.get<Role[]>('/role'),
+}
+
+export const nodeApi = {
+  list: (body: { PageNo?: number; PageSize?: number; NodeName?: string; nodeType?: NodeType | ''; Scene?: string } = {}) =>
+    http.action<PageData<StanderNode>>('node', 'ListNodes', body),
+  add: (body: { NodeName: string; NodeType: NodeType; Rate: number; DefaultIPv6?: boolean }) =>
+    http.action<string>('node', 'AddNode', body),
+  edit: (body: { ID: number; NodeName?: string; Rate?: number }) => http.action('node', 'EditNode', body),
+  remove: (ID: number) => http.action('node', 'DeleteNode', { ID }),
+  chains: (NodeId: number) => http.action<Chain[] | null>('node', 'ListNodeChainRelationShips', { NodeId }),
+}
+
+export const chainApi = {
+  list: (body: { PageNo?: number; PageSize?: number; ChainName?: string; Protocol?: string } = {}) =>
+    http.action<PageData<Chain>>('chain', 'ListChains', body),
+  add: (body: { Name: string; Port: number; NodeId: number; ChainType: string; PreferIpv6: boolean }) =>
+    http.action('chain', 'AddChain', body),
+  edit: (body: { ID: number; ChainName: string }) => http.action('chain', 'EditChain', body),
+  remove: (ID: number) => http.action('chain', 'DeleteChain', { ID }),
+}
+
+export const chainGroupApi = {
+  list: () => http.action<PageData<ChainGroup>>('chain-group', 'ListChainGroups', {}),
+  add: (body: { Name: string; Chains: ChainGroupMember[] }) => http.action('chain-group', 'AddChainGroup', body),
+  remove: (ChainGroupID: string) => http.action('chain-group', 'DeleteChainGroup', { ChainGroupID }),
+}
+
+export const ruleApi = {
+  list: (body: { PageNo?: number; PageSize?: number; RuleName?: string; OrderBy?: string; Asc?: boolean } = {}) =>
+    http.action<PageData<Rule>>('rule', 'ListRules', body),
+  add: (body: { RuleName: string; ListenPort: number; RemoteAddr: string; NodeId: number; ChainId?: number; ChainType?: string }) =>
+    http.action('rule', 'AddRule', body),
+  modify: (body: { ID: number; RuleName?: string; ListenPort?: number; RemoteAddr?: string; ChainId?: number; ChainType?: string }) =>
+    http.action('rule', 'ModifyRule', body),
+  remove: (ID: number) => http.action('rule', 'DeleteRule', { ID }),
+  test: (ID: number) => http.action<TestRuleResult>('rule', 'TestRule', { ID }),
+}
+
+export const standerUserApi = {
+  planInfo: (UserId: number) => http.action<PlanInfo>('user', 'GetUserPlanInfo', { UserId }),
+  list: (body: { PageNo?: number; PageSize?: number; Username?: string } = {}) =>
+    http.action<PageData<StanderUser>>('user', 'ListUsers', body),
+  edit: (body: { ID: number; ExpirationTime?: string | null }) => http.action('user', 'EditUser', body),
+}
+
+export const planApi = {
+  list: () =>
+    http.action<{ Plans: { id: number; planName?: string; totalTraffic: number; period?: number }[] | null; TotalCount: number }>(
+      'plan', 'ListPlans', {},
+    ).then((r) => (r?.Plans ?? []) as TrafficPlan[]),
+}

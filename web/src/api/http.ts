@@ -1,0 +1,62 @@
+import axios, { type AxiosRequestConfig } from 'axios'
+import type { ApiResp } from './types'
+import { getToken, clearToken } from '@/utils/auth'
+
+export class ApiError extends Error {
+  code: number
+  constructor(code: number, message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+/** 后端地址：默认走同源 /api 代理；设置 VITE_API_BASE_URL 后可直接跨域访问 naive-admin-go */
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '')
+
+export const instance = axios.create({ baseURL: API_BASE, timeout: 30000 })
+
+instance.interceptors.request.use((cfg) => {
+  const token = getToken()
+  if (token) cfg.headers.Authorization = `Bearer ${token}`
+  return cfg
+})
+
+let onUnauthorized: (() => void) | null = null
+export function setUnauthorizedHandler(fn: () => void) {
+  onUnauthorized = fn
+}
+
+async function request<T>(cfg: AxiosRequestConfig): Promise<T> {
+  let res
+  try {
+    res = await instance.request<ApiResp<T>>(cfg)
+  } catch (e: any) {
+    const status = e?.response?.status
+    if (status === 401) {
+      clearToken()
+      onUnauthorized?.()
+      throw new ApiError(401, '登录已失效，请重新登录')
+    }
+    throw new ApiError(status || -1, e?.response?.data?.message || e?.message || '网络异常')
+  }
+  const body = res.data
+  if (body && typeof body === 'object' && 'code' in body) {
+    if (body.code === 0) return body.data
+    if (body.code === 401 || body.code === 10002) {
+      clearToken()
+      onUnauthorized?.()
+    }
+    throw new ApiError(body.code, body.message || '请求失败')
+  }
+  return body as unknown as T
+}
+
+export const http = {
+  get: <T>(url: string, params?: Record<string, unknown>) => request<T>({ url, method: 'GET', params }),
+  post: <T>(url: string, data?: unknown) => request<T>({ url, method: 'POST', data }),
+  patch: <T>(url: string, data?: unknown) => request<T>({ url, method: 'PATCH', data }),
+  delete: <T>(url: string) => request<T>({ url, method: 'DELETE' }),
+  /** stander 风格接口：POST /stander/{group}?Action=xxx */
+  action: <T>(group: string, action: string, data: unknown = {}) =>
+    request<T>({ url: `/stander/${group}`, method: 'POST', params: { Action: action }, data }),
+}

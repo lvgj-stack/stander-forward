@@ -1,0 +1,153 @@
+// 本地演示用 mock 后端：模拟 naive-admin-go + stander 接口，便于在无数据库环境下预览前端
+// 用法：node mock/server.mjs  然后 VITE_PROXY_TARGET=http://localhost:8085 pnpm dev
+import http from 'node:http'
+
+const now = Date.now()
+const iso = (offsetMs = 0) => new Date(now + offsetMs).toISOString()
+const DAY = 86400000
+const GB = 1024 ** 3
+
+const roles = [
+  { id: 1, code: 'SUPER_ADMIN', name: '超级管理员', enable: true },
+  { id: 2, code: 'USER', name: '普通用户', enable: true },
+]
+const plans = [
+  { id: 1, planName: '基础版', totalTraffic: 200 * GB, period: 0 },
+  { id: 2, planName: '专业版', totalTraffic: 1000 * GB, period: 0 },
+  { id: 3, planName: '年付旗舰', totalTraffic: 5000 * GB, period: 3 },
+]
+const users = [
+  { id: 1, username: 'admin', enable: true, createTime: iso(-200 * DAY), roles: [roles[0], roles[1]], planId: 2, expirationTime: iso(42 * DAY), used: 386 },
+  { id: 2, username: 'alice', enable: true, createTime: iso(-90 * DAY), roles: [roles[1]], planId: 1, expirationTime: iso(5 * DAY), used: 171 },
+  { id: 3, username: 'bob', enable: false, createTime: iso(-40 * DAY), roles: [roles[1]], planId: 3, expirationTime: iso(-3 * DAY), used: 920 },
+  { id: 4, username: 'carol', enable: true, createTime: iso(-12 * DAY), roles: [roles[1]], planId: 1, expirationTime: null, used: 24 },
+]
+let nodes = [
+  { id: 1, nodeName: '上海-电信-入口', nodeType: 'inbound', ipv4: '101.89.12.34', ip: '101.89.12.34', managerIp: '101.89.12.34', port: 8123, rate: 1, key: '5f0c3a2e-1b7d-4c1e-9a8f-2d6e4b1c7a90' },
+  { id: 2, nodeName: '广州-移动-入口', nodeType: 'inbound', ipv4: '120.232.5.66', ip: '120.232.5.66', ipv6: '2409:8c54:1000::66', managerIp: '120.232.5.66', port: 8123, rate: 1.5, key: 'a1b2c3d4-0000-4c1e-9a8f-2d6e4b1c7a91' },
+  { id: 3, nodeName: '东京-IIJ-出口', nodeType: 'outbound', ipv4: '45.76.200.11', ip: '45.76.200.11', managerIp: '45.76.200.11', port: 8123, rate: 0.5, key: 'b1b2c3d4-0000-4c1e-9a8f-2d6e4b1c7a92' },
+  { id: 4, nodeName: '香港-HKT-出口', nodeType: 'outbound', ipv4: '103.152.8.90', ip: '103.152.8.90', ipv6: '2404:c140::90', managerIp: '103.152.8.90', port: 8123, rate: 1, key: 'c1b2c3d4-0000-4c1e-9a8f-2d6e4b1c7a93' },
+  { id: 5, nodeName: '新加坡-出口(待接入)', nodeType: 'outbound', rate: 1, key: 'd1b2c3d4-0000-4c1e-9a8f-2d6e4b1c7a94' },
+].map((n, i) => ({ ...n, protocol: 0, iepl: 0, createdAt: iso(-(30 - i) * DAY), updatedAt: iso(-(i * 3 + 1) * 3600000) }))
+let chains = [
+  { id: 1, chainName: '东京-TLS', ip: '45.76.200.11', port: 10443, protocol: 'TLS', nodeId: 3 },
+  { id: 2, chainName: '香港-TLS', ip: '103.152.8.90', port: 10443, protocol: 'TLS', nodeId: 4 },
+  { id: 3, chainName: '香港-TCP', ip: '103.152.8.90', port: 10080, protocol: 'TCP', nodeId: 4 },
+].map((c, i) => ({ ...c, createdAt: iso(-(20 - i) * DAY), updatedAt: iso(-(i + 1) * DAY) }))
+let rules = [
+  { id: 1, ruleName: '游戏加速-东京', nodeId: 1, chainId: 1, listenPort: 30001, remoteAddr: '139.162.88.10:27015', traffic: 182.4 * GB },
+  { id: 2, ruleName: 'Web 服务-香港', nodeId: 2, chainId: 2, listenPort: 30443, remoteAddr: 'hk.example.com:443', traffic: 96.2 * GB },
+  { id: 3, ruleName: 'SSH 跳板', nodeId: 1, chainId: 0, listenPort: 30022, remoteAddr: '10.0.0.8:22', traffic: 1.3 * GB },
+  { id: 4, ruleName: '视频流-香港 TCP', nodeId: 2, chainId: 3, listenPort: 31080, remoteAddr: '203.0.113.50:8080', traffic: 51.7 * GB },
+  { id: 5, ruleName: 'API 网关', nodeId: 1, chainId: 2, listenPort: 32000, remoteAddr: '[2001:db8::10]:8443', traffic: 12.9 * GB },
+].map((r, i) => ({ ...r, createdAt: iso(-(15 - i * 2) * DAY), updatedAt: iso(-i * DAY), protocol: 'TLS', userId: 1 }))
+let groups = [
+  { ChainGroupID: 'cg-7f3a9b21', ChainGroupName: '亚太负载池', Chains: [
+    { ID: 1, ChainName: '东京-TLS', Weight: 3, MaxFails: 2, Timeout: 10, Backup: false },
+    { ID: 2, ChainName: '香港-TLS', Weight: 1, MaxFails: 2, Timeout: 10, Backup: false },
+    { ID: 3, ChainName: '香港-TCP', Weight: 1, MaxFails: 3, Timeout: 10, Backup: true },
+  ] },
+]
+let seq = 100
+
+const withRel = {
+  chain: (c) => ({ ...c, node: nodes.find((n) => n.id === c.nodeId) || {} }),
+  rule: (r) => ({ ...r, node: nodes.find((n) => n.id === r.nodeId) || {}, chain: r.chainId ? withRel.chain(chains.find((c) => c.id === r.chainId) || {}) : { id: 0 } }),
+}
+const page = (arr, no = 1, size = 10) => {
+  if (no === -1) return arr
+  return arr.slice((no - 1) * size, no * size)
+}
+
+function ok(res, data, url) {
+  res.writeHead(200, { 'Content-Type': 'application/json' })
+  res.end(JSON.stringify({ code: 0, message: 'OK', data, originUrl: url }))
+}
+function err(res, msg, code = 20001) {
+  res.writeHead(200, { 'Content-Type': 'application/json' })
+  res.end(JSON.stringify({ code, message: msg, error: 'error some' }))
+}
+
+const handlers = {
+  node: {
+    ListNodes: (b) => {
+      let l = nodes.filter((n) => (!b.nodeType || n.nodeType === b.nodeType) && (!b.NodeName || n.nodeName.includes(b.NodeName)))
+      return { pageData: page(l, b.PageNo || 1, b.PageSize || 10), total: l.length }
+    },
+    AddNode: (b) => { const key = crypto.randomUUID(); nodes.unshift({ id: ++seq, nodeName: b.NodeName, nodeType: b.NodeType, rate: b.Rate, key, createdAt: iso(), updatedAt: iso(), protocol: 0, iepl: 0 }); return key },
+    EditNode: (b) => { const n = nodes.find((x) => x.id === b.ID); if (b.NodeName) n.nodeName = b.NodeName; if (b.Rate !== undefined) n.rate = b.Rate; return null },
+    DeleteNode: (b) => { nodes = nodes.filter((n) => n.id !== b.ID); return b.ID },
+    ListNodeChainRelationShips: () => chains.map(withRel.chain),
+  },
+  chain: {
+    ListChains: (b) => { const l = chains.filter((c) => (!b.Protocol || c.protocol === b.Protocol) && (!b.ChainName || c.chainName.includes(b.ChainName))).map(withRel.chain); return { pageData: page(l, b.PageNo || 1, b.PageSize || 10), total: l.length } },
+    AddChain: (b) => { const n = nodes.find((x) => x.id === b.NodeId); chains.unshift({ id: ++seq, chainName: b.Name, ip: b.PreferIpv6 ? n.ipv6 : n.ipv4, port: b.Port, protocol: b.ChainType, nodeId: b.NodeId, createdAt: iso() }); return {} },
+    EditChain: (b) => { chains.find((c) => c.id === b.ID).chainName = b.ChainName; return null },
+    DeleteChain: (b) => { chains = chains.filter((c) => c.id !== b.ID); return {} },
+  },
+  'chain-group': {
+    ListChainGroups: () => ({ pageData: groups, total: 0 }),
+    AddChainGroup: (b) => { groups.push({ ChainGroupID: 'cg-' + Math.random().toString(16).slice(2, 10), ChainGroupName: b.Name, Chains: b.Chains.map((c) => ({ ...c, ChainName: chains.find((x) => x.id === c.ID)?.chainName })) }); return {} },
+    DeleteChainGroup: (b) => { groups = groups.filter((g) => g.ChainGroupID !== b.ChainGroupID); return {} },
+  },
+  rule: {
+    ListRules: (b) => {
+      let l = rules.filter((r) => !b.RuleName || r.ruleName.includes(b.RuleName))
+      if (b.OrderBy === 'traffic') l = [...l].sort((x, y) => (b.Asc ? x.traffic - y.traffic : y.traffic - x.traffic))
+      return { pageData: page(l, b.PageNo || 1, b.PageSize || 10).map(withRel.rule), total: l.length }
+    },
+    AddRule: (b) => { rules.unshift({ id: ++seq, ruleName: b.RuleName, nodeId: b.NodeId, chainId: b.ChainId, listenPort: b.ListenPort, remoteAddr: b.RemoteAddr, traffic: 0, protocol: b.ChainType, createdAt: iso(), updatedAt: iso() }); return {} },
+    ModifyRule: (b) => { const r = rules.find((x) => x.id === b.ID); Object.assign(r, { ruleName: b.RuleName || r.ruleName, listenPort: b.ListenPort || r.listenPort, remoteAddr: b.RemoteAddr || r.remoteAddr, chainId: b.ChainId || r.chainId }); return {} },
+    DeleteRule: (b) => { rules = rules.filter((r) => r.id !== b.ID); return { RuleId: b.ID } },
+    TestRule: async (b) => {
+      await new Promise((r) => setTimeout(r, 900))
+      const r = withRel.rule(rules.find((x) => x.id === b.ID))
+      if (r.chain?.id) return { inboundName: r.node.nodeName, inboundTo: `${r.chain.ip}:${r.chain.port}`, inboundPing: 38 + Math.round(Math.random() * 20), outboundName: r.chain.node.nodeName, outboundTo: r.remoteAddr, outboundPing: 70 + Math.round(Math.random() * 120) }
+      return { outboundName: r.node.nodeName, outboundTo: r.remoteAddr, outboundPing: 12 + Math.round(Math.random() * 10) }
+    },
+  },
+  user: {
+    GetUserPlanInfo: (b) => {
+      const u = users.find((x) => x.id === b.UserId); const p = plans.find((x) => x.id === u.planId)
+      return { Username: u.username, ExpirationTime: u.expirationTime || '0001-01-01T00:00:00Z', ResetTrafficTime: iso(18 * DAY), PlanTraffic: p.totalTraffic / GB, UsedTraffic: u.used, PlanName: p.planName,
+        DailyTraffics: Array.from({ length: 30 }, (_, i) => ({ Date: iso(-i * DAY), Traffic: Math.round(8 + 10 * Math.sin(i / 3) + Math.random() * 8 + (i % 7 === 5 ? 12 : 0)) })) }
+    },
+    ListUsers: () => ({ pageData: users.map((u) => ({ id: u.id, username: u.username, planId: u.planId, expirationTime: u.expirationTime, traffic_plan: plans.find((p) => p.id === u.planId), UsedTraffic: u.used })), total: users.length }),
+    EditUser: (b) => { users.find((u) => u.id === b.ID).expirationTime = b.ExpirationTime; return null },
+  },
+  plan: { ListPlans: () => ({ Plans: plans, TotalCount: plans.length }) },
+}
+
+const CAPTCHA = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#f1f5f9"/><text x="60" y="27" font-family="monospace" font-size="22" text-anchor="middle" fill="#334155" letter-spacing="6">8K2M</text></svg>'
+
+http.createServer(async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Access-Control-Allow-Headers', 'Origin, Content-Type, Accept, Authorization')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Length, X-Captcha-Id')
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
+  const url = new URL(req.url, 'http://x')
+  let body = ''
+  for await (const c of req) body += c
+  const b = body ? JSON.parse(body) : {}
+  const p = url.pathname
+  if (p === '/auth/captcha') { res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'X-Captcha-Id': 'mock-' + Date.now() }); return res.end(CAPTCHA) }
+  if (p === '/auth/login' && !b.captchaId) return err(res, "Key: 'LoginReq.CaptchaId' Error:Field validation for 'CaptchaId' failed on the 'required' tag")
+  if (p === '/auth/login') return b.username === 'admin' && b.password === '123456' ? ok(res, { accessToken: 'mock-token' }, p) : err(res, '账号或密码不正确')
+  if (!req.headers.authorization) return err(res, '请求未携带token，无权限访问', 401)
+  if (p === '/auth/logout') return ok(res, true, p)
+  if (p.startsWith('/auth/current-role/switch/')) return ok(res, { accessToken: 'mock-token' }, p)
+  if (p === '/user/detail') { const u = users[0]; return ok(res, { id: 1, username: u.username, enable: true, createTime: u.createTime, profile: { id: 1, nickName: 'Admin', email: '', address: '', gender: 0, avatar: '' }, roles: u.roles, currentRole: roles[0] }, p) }
+  if (p === '/user' && req.method === 'GET') return ok(res, { pageData: users.filter((u) => !url.searchParams.get('username') || u.username.includes(url.searchParams.get('username'))), total: users.length }, p)
+  if (p === '/user' && req.method === 'POST') { users.push({ id: users.length + 1, username: b.username, enable: b.enable, createTime: iso(), roles: roles.filter((r) => b.roleIds.includes(r.id)), planId: b.planId || 1, expirationTime: null, used: 0 }); return ok(res, '', p) }
+  if (p.startsWith('/user') && req.method === 'PATCH') { const u = users.find((x) => x.id === b.id); if (u && b.enable !== undefined) u.enable = b.enable; return ok(res, null, p) }
+  if (p.startsWith('/user/') && req.method === 'DELETE') return ok(res, null, p)
+  if (p === '/role') return ok(res, roles, p)
+  const m = p.match(/^\/stander\/([\w-]+)$/)
+  if (m) {
+    const h = handlers[m[1]]?.[url.searchParams.get('Action')]
+    if (!h) return err(res, 'action not found')
+    try { return ok(res, await h(b), p) } catch (e) { return err(res, String(e)) }
+  }
+  err(res, 'not found', 404)
+}).listen(8085, () => console.log('mock backend on :8085'))

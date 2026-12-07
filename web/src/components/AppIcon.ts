@@ -1,0 +1,14 @@
+import { h, type Component } from 'vue'
+import { NIcon } from 'naive-ui'
+import {
+  Dashboard, Route, Server, Link, Stack2, Users, Settings,
+} from '@vicons/tabler'
+
+const map: Record<string, Component> = {
+  dashboard: Dashboard, route: Route, server: Server, link: Link, stack: Stack2, users: Users, settings: Settings,
+}
+
+export function renderIcon(icon: Component | string, size?: number) {
+  const comp = typeof icon === 'string' ? map[icon] : icon
+  return () => h(NIcon, { size }, { default: () => (comp ? h(comp) : null) })
+}
