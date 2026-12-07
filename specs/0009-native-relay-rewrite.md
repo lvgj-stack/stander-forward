@@ -103,7 +103,7 @@ gost 的做法（`github.com/go-gost/x`：forward handler + relay connector / ha
   未发请求头的空闲连接，取用即发请求头，建连只剩数据的 1 个 RTT；空闲连接 8s 轮换（gost relay 服务端 15s 收不到请求头即断开），
   取用前用非阻塞 `MSG_PEEK` 探活（微秒级）；预建失败指数退避（1s → 30s）；规则全部删除后按引用计数关闭池。
 - **零拷贝**：`pipe` 先剥掉本包的包装层（relay 响应先读掉、bufio 中已缓冲数据先写出），两端都是 `*net.TCPConn` 时用
-  `TCPConn.ReadFrom`（Linux 上为 splice）分块（256KB）转发并计数；splice 收到即转，分块不增加延迟。TLS 路径用 64KB 池化缓冲区。
+  `TCPConn.ReadFrom`（Linux 上为 splice）分块（256KB）转发并计数；splice 收到即转，分块不增加延迟。TLS 路径用 16KB 池化缓冲区（实现中由 64KB 调整，见下方对比测试）。
 - **TLS**：客户端开启会话恢复（LRU 256），重连同一中转节点省证书链校验与签名；证书为 ECDSA P-256，握手开销小。
 - **UDP**：直连会话建好后由读循环直接写上游（不经队列与协程切换）；会话按 `netip.AddrPort` 索引，收包与查会话不分配内存；
   排队 / 分帧缓冲区池化；监听 socket 收发缓冲区设为 4MB（受内核上限约束）；单会话缓冲区 16KB（超过 16KB 的数据报会被截断，
@@ -174,6 +174,31 @@ gost 的做法（`github.com/go-gost/x`：forward handler + relay connector / ha
 | `BenchmarkConnect/relay+tls/pooled` | 0.43 ms | 同上，使用预建连接池 |
 | `BenchmarkUDP/direct` | 6.0 µs | 单会话 512B 往返 |
 | `BenchmarkUDP/relay+tls` | 12.5 µs | 同上，经 TLS 隧道 |
+
+### 原生 vs 内置 gost 对比
+
+`STANDER_COMPARE=1 go test -run TestCompareNativeVsGost -v ./pkg/forward/`（`compare_test.go`）：同一进程、同一张证书，
+分别搭「原生入口 + 原生中转」与「gost 入口 + gost 中转」（与 `--enable-gost` 生产配置相同）。Linux arm64 容器、10 核、回环口，
+两轮结果一致（取第一轮）：
+
+| 项目 | 原生 | gost |
+| --- | --- | --- |
+| 直连吞吐，1 / 32 连接 | 10.8 / 31.5 GB/s，0.15 / 0.30 CPU 秒/GB | 6.2 / 18.3 GB/s，0.28 / 0.45 CPU 秒/GB |
+| relay+tls 吞吐，1 / 32 连接 | 2.6 / 8.1 GB/s | 2.5 / 7.2 GB/s |
+| 新连接首个往返（RTT 60ms，客户端先发） | 74ms（无连接池 143ms） | 154ms |
+| 新连接收到 banner（RTT 60ms，服务端先发） | 76ms | **3s 内收不到**（gost relay 默认 `nodelay=false`，请求头等客户端第一包数据才发） |
+| 短连接，relay+tls，32 并发（默认 GOGC） | 4047 次/秒，p99 22ms | 3831 次/秒，p99 22ms |
+| UDP 往返 512B，直连 / relay+tls（p50） | 6µs / 11µs | 7µs / 17µs |
+| UDP 可往返的最大包 | 16000 | 4000（gost 入口 `readBufferSize: 4096`） |
+| 每个空闲长连接，入口 + 中转合计 | 125 KB，7 协程 | 275 KB，9 协程 |
+
+补充实验：
+- **转发缓冲区**：64KB 时每个空闲长连接 322KB（比 gost 还高），16KB 时 125KB；TLS 单连接吞吐只降约 10%，32 连接总吞吐不变，故改为 16KB。
+- **短连接受 GC 限制**：默认 GOGC 下该项 10 秒内约 2290 次 GC（每次 TLS 握手分配约 200KB）。GOGC=200 / 400 时原生 7430 / 9814 次/秒，
+  gost 5993 / 7465 次/秒；缓冲区越小存活堆越小、GC 越频繁，所以 64KB 时默认 GOGC 下为 6400 次/秒。GC 参数是两种实现共同的调优点。
+- **gost 的 nodelay**：只给 gost 客户端开 `nodelay` 时，客户端发完请求头会等响应，而 gost 中转端默认等目标回包才发响应，
+  客户端先发的协议全部卡住；两端都开时服务端先发可用（144ms），但客户端先发变为 216ms（多 1 个 RTT），且与未开启的老 gost 中转不兼容。
+  原生实现「请求头立即发出、不等响应」，两类协议都约 1 个 RTT，且与任意 gost 中转兼容。
 
 `make check`：全绿（生成物无变化、vet / gofmt、全部单测、构建、前端 typecheck、install.sh 场景测试 72 项）。
 

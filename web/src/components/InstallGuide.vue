@@ -28,6 +28,7 @@ const upgradeCmd = computed(() => `bash <(curl -fsSL ${app.installScript}) upgra
       <NCheckbox v-model:checked="app.installOpts.gost">内置 gost（--enable-gost）</NCheckbox>
       <NCheckbox v-model:checked="app.installOpts.preferIpv6">优先 IPv6（--prefer-ipv6）</NCheckbox>
       <NCheckbox v-model:checked="app.installOpts.disableUdp">关闭 UDP（--enable-udp=false）</NCheckbox>
+      <NCheckbox v-model:checked="app.installOpts.tuneNet">网络调优：BBR + TCP 窗口（--tune-net）</NCheckbox>
     </div>
     <div class="opt-row">
       <NInput v-model:value="app.installOpts.version" size="small" placeholder="版本，留空安装最新 release，如 v1.2.0" clearable />

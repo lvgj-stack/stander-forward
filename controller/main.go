@@ -15,6 +15,7 @@ import (
 	"github.com/Mr-LvGJ/stander/pkg/common"
 	"github.com/Mr-LvGJ/stander/pkg/config"
 	"github.com/Mr-LvGJ/stander/pkg/gost"
+	"github.com/Mr-LvGJ/stander/pkg/tune"
 )
 
 // version 由构建时 -ldflags "-X main.version=…" 注入：release 为 tag，镜像为 sha-xxx。
@@ -38,6 +39,8 @@ var (
 	gostCAFile     string
 	gostLogLevel   string
 	listenIp       string
+	gogc           int
+	memoryLimit    int64
 )
 
 func init() {
@@ -58,6 +61,8 @@ func init() {
 	pflag.StringVarP(&gostKeyFile, "gost-key-file", "", gost.DefaultKeyFile, "控制面未下发证书时使用的本地 relay+tls 私钥（原生转发与内置 gost 共用）")
 	pflag.StringVarP(&gostCAFile, "gost-ca-file", "", "", "控制面未下发证书时使用的 CA，留空使用系统根证书（原生转发与内置 gost 共用）")
 	pflag.StringVarP(&gostLogLevel, "gost-log-level", "", "warn", "内置 gost 日志级别：trace/debug/info/warn/error")
+	pflag.IntVarP(&gogc, "gogc", "", tune.DefaultGOGC, "agent 的 GC 百分比（调高可提升短连接吞吐）；0 表示不调整，沿用 GOGC 环境变量或 Go 默认 100")
+	pflag.Int64VarP(&memoryLimit, "memory-limit", "", 0, "agent 的内存软上限（MiB）；0 自动取可用内存的 1/2，-1 不设置")
 	pflag.Parse()
 }
 
@@ -104,6 +109,12 @@ func main() {
 		c.Agent.ManagerIp = managerIp
 		config.SetConfig(c)
 		log.Printf("stander agent %s", version)
+		tune.ApplyGC(tune.GCConfig{
+			GOGC:           gogc,
+			GOGCSet:        pflag.CommandLine.Changed("gogc"),
+			MemoryLimitMiB: memoryLimit,
+			MemoryLimitSet: pflag.CommandLine.Changed("memory-limit"),
+		})
 		pkg.RunAgent(c)
 	} else {
 		c = config.InitConfig(configPath)

@@ -30,10 +30,13 @@ bash <(curl -fsSL https://raw.githubusercontent.com/lvgj-stack/stander-forward/m
 | `install.sh <地址> <key> [参数…]` | 安装；已安装时覆盖安装（换二进制 + 按新参数重写 unit） |
 | `install.sh upgrade` | 只换二进制，保留现有 systemd unit（含手工修改）；二进制没变且服务在运行时直接退出 |
 | `install.sh rollback` | 恢复上一次安装 / 升级之前的二进制、unit 与 gost 状态 |
-| `install.sh uninstall` | 停用并删除 agent（不动独立 gost） |
+| `install.sh uninstall` | 停用并删除 agent（不动独立 gost），并撤销网络调优 |
+| `install.sh tune-net` | 只做节点网络调优（见下文「性能调优」） |
+| `install.sh untune-net` | 撤销网络调优，按记录的原值恢复 |
 
 通用选项：`--version vX.Y.Z`（默认 latest）、`--base-url <release 地址>`（节点访问 GitHub 慢时换镜像）、`--force`（二进制没变也重启）、
-`--no-rollback`（健康检查失败时不自动回滚）。新版本启动后 15 秒内退出会自动回滚到旧版本。
+`--no-rollback`（健康检查失败时不自动回滚）、`--tune-net`（安装 / 升级成功后同时做网络调优，控制台安装弹窗可勾选）。
+新版本启动后 15 秒内退出会自动回滚到旧版本。
 
 v1.0.3 老脚本装的节点直接执行 `upgrade` 即可。完整行为见 `controller/scripts/install.sh` 文件头和 [spec 0004](../specs/0004-agent-install-upgrade.md)。
 执行 `stander-agent --version` 可以看到当前版本。
@@ -64,13 +67,32 @@ UDP 按客户端地址建会话（空闲 30 秒回收）、删除规则时断开
 
 - **预建连接池**：规则经中转且最近 60 秒有使用时，入口节点对每个中转节点保持约 4 条已完成 TCP + TLS 握手的空闲连接（8 秒轮换），
   新连接拿来即用，建连从约 2 个 RTT 降到 1 个 RTT。中转节点上因此会看到入口节点的少量常驻连接，属正常现象。
-- **零拷贝**：直连与 TCP 中转在 Linux 上用 splice 转发；TLS 中转用 64KB 缓冲区，开启 TLS 会话恢复。
+- **零拷贝**：直连与 TCP 中转在 Linux 上用 splice 转发；TLS 中转用 16KB 池化缓冲区（空闲长连接内存约为 gost 的一半），开启 TLS 会话恢复。
 - **UDP**：直连会话在收包循环里直接转发，不分配内存；单个数据报上限 16KB（更大的会被截断）。
 
 安装脚本发现 unit 带 `--enable-gost` 且独立 `gost` 服务在运行时，会先停用它，避免抢端口。
 
 > 原生 TCP 中转链升级注意：新入口节点经 TCP 链时说 relay 协议，旧版（v1.0.x）原生中转节点不认识，
 > 请**先升级中转节点**（新中转节点同时兼容新旧协议）。旧版原生 TLS 中转使用的内置证书已于 2025-03-28 过期，本就不通，升级后改用控制面下发的证书。
+
+### 性能调优
+
+见 [spec 0010](../specs/0010-agent-perf-tuning.md)。
+
+**GC**：agent 默认把 GC 百分比调到 400（TLS 握手分配多，默认 100 时短连接吞吐约减半），
+同时把内存软上限设为可用内存（cgroup 限制与物理内存取小）的 1/2、最低 64MiB，堆接近上限时 GC 自动变频繁，不会因此 OOM。
+启动日志 `gc: GOGC=…, memory limit=…` 显示实际生效值。设置了 `GOGC` / `GOMEMLIMIT` 环境变量时以环境变量为准，显式传参时以参数为准。
+
+| agent 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--gogc` | `400` | GC 百分比；`0` 表示不调整 |
+| `--memory-limit` | `0` | 内存软上限（MiB）；`0` 自动，`-1` 不设置 |
+
+**节点网络调优**（可选，`install.sh tune-net` 或安装 / 升级时加 `--tune-net`）：写入 `/etc/sysctl.d/99-stander-net.conf` 并立即生效。
+内核支持时启用 BBR + fq（同时写 `/etc/modules-load.d/stander-bbr.conf`，重启后自动加载模块），并把 TCP 收发窗口上限调到 32MB、
+关闭空闲后慢启动（连接池里的隧道连接复用时不降速）、开启 MTU 探测、加大 accept 队列；`net.core.rmem_max` 调大后 UDP 4MB 的 socket 缓冲才能生效。
+配置文件头部以注释记录了各项原值，`install.sh untune-net`（或 `uninstall`）删除配置并按原值恢复。
+容器 / OpenVZ 等没有权限的环境下，未生效的参数会列在警告里，不影响安装。
 
 ### 隧道证书
 

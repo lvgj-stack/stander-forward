@@ -13,8 +13,10 @@ import (
 const (
 	// halfCloseTimeout 是一个方向结束（半关闭）后，等待另一个方向收尾的时间，与 gost 的 tcpWaitTimeout 一致。
 	halfCloseTimeout = 10 * time.Second
-	// copyBufSize 是非零拷贝路径（TLS 等）的转发缓冲区大小
-	copyBufSize = 64 * 1024
+	// copyBufSize 是非零拷贝路径（TLS 等）的转发缓冲区大小。每个连接在入口与中转两侧共 4 个方向，各自在阻塞读时
+	// 占用一块，空闲长连接的内存主要花在这里；从 tls.Conn 每次最多读出一个 16KB 记录，更大的缓冲区几乎不提升吞吐。
+	// 实测（spec 0009 验收记录）16KB 比 64KB 每连接内存 322KB -> 125KB，TLS 单连接吞吐只降约 10%。
+	copyBufSize = 16 * 1024
 	// spliceChunk 是零拷贝路径每次 ReadFrom 的上限：splice 收到多少转发多少，不影响延迟；
 	// 分块只是为了长连接上的流量能及时计数（每个方向最多 spliceChunk 字节待计）。
 	spliceChunk = 256 * 1024

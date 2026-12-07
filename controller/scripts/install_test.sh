@@ -112,6 +112,43 @@ daemon-reload) ;;
 *) echo "unexpected systemctl $cmd" >&2; exit 1 ;;
 esac
 EOF
+	# sysctl：$FAKE_ROOT/sysctl/<key> 存当前值；FAKE_SYSCTL_DENY 中的 key 写入失败（模拟容器无权限）
+	cat >"$ROOT/bin/sysctl" <<'EOF'
+#!/usr/bin/env bash
+echo "sysctl $*" >>"$FAKE_ROOT/calls"
+D="$FAKE_ROOT/sysctl"
+set_key() {
+	case " ${FAKE_SYSCTL_DENY:-} " in *" $1 "*) echo "sysctl: permission denied on key \"$1\"" >&2; return 1 ;; esac
+	printf '%s\n' "$2" >"$D/$1"
+}
+case "$1" in
+-n) [ -f "$D/$2" ] && cat "$D/$2" ;;
+-w) set_key "${2%%=*}" "${2#*=}" ;;
+-e)
+	[ "$2" = "-p" ] || exit 2
+	rc=0
+	while IFS= read -r line; do
+		case "$line" in "" | "#"*) continue ;; esac
+		set_key "${line%% = *}" "${line#* = }" || rc=1
+	done <"$3"
+	exit $rc
+	;;
+*) exit 2 ;;
+esac
+EOF
+	cat >"$ROOT/bin/modprobe" <<'EOF'
+#!/usr/bin/env bash
+echo "modprobe $*" >>"$FAKE_ROOT/calls"
+EOF
+	mkdir -p "$ROOT/sysctl" "$ROOT/sysctl.d" "$ROOT/modules-load.d"
+	echo "reno cubic bbr" >"$ROOT/sysctl/net.ipv4.tcp_available_congestion_control"
+	echo cubic >"$ROOT/sysctl/net.ipv4.tcp_congestion_control"
+	echo pfifo_fast >"$ROOT/sysctl/net.core.default_qdisc"
+	printf '4096\t131072\t6291456\n' >"$ROOT/sysctl/net.ipv4.tcp_rmem"
+	echo 212992 >"$ROOT/sysctl/net.core.rmem_max"
+	echo 4096 >"$ROOT/sysctl/net.core.somaxconn"
+	export STANDER_SYSCTL_DIR="$ROOT/sysctl.d" STANDER_MODULES_DIR="$ROOT/modules-load.d"
+	unset FAKE_SYSCTL_DENY
 	chmod +x "$ROOT/bin/"*
 	export PATH="$ROOT/bin:$PATH"
 	: >"$ROOT/calls"
@@ -144,6 +181,9 @@ assert_inactive() { [ ! -f "$ROOT/svc/$1.active" ] && ok || fail "$1 应为 inac
 assert_out() { grep -qF -- "$1" "$ROOT/out" && ok || fail "输出应包含: $1"; }
 assert_no_call() { grep -qF -- "$1" "$ROOT/calls" && fail "不应调用: $1" || ok; }
 assert_call() { grep -qF -- "$1" "$ROOT/calls" && ok || fail "应调用: $1"; }
+net_conf() { echo "$ROOT/sysctl.d/99-stander-net.conf"; }
+assert_conf_has() { grep -qxF -- "$1" "$(net_conf)" 2>/dev/null && ok || fail "网络调优配置应包含: $1"; }
+assert_sysctl() { [ "$(cat "$ROOT/sysctl/$1" 2>/dev/null)" = "$2" ] && ok || fail "sysctl $1 应为 $2，实际: $(cat "$ROOT/sysctl/$1" 2>/dev/null)"; }
 
 t() {
 	CURRENT="$1"
@@ -366,6 +406,87 @@ test_unknown_option() {
 	assert_out "未知参数"
 }
 
+# R6：单独执行网络调优，记录原值（多个数字的值归一为单个空格）
+test_tune_net() {
+	run_install tune-net || fail "tune-net 应成功"
+	assert_conf_has "net.ipv4.tcp_congestion_control = bbr"
+	assert_conf_has "net.core.default_qdisc = fq"
+	assert_conf_has "net.ipv4.tcp_rmem = 4096 131072 33554432"
+	assert_conf_has "# 原值 net.ipv4.tcp_congestion_control = cubic"
+	assert_conf_has "# 原值 net.ipv4.tcp_rmem = 4096 131072 6291456"
+	assert_sysctl net.ipv4.tcp_congestion_control bbr
+	assert_sysctl net.core.rmem_max 33554432
+	grep -qx tcp_bbr "$ROOT/modules-load.d/stander-bbr.conf" && ok || fail "应写 modules-load 配置"
+	assert_out "当前拥塞控制: bbr"
+	assert_no_call "systemctl"
+}
+
+# R9：重复执行时沿用第一次记录的原值，而不是已经调过的值
+test_tune_net_twice() {
+	run_install tune-net || fail "tune-net 应成功"
+	run_install tune-net || fail "再次 tune-net 应成功"
+	assert_conf_has "# 原值 net.ipv4.tcp_congestion_control = cubic"
+	assert_conf_has "# 原值 net.core.rmem_max = 212992"
+}
+
+# R7：内核不支持 BBR
+test_tune_net_no_bbr() {
+	echo "reno cubic" >"$ROOT/sysctl/net.ipv4.tcp_available_congestion_control"
+	run_install tune-net || fail "tune-net 应成功"
+	assert_out "内核不支持 BBR"
+	grep -q "tcp_congestion_control = bbr" "$(net_conf)" && fail "不应启用 bbr" || ok
+	assert_conf_has "net.core.rmem_max = 33554432"
+	[ ! -f "$ROOT/modules-load.d/stander-bbr.conf" ] && ok || fail "不应写 modules-load 配置"
+	assert_sysctl net.ipv4.tcp_congestion_control cubic
+}
+
+# R8：部分参数没权限只警告
+test_tune_net_sysctl_fail() {
+	export FAKE_SYSCTL_DENY="net.core.rmem_max"
+	run_install tune-net || fail "部分失败时 tune-net 仍应成功"
+	assert_out "以下参数未能生效（容器 / OpenVZ 等环境可能没有权限）: net.core.rmem_max；"
+	assert_sysctl net.ipv4.tcp_congestion_control bbr
+}
+
+# R6：安装带 --tune-net，参数不进 unit；已是该版本时升级也会执行调优
+test_install_tune_net() {
+	run_install 1.2.3.4:8123 KEY --tune-net --listen-ip 0.0.0.0 || fail "安装应成功"
+	assert_unit_has "-k KEY --listen-ip 0.0.0.0"
+	grep -q -- "--tune-net" "$STANDER_SYSTEMD_DIR/stander-agent.service" && fail "--tune-net 不应写进 unit" || ok
+	assert_conf_has "net.ipv4.tcp_congestion_control = bbr"
+	rm -f "$(net_conf)"
+	run_install upgrade --tune-net || fail "升级应成功"
+	assert_out "已是该版本"
+	assert_conf_has "net.ipv4.tcp_congestion_control = bbr"
+}
+
+# R6：安装失败回滚时不做调优
+test_install_fail_no_tune() {
+	run_install 1.2.3.4:8123 KEY || fail "安装应成功"
+	run_install 1.2.3.4:8123 KEY --version v9.9.9 --tune-net && fail "应失败" || ok
+	[ ! -f "$(net_conf)" ] && ok || fail "失败时不应调优"
+}
+
+# R9：撤销并恢复原值
+test_untune_net() {
+	run_install tune-net || fail "tune-net 应成功"
+	run_install untune-net || fail "untune-net 应成功"
+	[ ! -f "$(net_conf)" ] && [ ! -f "$ROOT/modules-load.d/stander-bbr.conf" ] && ok || fail "应删除配置文件"
+	assert_sysctl net.ipv4.tcp_congestion_control cubic
+	assert_sysctl net.core.default_qdisc pfifo_fast
+	assert_sysctl net.ipv4.tcp_rmem "4096 131072 6291456"
+	run_install untune-net || fail "未调优时 untune-net 应成功"
+	assert_out "无需撤销"
+}
+
+# R9：卸载时一并撤销
+test_uninstall_untunes() {
+	run_install 1.2.3.4:8123 KEY --tune-net || fail "安装应成功"
+	run_install uninstall || fail "卸载应成功"
+	[ ! -f "$(net_conf)" ] && ok || fail "卸载应删除网络调优配置"
+	assert_sysctl net.ipv4.tcp_congestion_control cubic
+}
+
 TESTS="
 test_fresh_install
 test_install_subcommand_arm64
@@ -393,6 +514,14 @@ test_rollback_command
 test_rollback_without_backup
 test_uninstall
 test_unknown_option
+test_tune_net
+test_tune_net_twice
+test_tune_net_no_bbr
+test_tune_net_sysctl_fail
+test_install_tune_net
+test_install_fail_no_tune
+test_untune_net
+test_uninstall_untunes
 "
 
 ORIG_PATH="$PATH"
