@@ -44,11 +44,11 @@
 | rule | [ModifyRule](#modifyrule-agent) | controller → agent | — | agent：关闭 OldListenPort 后按新参数重新启动转发。 |
 | rule | [DeleteRule](#deleterule-agent) | controller → agent | — | agent：关闭 Port 上的转发。 |
 | rule | [TestRule](#testrule-agent) | controller → agent | — | agent：对 Destination 做一次 TCP ping，返回 ping（毫秒）。 |
-| user | [GetUserPlanInfo](#getuserplaninfo-controller) | web → controller | `Result` | 用户套餐信息与最近 30 天每日流量（GB）。 |
-| user | [ListUsers](#listusers-controller) | web → controller | `{pageData: Result.Users, total: Result.TotalCount}` | 分页查询用户及当前周期已用流量（GB）。 |
-| user | [EditUser](#edituser-controller) | web → controller | `null` | 修改用户到期时间。 |
+| user | [GetUserPlanInfo](#getuserplaninfo-controller) | web → controller | `Result` | 用户套餐信息（状态、本期已用、到期 / 重置时间）与最近 30 天每日流量。普通用户只能查自己。 |
+| user | [ListUsers](#listusers-controller) | web → controller | `{pageData: Result.Users, total: Result.TotalCount}` | 分页查询用户及套餐状态、本期已用流量（仅超级管理员）。 |
+| user | [EditUser](#edituser-controller) | web → controller | `null` | 修改用户套餐：到期时间 / 永不过期、更换或解绑套餐、从现在开始新的流量周期（仅超级管理员）。 |
 | plan | [ListPlans](#listplans-controller) | web → controller | `Result` | 列出全部流量套餐。 |
-| plan | [AssociatePlan](#associateplan-controller) | internal → controller | — | 给用户绑定套餐，并把到期时间 / 流量重置时间设为一个周期之后（控制台新建用户时在进程内调用）。 |
+| plan | [AssociatePlan](#associateplan-controller) | internal → controller | — | 新建用户时绑定套餐：PlanId 为 0 时不绑定；否则到期时间与流量重置时间设为一个周期之后、已用清零（控制台在进程内调用）。 |
 | data | [ReportNetworkTraffic](#reportnetworktraffic-controller) | agent → controller | — | agent 上报某个监听端口的流量（字节），按入口与中转节点倍率计入规则与用户每日流量。旧版 agent 使用；新版 agent 用 ReportStats，控制面不支持时退回本接口。 |
 | data | [ReportStats](#reportstats-controller) | agent → controller | — | agent 每个周期批量上报本节点各规则端口的流量（分 TCP / UDP 上下行）、连接与建连统计和节点运行指标；按 BatchID 去重。 |
 | stats | [GetTrafficSeries](#gettrafficseries-controller) | web → controller | `Result.Points` | 最近 N 小时（默认 24）逐小时的上下行 / 计费流量与连接统计，缺失的小时补 0；可按规则或入口节点过滤，普通用户只含本人规则。 |
@@ -644,7 +644,7 @@ agent：对 Destination 做一次 TCP ping，返回 ping（毫秒）。
 
 `POST /api/v1/user?Action=GetUserPlanInfo` · web → controller
 
-用户套餐信息与最近 30 天每日流量（GB）。
+用户套餐信息（状态、本期已用、到期 / 重置时间）与最近 30 天每日流量。普通用户只能查自己。
 
 前端返回：`Result`
 
@@ -659,20 +659,23 @@ agent：对 Destination 做一次 TCP ping，返回 ping（毫秒）。
 | 字段 | 类型 | 约束 |
 | --- | --- | --- |
 | `Username` | `string` |  |
-| `ExpirationTime` | `time.Time` |  |
-| `ResetTrafficTime` | `time.Time` |  |
+| `PlanId` | `int64` |  |
+| `PlanName` | `string` |  |
+| `PlanPeriod` | `int32` |  |
+| `Status` | `string` |  |
+| `ExpirationTime` | `*time.Time` |  |
+| `ResetTrafficTime` | `*time.Time` |  |
 | `PlanTraffic` | `int32` |  |
 | `UsedTraffic` | `int32` |  |
 | `PlanBytes` | `int64` |  |
 | `UsedBytes` | `int64` |  |
-| `PlanName` | `string` |  |
 | `DailyTraffics` | `[]resp.DailyTraffic` |  |
 
 ### ListUsers (controller)
 
 `POST /api/v1/user?Action=ListUsers` · web → controller
 
-分页查询用户及当前周期已用流量（GB）。
+分页查询用户及套餐状态、本期已用流量（仅超级管理员）。
 
 前端返回：`{pageData: Result.Users, total: Result.TotalCount}`
 
@@ -699,7 +702,7 @@ agent：对 Destination 做一次 TCP ping，返回 ping（毫秒）。
 
 `POST /api/v1/user?Action=EditUser` · web → controller
 
-修改用户到期时间。
+修改用户套餐：到期时间 / 永不过期、更换或解绑套餐、从现在开始新的流量周期（仅超级管理员）。
 
 前端返回：`null`
 
@@ -707,8 +710,11 @@ agent：对 Destination 做一次 TCP ping，返回 ping（毫秒）。
 
 | 字段 | 类型 | 约束 |
 | --- | --- | --- |
-| `ID` | `int32` |  |
+| `ID` | `int32` | 必填 |
 | `ExpirationTime` | `*time.Time` |  |
+| `NeverExpire` | `bool` |  |
+| `PlanId` | `*int64` |  |
+| `ResetTraffic` | `bool` |  |
 
 **响应 Result** `resp.EmptyResp`
 
@@ -739,7 +745,7 @@ agent：对 Destination 做一次 TCP ping，返回 ping（毫秒）。
 
 `POST /api/v1/plan?Action=AssociatePlan` · internal → controller
 
-给用户绑定套餐，并把到期时间 / 流量重置时间设为一个周期之后（控制台新建用户时在进程内调用）。
+新建用户时绑定套餐：PlanId 为 0 时不绑定；否则到期时间与流量重置时间设为一个周期之后、已用清零（控制台在进程内调用）。
 
 **请求** `req.AssociatePlanReq`
 

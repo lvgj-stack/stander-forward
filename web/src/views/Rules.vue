@@ -21,7 +21,7 @@ const route = useRoute()
 const user = useUserStore()
 const sort = ref<{ OrderBy?: string; Asc?: boolean }>({})
 
-/* ---------- 筛选（spec 0013） ---------- */
+/* ---------- 筛选（spec 0014） ---------- */
 const emptyFilter = () => ({
   name: '',
   nodeId: null as number | null,
@@ -76,7 +76,7 @@ const userFilterOptions = computed<SelectOption[]>(() =>
   filterUsers.value.map((u) => ({ label: u.username || `#${u.id}`, value: u.id })),
 )
 
-// 规则最近 24 小时汇总与实时状态（spec 0011）：表格数据刷新时一起刷新；接口不可用时这两列显示「—」
+// 规则最近 24 小时汇总与实时状态（spec 0011）：表格数据刷新时一起刷新；接口不可用时显示「—」
 const ruleStats = ref(new Map<number, RuleStats>())
 async function loadStats() {
   try {
@@ -86,6 +86,13 @@ async function loadStats() {
   }
 }
 watch(rows, loadStats)
+
+/** 已用流量占比条：以本页流量最大的规则为满格，便于一眼比较；有流量的至少露出一点 */
+const maxTraffic = computed(() => Math.max(0, ...rows.value.map((r) => r.traffic || 0)))
+function trafficShare(t?: number) {
+  if (!t || !maxTraffic.value) return 0
+  return Math.max(t / maxTraffic.value, 0.03)
+}
 
 function statsLine(k: string, v: string) {
   return h('div', { style: 'display:flex;justify-content:space-between;gap:16px' }, [h('span', k), h('b', v)])
@@ -245,7 +252,7 @@ const columns: DataTableColumns<Rule> = [
   {
     title: '规则',
     key: 'ruleName',
-    minWidth: 170,
+    width: 210,
     render: (r) =>
       h('div', [
         h('div', { class: 'cell-title' }, r.ruleName || `#${r.id}`),
@@ -257,9 +264,9 @@ const columns: DataTableColumns<Rule> = [
       ]),
   },
   {
+    // 不设宽度：固定布局下吃掉剩余宽度（scroll-x 保证至少约 530px，放得下常见的「入口 ━ 隧道 ━ 目标」），超长目标地址截断
     title: '链路',
     key: 'path',
-    minWidth: 380,
     render: (r) =>
       h(RoutePath, {
         entry: r.node?.nodeName || `#${r.nodeId}`,
@@ -271,30 +278,31 @@ const columns: DataTableColumns<Rule> = [
       }),
   },
   {
-    title: '已用流量',
+    title: '流量',
     key: 'traffic',
-    width: 130,
+    width: 210,
     sorter: true,
-    render: (r) => h('span', { class: 'mono', style: 'font-weight:600' }, formatBytes(r.traffic)),
-  },
-  {
-    title: '近 24 小时',
-    key: 'day',
-    width: 150,
     render: (r) => {
       const s = ruleStats.value.get(r.id)
-      if (!s || (!s.Raw && !s.Conns)) return h('span', { class: 'muted' }, '—')
-      const fail = failRate(s.DialFails, s.Conns)
+      const has24h = !!s && (s.Raw > 0 || s.Conns > 0)
+      const fail = has24h ? failRate(s.DialFails, s.Conns) : null
+      const cell = h('div', { class: 'traffic' }, [
+        h('div', { class: 'traffic-head' }, [
+          h('span', { class: 'traffic-total' }, formatBytes(r.traffic)),
+          fail !== null && fail >= 5 ? h('span', { class: 'traffic-fail' }, `失败 ${fail.toFixed(fail >= 10 ? 0 : 1)}%`) : null,
+        ]),
+        h('div', { class: 'traffic-bar' }, h('i', { style: { width: `${trafficShare(r.traffic) * 100}%` } })),
+        h('div', { class: 'traffic-day' }, [
+          h('span', { class: 'muted' }, '24h'),
+          !has24h ? ' —' : s.Up || s.Down ? ` ↑${formatBytes(s.Up, 1)} ↓${formatBytes(s.Down, 1)}` : ` ${formatBytes(s.Raw, 1)}`,
+        ]),
+      ])
+      if (!has24h) return cell
       return h(NTooltip, null, {
-        trigger: () =>
-          h('div', { class: 'mono', style: 'font-size:12px;line-height:1.5' }, [
-            s.Up || s.Down
-              ? [h('div', `↑ ${formatBytes(s.Up)}`), h('div', `↓ ${formatBytes(s.Down)}`)]
-              : h('div', formatBytes(s.Raw)),
-            fail !== null && fail >= 5 ? h('div', { style: 'color:var(--alert)' }, `失败 ${fail.toFixed(1)}%`) : null,
-          ]),
+        trigger: () => cell,
         default: () =>
           h('div', { style: 'min-width:180px' }, [
+            h('div', { style: 'margin-bottom:4px;opacity:.7' }, '近 24 小时'),
             statsLine('上行', formatBytes(s.Up)),
             statsLine('下行', formatBytes(s.Down)),
             s.Raw > s.Up + s.Down ? statsLine('未拆分（旧版 agent）', formatBytes(s.Raw - s.Up - s.Down)) : null,
@@ -310,16 +318,19 @@ const columns: DataTableColumns<Rule> = [
   {
     title: '实时',
     key: 'live',
-    width: 130,
+    width: 140,
     render: (r) => {
       const s = ruleStats.value.get(r.id)
       if (!s?.UpdatedAt) return h('span', { class: 'muted' }, '—')
       const conns = s.ActiveConns + s.UDPSessions
       return h(NTooltip, null, {
         trigger: () =>
-          h('div', { class: 'mono', style: 'font-size:12px;line-height:1.5' }, [
-            h('div', { style: conns ? 'font-weight:600' : '' }, `${conns} 连接`),
-            h('div', { class: 'muted' }, `${formatRate(s.UpRate + s.DownRate)}`),
+          h('div', { class: ['live', { idle: conns <= 0 }] }, [
+            h('span', { class: ['status-dot', conns > 0 ? 'on' : 'off'] }),
+            h('div', [
+              h('div', { class: 'live-conns' }, `${conns} 连接`),
+              h('div', { class: 'live-rate' }, formatRate(s.UpRate + s.DownRate)),
+            ]),
           ]),
         default: () =>
           h('div', { style: 'min-width:160px' }, [
@@ -335,7 +346,7 @@ const columns: DataTableColumns<Rule> = [
   {
     title: '创建',
     key: 'createdAt',
-    width: 110,
+    width: 100,
     sorter: true,
     render: (r) =>
       h(NTooltip, null, { trigger: () => h('span', { class: 'muted' }, fromNow(r.createdAt)), default: () => formatTime(r.createdAt) }),
@@ -343,7 +354,7 @@ const columns: DataTableColumns<Rule> = [
   {
     title: '操作',
     key: 'actions',
-    width: 210,
+    width: 200,
     fixed: 'right',
     render: (r) =>
       h(NSpace, { size: 4, wrap: false }, () => [
@@ -402,7 +413,8 @@ onMounted(() => {
         :pagination="pagination"
         :row-key="(r: Rule) => r.id"
         :bordered="false"
-        :scroll-x="1380"
+        :scroll-x="1390"
+        table-layout="fixed"
         @update:sorter="onSorter"
       >
         <template #empty>
@@ -444,6 +456,7 @@ onMounted(() => {
           :chain="selectedChain?.chainName"
           :chain-proto="selectedChain?.protocol"
           :target="form.RemoteAddr || '目标地址'"
+          wrap
         />
       </div>
       <NAlert v-if="editing" type="default" :bordered="false" style="margin-top: 12px; font-size: 12.5px">
@@ -478,6 +491,19 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* 表格单元格由 NDataTable 渲染，需 :deep 才能命中 */
+.panel :deep(.traffic) { width: 100%; max-width: 172px; }
+.panel :deep(.traffic-head) { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.panel :deep(.traffic-total) { font-family: var(--font-mono); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-1); }
+.panel :deep(.traffic-fail) { font-size: 11px; font-weight: 600; color: var(--alert); white-space: nowrap; }
+.panel :deep(.traffic-bar) { height: 4px; margin: 6px 0 5px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
+.panel :deep(.traffic-bar i) { display: block; height: 100%; border-radius: 2px; background: var(--signal); }
+.panel :deep(.traffic-day) { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
+.panel :deep(.live) { display: grid; grid-template-columns: auto 1fr; align-items: start; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; }
+.panel :deep(.live .status-dot) { margin: 5px 10px 0 2px; }
+.panel :deep(.live-conns) { font-weight: 700; color: var(--text-1); }
+.panel :deep(.live-rate) { color: var(--text-2); }
+.panel :deep(.live.idle .live-conns), .panel :deep(.live.idle .live-rate) { color: var(--text-3); font-weight: 500; }
 /* 筛选区占满工具栏剩余宽度，控件按宽度自动换行；按钮留在右侧 */
 .filters { flex: 1 1 560px; min-width: 0; display: flex; flex-wrap: wrap; gap: 10px; }
 .filters > * { flex: 1 1 140px; min-width: 0; max-width: 240px; }

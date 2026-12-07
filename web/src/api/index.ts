@@ -69,7 +69,7 @@ export const chainGroupApi = {
 export const RULE_DIRECT = -1
 
 export const ruleApi = {
-  /** 筛选字段零值不筛；ChainId 为 RULE_DIRECT（-1）时只看直连；UserId 仅超级管理员生效（spec 0013） */
+  /** 筛选字段零值不筛；ChainId 为 RULE_DIRECT（-1）时只看直连；UserId 仅超级管理员生效（spec 0014） */
   list: (
     body: {
       PageNo?: number
@@ -96,7 +96,9 @@ export const standerUserApi = {
   planInfo: (UserId: number) => http.action<PlanInfo>('user', 'GetUserPlanInfo', { UserId }),
   list: (body: { PageNo?: number; PageSize?: number; Username?: string } = {}) =>
     http.action<PageData<StanderUser>>('user', 'ListUsers', body),
-  edit: (body: { ID: number; ExpirationTime?: string | null }) => http.action('user', 'EditUser', body),
+  /** 修改套餐（spec 0013）：只传要改的字段；PlanId 为 0 解绑，ResetTraffic 从现在开始新周期 */
+  edit: (body: { ID: number; ExpirationTime?: string; NeverExpire?: boolean; PlanId?: number; ResetTraffic?: boolean }) =>
+    http.action('user', 'EditUser', body),
 }
 
 export const planApi = {

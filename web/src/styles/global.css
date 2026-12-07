@@ -91,6 +91,8 @@ body { background: var(--bg); color: var(--text-1); font-family: var(--font-ui);
 .proto-chip.tcp { --c: var(--line-tcp); }
 
 .n-data-table .n-data-table-td { vertical-align: middle; }
+/* 面板里的表格分页：与面板边缘留出呼吸空间 */
+.panel .n-data-table .n-data-table__pagination { margin: 0; padding: 14px 16px 16px; }
 
 @media (max-width: 768px) {
   .page { padding: 18px 16px 32px; }

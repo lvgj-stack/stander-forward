@@ -49,6 +49,12 @@ export function isValidTime(t?: string | null) {
 
 export const PERIOD_LABEL: Record<number, string> = { 0: '月付', 1: '季付', 2: '半年付', 3: '年付' }
 
+/** 套餐状态的展示（spec 0013）；active / none 不单独展示 */
+export const PLAN_STATUS_TAG: Record<string, { label: string; type: 'warning' | 'error' }> = {
+  exceeded: { label: '流量用尽', type: 'warning' },
+  expired: { label: '已过期', type: 'error' },
+}
+
 export function nodeAddress(n?: { ipv4?: string; ipv6?: string; ip?: string; managerIp?: string } | null) {
   if (!n) return ''
   return n.ipv4 || n.ip || n.ipv6 || n.managerIp || ''

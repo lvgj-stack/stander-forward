@@ -30,13 +30,15 @@ func setupMySQL(t *testing.T) {
 	model.InitMysql(&config.Database{Username: "root", Password: "test", Addr: addr, DBName: "stander"})
 	db := model.GetDb()
 	for _, tbl := range []string{"rules", "chains", "nodes", "user_daily_traffic", "user_role_node_mappings",
-		"rule_traffic_hourly", "rule_status", "node_status", "stats_batches"} {
+		"rule_traffic_hourly", "rule_status", "node_status", "stats_batches", "`user`", "traffic_plan"} {
 		db.Exec("DROP TABLE IF EXISTS " + tbl)
 	}
 	db.Config.DisableForeignKeyConstraintWhenMigrating = true // 生成实体的关联会建出不兼容的外键，测试只要表
-	if err := db.AutoMigrate(&entity.Node{}, &entity.Chain{}, &entity.Rule{}, &entity.UserDailyTraffic{}, &entity.UserRoleNodeMapping{}); err != nil {
+	if err := db.AutoMigrate(&entity.Node{}, &entity.Chain{}, &entity.Rule{}, &entity.UserDailyTraffic{}, &entity.UserRoleNodeMapping{},
+		&entity.TrafficPlan{}, &entity.User{}); err != nil {
 		t.Fatal(err)
 	}
+	ConfigurePlanUsage(true, false)
 	if err := model.EnsureStatsTables(db); err != nil {
 		t.Fatal(err)
 	}
@@ -78,6 +80,8 @@ func TestMySQLStats(t *testing.T) {
 	db.Create(r1)
 	db.Create(r2)
 	db.Create(&entity.UserRoleNodeMapping{NodeID: int32(entry.ID), UserID: ptr(int32(3))})
+	db.Create(&entity.User{ID: ptr(int32(3)), Username: ptr("u3")})
+	db.Create(&entity.User{ID: ptr(int32(4)), Username: ptr("u4")})
 
 	batch := &req.ReportStatsReq{BatchID: "b-1", Period: 60, Rules: []req.RulePortStats{
 		{Port: 8000, TCPUp: 100, TCPDown: 300, UDPUp: 50, UDPDown: 50, Conns: 3, DialOK: 3, DialMillis: 30, ActiveConns: 2},
@@ -111,6 +115,12 @@ func TestMySQLStats(t *testing.T) {
 	db.Order("user_id").Find(&daily)
 	if daily[0].TotalTraffic != 900 {
 		t.Fatalf("daily after legacy = %+v", daily)
+	}
+	// 套餐本期已用与每日流量在同一事务累加，重复批次不重复计（spec 0013）
+	var users []entity.User
+	db.Order("id").Find(&users)
+	if len(users) != 2 || users[0].PeriodUsed != 900 || users[1].PeriodUsed != 2000 {
+		t.Fatalf("period used = %+v", users)
 	}
 
 	// 第二批：网卡速率按差值计算

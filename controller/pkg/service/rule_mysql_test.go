@@ -1,6 +1,6 @@
 //go:build mysql
 
-// 规则列表筛选的集成测试（spec 0013），运行方式见 stats_mysql_test.go 头部。
+// 规则列表筛选的集成测试（spec 0014），运行方式见 stats_mysql_test.go 头部。
 package service
 
 import (
