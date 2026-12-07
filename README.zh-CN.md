@@ -25,7 +25,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/dashboard-dark.webp">
-  <img src="docs/assets/readme/dashboard-light.webp" alt="控制台概览：规则、节点、隧道数量，近 30 天流量曲线，套餐用量，流量排行与节点状态" width="100%">
+  <img src="docs/assets/readme/dashboard-light.webp" alt="控制台概览：转发线路图，从入口节点经 TLS / TCP 隧道画到目标地址，线上的数据包表示实时流量；下方是累计流量、规则数、在线节点数与隧道数" width="100%">
 </picture>
 
 <table>
