@@ -1,6 +1,6 @@
 # 0003 把 admin（naive-admin-go）合并进控制面
 
-- 状态：已完成（待测试环境 / 生产验证）
+- 状态：已完成
 - 负责人：
 - 涉及模块：controller / admin（删除）/ web（仅部署配置）/ deploy / CI
 
@@ -143,7 +143,8 @@ admin 现状：除登录外只校验「已登录」，**任何普通用户都能
 - [x] T6 部署清单：controller 环境变量 / 探针、web 后端地址、删除 naive-admin-go、k8s-test patch、image-updater（验证：`kubectl kustomize` 两个目录）
 - [x] T7 文档：CLAUDE.md（根 / controller）、spec 注释与 `make gen`、deploy README
 - [x] 收尾：`make gen` + `make check` 全绿；更新本文状态与 specs/README.md 索引
-- [ ] 测试环境按 R1 / R5 / R8 手工验证（见验收记录）
+- [x] 测试环境按 R1 / R5 / R8 手工验证（见验收记录）
+- [x] 生产发布（`sha-73a4773`）
 
 ## 验收记录
 
@@ -161,17 +162,27 @@ admin 现状：除登录外只校验「已登录」，**任何普通用户都能
 | R8 | `kubectl kustomize deploy/k8s`、`deploy/k8s-test` 渲染成功，输出中不再有 naive-admin-go，web 的 `BACKEND_HOST` 指向控制面；**`/api/api/v1` 403 待测试环境验证** |
 | R9 | `admin/`、`admin.yml` 已删除；`make check` 全绿 |
 
-测试环境手工验证步骤（待做）：
+测试环境（2026-12-07，`sha-73a4773`）：
 
-1. 推送 main 后等 image-updater 更新 `stander-controller` 与 `stander-web`，然后
-   `kubectl -n stander-forward-test delete deploy/naive-admin-go svc/naive-admin-go`。
-2. 浏览器打开测试环境：已登录的会话应仍然有效（R3）；退出后用验证码重新登录（R1）。
-3. 超管：新建用户（含套餐，确认 ListUsers 中套餐 / 到期时间正确）、禁用 / 启用、重置密码、删除（R5）。
-4. 普通用户：个人资料修改、用原密码改密码（错误原密码应提示）；用 curl 带该用户令牌调用 `GET /api/user`、
-   `PATCH /api/user/<其他人 id>`、`POST /api/auth/current-role/switch/SUPER_ADMIN`，均应返回 `code 403`（R5）。
-5. `curl -i https://<测试环境>/api/api/v1/node?Action=ListNodes` 返回 403（R8）。
-6. 节点 / 隧道 / 规则页面正常（`/stander/{group}` 进程内分发）。
+| 验收项 | 结果 |
+| --- | --- |
+| R1 登录 | 验证码返回 PNG + `X-Captcha-Id`；错误验证码被拒；用新建用户 + 验证码真实登录成功；同一验证码重复使用被拒 |
+| R3 令牌兼容 | 按原 admin 结构签发的令牌可正常访问 `/user/detail`、`/user`、`/role` |
+| R4 `/stander` | ListNodes / ListPlans / ListUsers / ListRules 正常；普通用户调用 `plan/AssociatePlan` 返回 `action not found` |
+| R5 超管 | 新建用户并绑定套餐（`planId` 1，到期时间 +1 月，`createTime` 为 UTC）、禁用、重置密码、删除均成功；路径 id 与 body 不一致返回 `id mismatch`；用户详情不再含密码字段 |
+| R5 普通用户 | `GET /user`、`GET /role`、`POST /user`、`DELETE /user/:id`、重置他人密码、改他人密码、给自己加角色 / 改启用状态、切换到 `SUPER_ADMIN`、改他人资料全部 `403`；改自己资料成功；原密码错误提示「原密码不正确」，原密码正确时修改成功 |
+| R8 | `https://sf.byte.gs:8444/api/api/v1/...` 返回 403 |
 
-生产发布：测试环境通过后把 `deploy/k8s/kustomization.yaml` 中控制面与 web 的标签改为验证过的 `sha-xxxxxxx`，
-`kubectl apply -k deploy/k8s`，再 `kubectl -n stander-forward delete deploy/naive-admin-go svc/naive-admin-go`。
-回滚：`git checkout <上一版本> -- deploy/k8s && kubectl apply -k deploy/k8s`（admin 镜像 `sha-453e105`（当前生产版本）仍在 ghcr）。
+验证用的临时用户已删除。另外发现：新建用户时用户名超过 `profile.nickName` 列长度会报错并整体回滚（原 admin 忽略该错误，会留下没有资料行的用户）。
+
+生产发布（2026-12-07，控制面与 web 均为 `sha-73a4773`）：
+
+- `kubectl apply -k deploy/k8s` 后控制面与 web 正常就绪，随后删除 `naive-admin-go` 的 Deployment 与 Service。
+- 检查：验证码 200、`/api/api/v1` 403、未登录 401、首页 200；公网 agent 网关仍只放行两个接口（`ListNodes`、`/auth/captcha` 均 403）。
+- agent：重启后 `ReportNetworkTraffic` 均为 200；只有控制面重启那几秒出现 1 次 502（`Recreate` 策略，属预期）。
+  `RegisterNode` 的 500 来自同一个外部地址用不存在的节点 key 反复注册，发布前即存在，与本次无关。
+- 回滚：把 `deploy/k8s` 恢复到本次 release 提交之前的版本后 `kubectl apply -k deploy/k8s`，即恢复 naive-admin-go（`sha-453e105`）与旧控制面 / web。
+
+发布中的问题：测试环境的 image-updater 只更新镜像、不应用清单，合并后新控制面镜像先于 `JWT_SIGNING_KEY` 环境变量上线，
+测试环境控制面因缺少密钥拒绝启动约 5 分钟，`kubectl apply -k deploy/k8s-test` 后恢复。以后改动 Deployment 配置（环境变量、探针等）的发布，
+需要在合并后立即 apply 测试环境清单。
