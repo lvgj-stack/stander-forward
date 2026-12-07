@@ -99,8 +99,7 @@ func do(addr, group, action, key string, req any) ([]byte, error) {
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("status not equal 200 failed, addr: %s, group: %s, action: %s, response: %s",
-			addr, group, action, string(bs))
+		return nil, &StatusError{Code: resp.StatusCode, Addr: addr, Group: group, Action: action, Body: string(bs)}
 	}
 	if action == "RegisterNode" {
 		// 注册响应包含下发给节点的隧道证书私钥，不能写日志
@@ -109,4 +108,16 @@ func do(addr, group, action, key string, req any) ([]byte, error) {
 		hlog.Debug(string(bs))
 	}
 	return bs, nil
+}
+
+// StatusError 是对端返回非 200 时的错误。Error() 的文本与旧版一致（控制面按其中的响应体判断 agent 端错误）。
+type StatusError struct {
+	Code                int
+	Addr, Group, Action string
+	Body                string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("status not equal 200 failed, addr: %s, group: %s, action: %s, response: %s",
+		e.Addr, e.Group, e.Action, e.Body)
 }
