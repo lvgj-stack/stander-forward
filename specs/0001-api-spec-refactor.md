@@ -77,6 +77,7 @@
   - 权限：普通用户只能看到自己的数据，越权 EditNode / DeleteNode 返回 permission deny。
   - 阶段 2（agent 也换成新版本）：全流程通过；重启恢复正常；不带 / 带错 `X-Key` 返回 403，正确 key 正常返回。
   - 未覆盖：gost 回调（测试 agent 未启用 gost）、IPv6、TLS 中转链。
+- 生产发布（2026-12-07，`sha-cb347f3`，与 PR #1 的控制面内部令牌一同上线）：发布前已在测试环境用同一镜像跑通全流程并验证内部令牌；生产只读接口与发布前对比一致（差异仅为修正 1、5、10），真实 agent（v1.0.3）流量上报全部 200 且正常入账，线上规则测速（直连 / 经中转）正常。回滚：把 `deploy/k8s/kustomization.yaml` 改回 `sha-ba1c32d`（controller）/ `sha-67008e5`（admin、web）后 `kubectl apply -k deploy/k8s`。
 - 测试中发现的原有问题（本次未改动，留待后续 spec）：
   - agent 启动恢复规则时如果中转地址解析失败，`manager.InitAgent` 直接 panic（测试中两个 agent 同时重启时出现一次，容器重启后恢复）。
   - 规则删除后 agent 上该端口的流量上报协程不会退出，持续上报并被控制面以 500 拒绝；中转链端口上报流量时同样因找不到规则返回 500。
