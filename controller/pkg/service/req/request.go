@@ -76,6 +76,9 @@ type RegisterNodeReq struct {
 
 	// WantRelayTLS 新版 agent 置 true 才下发 RelayTLS（含私钥）：v1.0.3 会把注册响应整体打进日志，不能给它。
 	WantRelayTLS bool `json:"WantRelayTLS,omitempty"`
+
+	// AgentVersion 新版 agent 上报自身构建版本（spec 0008）；v1.0.3 不带，控制面记为空。
+	AgentVersion string `json:"AgentVersion,omitempty"`
 }
 
 type DelRuleReq struct {

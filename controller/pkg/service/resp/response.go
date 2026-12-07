@@ -41,6 +41,10 @@ type DelNodeResp struct {
 	ID int64
 }
 
+type GetVersionResp struct {
+	Version string `json:"Version"`
+}
+
 type RegisterNodeResp struct {
 	Chains []*ChainVO
 	Rules  []*RuleVO

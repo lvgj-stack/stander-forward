@@ -243,6 +243,14 @@ test_version_pin() {
 	grep -qF -- "--version" "$STANDER_SYSTEMD_DIR/stander-agent.service" && fail "--version 不应写入 unit" || ok
 }
 
+# spec 0008 R10：控制台生成的命令（--version + 勾选的开关 + 其他参数，逐个 shell 单词传入）
+test_console_options() {
+	run_install 1.2.3.4:8123 KEY --version v3.0.0 --enable-gost --prefer-ipv6 --enable-udp=false --listen-ip 0.0.0.0 || fail "安装应成功"
+	assert_bin "v3.0.0-amd64"
+	assert_unit_has "ExecStart=$STANDER_INSTALL_DIR/stander-agent -a 1.2.3.4:8123 -k KEY --enable-gost --prefer-ipv6 --enable-udp=false --listen-ip 0.0.0.0"
+	grep -qF -- "--version" "$STANDER_SYSTEMD_DIR/stander-agent.service" && fail "--version 不应写入 unit" || ok
+}
+
 # R5：latest 仍为 v1.0.3（只有 amd64 的 stander，无校验文件）
 test_legacy_asset() {
 	set_latest v1.0.3
@@ -369,6 +377,7 @@ test_upgrade_not_installed
 test_upgrade_same
 test_reinstall_same_noop
 test_version_pin
+test_console_options
 test_legacy_asset
 test_legacy_asset_arm64_fails
 test_checksum_mismatch

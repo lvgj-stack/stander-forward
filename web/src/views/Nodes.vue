@@ -151,6 +151,12 @@ const columns: DataTableColumns<StanderNode> = [
     render: (r) => h('span', { class: 'mono' }, `×${r.rate ?? 1}`),
   },
   {
+    title: '版本',
+    key: 'agentVersion',
+    width: 120,
+    render: (r) => (r.agentVersion ? h('span', { class: 'mono' }, r.agentVersion) : h('span', { class: 'muted' }, '未知')),
+  },
+  {
     title: '更新',
     key: 'updatedAt',
     width: 120,

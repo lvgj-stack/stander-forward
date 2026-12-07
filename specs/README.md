@@ -30,3 +30,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0005](0005-agent-controller-url.md) | agent 控制端地址：默认值与 HTTPS 地址 | 进行中 |
 | [0006](0006-readme-landing.md) | README 改为落地页：中英双语、截图、MIT 许可证 | 已完成 |
 | [0007](0007-console-visual-redesign.md) | 控制台视觉改版：「夜间线路图」 | 已完成 |
+| [0008](0008-version-and-install-options.md) | 控制台展示版本 + 安装命令自定义参数 | 已完成 |

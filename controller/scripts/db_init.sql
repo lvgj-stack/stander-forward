@@ -30,7 +30,8 @@ create table nodes
     status     varchar(255) default '8123' null,
     node_type  varchar(255)                null,
     ipv4       varchar(255)                null,
-    ipv6       varchar(255)                null
+    ipv6       varchar(255)                null,
+    agent_version varchar(64)              null
 );
 
 create table permission

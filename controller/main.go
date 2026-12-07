@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/Mr-LvGJ/stander/pkg"
+	"github.com/Mr-LvGJ/stander/pkg/buildinfo"
 	"github.com/Mr-LvGJ/stander/pkg/client"
 	"github.com/Mr-LvGJ/stander/pkg/common"
 	"github.com/Mr-LvGJ/stander/pkg/config"
@@ -61,6 +62,7 @@ func init() {
 }
 
 func main() {
+	buildinfo.Version = version
 	if showVersion {
 		fmt.Println(version)
 		return

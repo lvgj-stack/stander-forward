@@ -69,6 +69,8 @@ export interface StanderNode {
   rate: number
   protocol: number
   iepl: number
+  /** agent 注册时上报的版本；v1.0.3 不上报，为空（spec 0008） */
+  agentVersion?: string
 }
 
 export interface Chain {

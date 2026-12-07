@@ -23,9 +23,9 @@ const users = [
   { id: 4, username: 'carol', enable: true, createTime: iso(-12 * DAY), roles: [roles[1]], planId: 1, expirationTime: null, used: 24 },
 ]
 let nodes = [
-  { id: 1, nodeName: '上海-电信-入口', nodeType: 'inbound', ipv4: '101.89.12.34', ip: '101.89.12.34', managerIp: '101.89.12.34', port: 8123, rate: 1, key: '5f0c3a2e-1b7d-4c1e-9a8f-2d6e4b1c7a90' },
+  { id: 1, nodeName: '上海-电信-入口', nodeType: 'inbound', ipv4: '101.89.12.34', ip: '101.89.12.34', managerIp: '101.89.12.34', port: 8123, rate: 1, agentVersion: 'v1.2.0', key: '5f0c3a2e-1b7d-4c1e-9a8f-2d6e4b1c7a90' },
   { id: 2, nodeName: '广州-移动-入口', nodeType: 'inbound', ipv4: '120.232.5.66', ip: '120.232.5.66', ipv6: '2409:8c54:1000::66', managerIp: '120.232.5.66', port: 8123, rate: 1.5, key: 'a1b2c3d4-0000-4c1e-9a8f-2d6e4b1c7a91' },
-  { id: 3, nodeName: '东京-IIJ-出口', nodeType: 'outbound', ipv4: '45.76.200.11', ip: '45.76.200.11', managerIp: '45.76.200.11', port: 8123, rate: 0.5, key: 'b1b2c3d4-0000-4c1e-9a8f-2d6e4b1c7a92' },
+  { id: 3, nodeName: '东京-IIJ-出口', nodeType: 'outbound', ipv4: '45.76.200.11', ip: '45.76.200.11', managerIp: '45.76.200.11', port: 8123, rate: 0.5, agentVersion: 'v1.1.0', key: 'b1b2c3d4-0000-4c1e-9a8f-2d6e4b1c7a92' },
   { id: 4, nodeName: '香港-HKT-出口', nodeType: 'outbound', ipv4: '103.152.8.90', ip: '103.152.8.90', ipv6: '2404:c140::90', managerIp: '103.152.8.90', port: 8123, rate: 1, key: 'c1b2c3d4-0000-4c1e-9a8f-2d6e4b1c7a93' },
   { id: 5, nodeName: '新加坡-出口(待接入)', nodeType: 'outbound', rate: 1, key: 'd1b2c3d4-0000-4c1e-9a8f-2d6e4b1c7a94' },
 ].map((n, i) => ({ ...n, protocol: 0, iepl: 0, createdAt: iso(-(30 - i) * DAY), updatedAt: iso(-(i * 3 + 1) * 3600000) }))
@@ -69,6 +69,9 @@ function err(res, msg, code = 20001) {
 }
 
 const handlers = {
+  system: {
+    GetVersion: () => ({ Version: 'mock' }),
+  },
   node: {
     ListNodes: (b) => {
       let l = nodes.filter((n) => (!b.nodeType || n.nodeType === b.nodeType) && (!b.NodeName || n.nodeName.includes(b.NodeName)))

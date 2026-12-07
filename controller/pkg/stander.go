@@ -6,6 +6,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/common/hlog"
 
+	"github.com/Mr-LvGJ/stander/pkg/buildinfo"
 	"github.com/Mr-LvGJ/stander/pkg/client"
 	"github.com/Mr-LvGJ/stander/pkg/config"
 	"github.com/Mr-LvGJ/stander/pkg/gost"
@@ -20,6 +21,10 @@ import (
 
 func RunController(c *config.Config) {
 	model.InitMysql(c.Database)
+	if err := model.Migrate(model.GetDb()); err != nil {
+		// 缺列只影响节点版本展示：查询用 SELECT *，注册时写版本失败会被忽略
+		hlog.Errorf("[model] migrate failed, agent version will not be recorded: %v", err)
+	}
 	if err := relaytls.Init(context.Background(), c.RelayTLS, model.GetDb()); err != nil {
 		// 隧道证书不可用不影响控制面其它功能：不下发证书，agent 会退回使用本地证书文件
 		hlog.Errorf("[relaytls] init failed, relay tls will not be provided to agents: %v", err)
@@ -47,6 +52,7 @@ func RunAgent(c *config.Config) {
 	req.IP = req.Ipv4
 	req.PreferIpv6 = c.Agent.PreferIpv6
 	req.WantRelayTLS = true
+	req.AgentVersion = buildinfo.Version
 
 	if c.Agent.Port != 0 {
 		req.Port = c.Agent.Port

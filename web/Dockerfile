@@ -4,6 +4,9 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
+# 前端版本（spec 0008），由 CI 传入 sha-xxx，显示在控制台侧栏
+ARG VERSION=dev
+ENV VITE_APP_VERSION=$VERSION
 RUN pnpm build
 
 FROM nginx:1.27-alpine
