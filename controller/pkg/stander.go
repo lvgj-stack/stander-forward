@@ -2,7 +2,9 @@ package pkg
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"runtime"
 	"strings"
 	"time"
@@ -131,11 +133,24 @@ func reportStats(a *config.Agent) forward.StatsReportFunc {
 			MemTotal: s.MemTotal, MemUsed: s.MemUsed, NetRx: s.NetRx, NetTx: s.NetTx, Goroutines: runtime.NumGoroutine(),
 		}
 		_, err := client.Call[resp.EmptyResp](a.ControllerAddr, "data", "ReportStats", a.NodeKey, r)
-		if err != nil && strings.Contains(err.Error(), rpc.ErrActionNotFound.Error()) {
+		if statsUnsupported(err) {
 			return fmt.Errorf("%w: %v", forward.ErrStatsUnsupported, err)
 		}
 		return err
 	}
+}
+
+// statsUnsupported 判断 ReportStats 是否不可用，此时 agent 退回按端口调用 ReportNetworkTraffic，避免计费卡住：
+// 控制面是旧版本（action not found），或者控制面前面的网关 / 反向代理还没放行该接口（403 / 404）。
+func statsUnsupported(err error) bool {
+	if err == nil {
+		return false
+	}
+	var se *client.StatusError
+	if errors.As(err, &se) && (se.Code == http.StatusForbidden || se.Code == http.StatusNotFound) {
+		return true
+	}
+	return strings.Contains(err.Error(), rpc.ErrActionNotFound.Error())
 }
 
 func reportTraffic(a *config.Agent) forward.LegacyReportFunc {

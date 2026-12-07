@@ -26,13 +26,13 @@ MySQL（`mysql.mysql.svc.cluster.local:3306`，专用账号 `stander_forward`，
 ## 为什么要有 stander-gateway
 
 stander 控制面的 `/api/v1/*` 没有鉴权，直接信任请求头 `X-Role-Id`。如果把它直接暴露到公网，任何人都能
-以超级管理员身份列出节点密钥、增删规则。agent 只需要调用两个接口，所以网关只放行它们，并把查询参数强制改写成
+以超级管理员身份列出节点密钥、增删规则。agent 只需要调用 `RegisterNode`、`ReportNetworkTraffic`、`ReportStats`（spec 0011），所以网关只放行它们，并把查询参数强制改写成
 固定值，防止用重复参数或编码参数绕过检查；其他请求一律返回 403。控制面本身只在集群内可访问。
 
 集群内部还有第二道防线：控制面要求所有 `/api/v1` 请求带 `X-Internal-Token`（值来自 Secret
 `stander-secrets` 的 `INTERNAL_TOKEN`，只有运维脚本持有）。前端不走 `/api/v1`，而是走控制台接口（JWT 鉴权），
-stander-web 的 nginx 也拒绝 `/api/api/*`，所以经控制台入口无法触达 `/api/v1`。只有 agent 用的 `RegisterNode` 和
-`ReportNetworkTraffic` 不需要它，这两个接口靠节点密钥鉴权。集群网络插件是 flannel，不执行 NetworkPolicy，
+stander-web 的 nginx 也拒绝 `/api/api/*`，所以经控制台入口无法触达 `/api/v1`。只有 agent 用的 `RegisterNode`、
+`ReportNetworkTraffic`、`ReportStats` 不需要它，这些接口靠节点密钥鉴权。新增 `From: Agent` 的接口时须同步放行网关。集群网络插件是 flannel，不执行 NetworkPolicy，
 所以不能靠网络隔离挡住其他命名空间（例如测试环境）的 Pod。
 
 ## 部署步骤

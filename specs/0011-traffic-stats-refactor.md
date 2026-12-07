@@ -134,7 +134,9 @@ type NodeStatusVO struct {
 兼容性：
 
 - `ReportNetworkTraffic` 名称、字段、语义不变（v1.0.3 agent 继续使用），只修复计费与错误处理。
-- 新 agent 优先调 `ReportStats`；控制面返回 `action not found`（旧控制面）时，同一周期改为按端口调 `ReportNetworkTraffic`（发送 TCP+UDP 上下行合计），下个周期再尝试新接口。
+- 新 agent 优先调 `ReportStats`；控制面返回 `action not found`（旧控制面），或控制面前的网关 / 反向代理返回 403 / 404（尚未放行该接口）时，
+  同一周期改为按端口调 `ReportNetworkTraffic`（发送 TCP+UDP 上下行合计），下个周期再尝试新接口。
+- 生产网关 `deploy/k8s/stander-gateway.yaml` 只放行 agent 接口，需同步放行 `data/ReportStats`（发布时发现，补丁见下方「发布记录」）。
 - 新 agent 的 gost 模式不再由 observer 直接调用 `ReportNetworkTraffic`，而是把事件汇入同一统计器，统一由 `ReportStats` 上报。
 
 ## 数据变更
@@ -257,3 +259,11 @@ Linux 读 `/proc/stat`（CPU 两次采样差值）、`/proc/loadavg`、`/proc/me
 1. 升级一台节点的 agent 到本版本、控制面到本版本：节点页该节点 1–2 分钟内显示「在线」与 CPU / 内存 / 网卡速率；规则产生流量后规则页出现 24h 上下行。
 2. 仍为 v1.0.3 的节点：节点页显示虚线圆点「已接入」，流量照常计费，24h 图中以「未拆分」显示。
 3. 新 agent + 旧控制面：agent 日志无持续报错，规则流量仍累加（退回 `ReportNetworkTraffic`）。
+
+## 发布记录
+
+- 合并后在测试环境（agent 直连控制面）验证通过：节点在线与 CPU / 内存指标、测试规则 30 个连接的上下行与建连耗时、逐小时序列均正确。
+- 发布生产前发现：生产 agent 经 `stander-gateway` 接入，网关只放行 `RegisterNode` / `ReportNetworkTraffic`，`ReportStats` 会被 403；
+  而 agent 只在 `action not found` 时回退，收到 403 会一直保留批次重试，导致计费停滞。修复：
+  1. 网关用 `map` 放行 `ReportStats`（仍改写为固定 Action，其余 403），已用 nginx 1.27 容器验证；
+  2. agent 对 403 / 404 也视为不支持并回退旧接口（`client.StatusError` + `statsUnsupported`，单测 `TestStatsUnsupported`）。
