@@ -33,7 +33,7 @@ agent 没法走 443。
 | R2 | 当 `-a` 是 `http(s)://host[:port][/prefix]` 时，agent 应请求 `{base}/api/v1/{group}?Action=…`，末尾的 `/` 会被去掉 | 单测 `TestActionURL` |
 | R3 | 当 `-a` 带 `://` 但 scheme 不是 http/https、缺少 host 或带查询串/片段时，agent 启动应直接报错退出，错误信息里带上非法值 | 单测 `TestNormalizeControllerAddr` |
 | R4 | 控制面调用 agent（同一个 `client` 包，传 `ip:port`）的行为不变 | 单测 `TestActionURL` 的 host:port 用例 + 现有单测 |
-| R5 | 当用户没填过控制端地址时，安装命令应使用默认值（阶段一：`{当前页面 hostname}:8123`；阶段二：当前页面 origin，即 `https://sf.byte.gs`），输入框显示该默认值作为 placeholder | `make web-check`；页面：清空输入框 → 命令里出现默认地址 |
+| R5 | 当用户没填过控制端地址时，安装命令应使用默认值（阶段一：`{当前页面 hostname}:8123`；阶段二：页面为 https 时用当前 origin，即 `https://sf.byte.gs`，否则仍为 `{hostname}:8123`），输入框显示该默认值作为 placeholder | `make web-check`；页面：清空输入框 → 命令里出现默认地址 |
 | R6 | 当用户填过控制端地址时，安装命令应使用用户填的值；清空后恢复默认 | 页面操作 |
 | R7 | `https://sf.byte.gs/api/v1/node?Action=RegisterNode` 与 `/api/v1/data?Action=ReportNetworkTraffic` 应转发到 stander-gateway；其他 Action 返回 403，其他路径行为不变 | 待环境验证（curl，见验收记录） |
 | R8 | 用新 agent 加 `-a https://sf.byte.gs` 启动时，应注册成功，60s 流量上报返回 200 | 待环境验证 |
@@ -94,7 +94,8 @@ location / { proxy_pass http://10.200.0.1:30080; ... }   # 原有
   `controllerAddr` 仍然只保存用户手填的值，空字符串表示用默认值。这样不需要迁移 localStorage，
   阶段二切换默认值后，没手填过的用户会自动用上新默认值。
 - 阶段一默认值：`${location.hostname}:8123`。安装脚本装的还是 v1.0.3，只支持 host:port。
-- 阶段二（发布支持 URL 的 agent 并更新安装脚本之后）：默认值改为 `location.origin`。
+- 阶段二（v1.1.0 发布、宿主机 nginx 配好之后）：页面为 `https:` 时默认值改为 `location.origin`。
+  `http://sf.byte.gs` 也能打开控制台（80 端口不跳转），但 80 端口没有配 agent 的转发，所以 http 访问时仍用 `{hostname}:8123`。
 - `InstallGuide.vue` 和 `Profile.vue` 的 placeholder 显示默认值，命令使用 `effectiveControllerAddr`；说明文字改为「host:port 或 https 地址」。
 
 ### 安装脚本
@@ -115,8 +116,8 @@ v1.1.0 发布后，新装或升级的节点自动具备 URL 支持，参数原�
 
 阶段二（需要先发 release，推 tag 前需人工确认）：
 
-- [ ] T5 推 tag `v1.1.0`，由 `release` workflow 发布 amd64 / arm64 二进制（验证：release 资产齐全，`stander --version` 输出 v1.1.0）
-- [ ] T6 前端默认值改为 `location.origin`（验证：测试节点用默认安装命令装 v1.1.0，R8）
+- [x] T5 推 tag `v1.1.0`，由 `release` workflow 发布 amd64 / arm64 二进制（验证：release 资产齐全，`stander --version` 输出 v1.1.0）
+- [x] T6 前端默认值：https 页面用 `location.origin`，否则 `{hostname}:8123`（验证：`make web-check`；测试节点用默认安装命令装 v1.1.0，R8）
 
 ## 验收记录
 
@@ -129,4 +130,21 @@ v1.1.0 发布后，新装或升级的节点自动具备 URL 支持，参数原�
 - R5 / R6：`make web-check` 通过。页面操作待测试环境验证：清空输入框后，安装命令应带 `sf.byte.gs:8123`。
 - R7：待环境验证。在宿主机 nginx 加上 deploy/k8s/README.md 里的两个 location 后，按 README 的 curl 命令检查。
 - R8：待环境验证（阶段二，需要 v1.1.0）。
+
+阶段二（2026-12-07）：
+
+- T5：推送 tag `v1.1.0`（`16491d0`），`release` workflow 全部步骤成功，release 为 latest，资产有
+  `stander-linux-amd64`、`stander-linux-arm64`、`sha256sums.txt`、`install.sh`。下载后 `sha256sum -c` 通过，
+  两个文件都是静态链接的 ELF；在 Debian 容器（amd64 / arm64）里执行 `--version`，均输出 `v1.1.0`。
+- R7：宿主机 nginx 配好后用 curl 探测 `https://sf.byte.gs/api/v1/…`：
+  - `node?Action=RegisterNode` → 500 `record not found`（已转到控制面，因缺少节点 key 被拒）；
+  - `data?Action=ReportNetworkTraffic` → 500（已转到控制面，请求体校验失败）；
+  - `node?Action=ListNodes` → 403（gateway 拦截）；
+  - `node?Action=RegisterNode&Action=ListNodes` → 按 RegisterNode 处理（gateway 强制改写，绕过不成）；
+  - `/api/v1/user?Action=ListUsers` → 404（不匹配新 location，没有暴露其他接口）；
+  - 控制台 `https://sf.byte.gs/` → 200。
+  - 80 端口的 `http://sf.byte.gs/api/v1/node` 是 404（转发只配在 443 上），所以 http 页面不用 origin 作默认值（见 T6）。
+- R5 / R6：`make web-check` 通过；页面待部署后验证：https 访问时，清空地址后安装命令应带 `https://sf.byte.gs`。
+- R8：**待环境验证（合并前完成）**：在测试节点执行默认安装命令（`… install.sh https://sf.byte.gs <密钥>`），
+  确认 `journalctl` 中有 `stander agent v1.1.0`、注册成功、无 panic，并且控制台里该节点的流量正常增长。
 - `make gen && make check`：全绿。

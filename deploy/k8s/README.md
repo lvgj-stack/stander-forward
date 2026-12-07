@@ -66,8 +66,8 @@ location / {
 完成后：
 
 - 控制台：`https://sf.byte.gs`
-- agent 安装命令里的「控制端地址」：`sf.byte.gs:8123`（控制台默认值，所有版本 agent 可用）；
-  v1.1.0+ agent 也可以用 `https://sf.byte.gs`（HTTPS，见 spec 0005）
+- agent 安装命令里的「控制端地址」：`https://sf.byte.gs`（https 访问控制台时的默认值，需要 agent v1.1.0+，
+  安装脚本默认装 latest）；`sf.byte.gs:8123` 所有版本都可用（已部署的 v1.0.3 节点继续用它，见 spec 0005）
 - 验证 443 入口：
   ```bash
   curl -s -o /dev/null -w '%{http_code}\n' -X POST 'https://sf.byte.gs/api/v1/node?Action=RegisterNode' -d '{}'   # 非 403（到达控制面，因缺少节点 key 被拒）
