@@ -1,3 +1,4 @@
+# 复制为 etc/stander.yaml 后填写真实配置；etc/stander.yaml 已被 .gitignore 忽略
 Server:
   Port: 8123
   NodeRole: Controller
@@ -6,7 +7,6 @@ EnableRelay: False
 EnableHttp: True
 Database:
   Username: root
-  Password: ***REMOVED***
+  Password: "change-me"
   DBName: stander
-#  Addr: 115.238.185.22:53306
-  Addr: 10.37.26.209:3306
+  Addr: 127.0.0.1:3306
