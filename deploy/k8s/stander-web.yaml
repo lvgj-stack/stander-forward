@@ -18,7 +18,7 @@ spec:
       imagePullSecrets: [{ name: ghcr }]
       containers:
         - name: web
-          image: ghcr.io/lvgj-stack/stander-forward-web:latest
+          image: ghcr.io/lvgj-stack/stander-forward/web:latest
           imagePullPolicy: Always
           env:
             - { name: BACKEND_HOST, value: "naive-admin-go.stander-forward.svc.cluster.local:8085" }

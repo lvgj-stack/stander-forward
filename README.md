@@ -11,8 +11,8 @@
 | 目录 | 说明 | 镜像 |
 | --- | --- | --- |
 | [`controller/`](controller) | stander 控制面与 agent（Go 模块 `github.com/Mr-LvGJ/stander`） | `ghcr.io/lvgj-stack/stander-forward` |
-| [`admin/`](admin) | 管理后端：登录鉴权、用户 / 角色，代理控制面接口 | `ghcr.io/lvgj-stack/naive-admin-go` |
-| [`web/`](web) | Web 控制台 | `ghcr.io/lvgj-stack/stander-forward-web` |
+| [`admin/`](admin) | 管理后端：登录鉴权、用户 / 角色，代理控制面接口 | `ghcr.io/lvgj-stack/stander-forward/admin` |
+| [`web/`](web) | Web 控制台 | `ghcr.io/lvgj-stack/stander-forward/web` |
 | [`deploy/k8s/`](deploy/k8s) | Kubernetes 部署清单与说明 | — |
 
 ## 本地开发

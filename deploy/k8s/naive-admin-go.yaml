@@ -15,7 +15,7 @@ spec:
       imagePullSecrets: [{ name: ghcr }]
       containers:
         - name: api
-          image: ghcr.io/lvgj-stack/naive-admin-go:latest
+          image: ghcr.io/lvgj-stack/stander-forward/admin:latest
           imagePullPolicy: Always
           ports:
             - { name: http, containerPort: 8085 }

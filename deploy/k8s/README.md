@@ -16,8 +16,8 @@ MySQL（`mysql.mysql.svc.cluster.local:3306`，专用账号 `stander_forward`，
 
 | 组件 | 镜像 | 暴露方式 |
 | --- | --- | --- |
-| stander-web | `ghcr.io/lvgj-stack/stander-forward-web` | k8s-01 hostPort **30080**，只绑定 WireGuard 内网地址 `10.200.0.1`，由宿主机 nginx 反代 |
-| naive-admin-go | `ghcr.io/lvgj-stack/naive-admin-go` | 集群内 ClusterIP 8085 |
+| stander-web | `ghcr.io/lvgj-stack/stander-forward/web` | k8s-01 hostPort **30080**，只绑定 WireGuard 内网地址 `10.200.0.1`，由宿主机 nginx 反代 |
+| naive-admin-go | `ghcr.io/lvgj-stack/stander-forward/admin` | 集群内 ClusterIP 8085 |
 | stander-controller | `ghcr.io/lvgj-stack/stander-forward` | 集群内 ClusterIP 8123 |
 | stander-gateway | `nginx:1.27-alpine` | k8s-01 hostPort **8123**（agent 注册与流量上报，沿用旧控制面端口，agent 无需改动） |
 

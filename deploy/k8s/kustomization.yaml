@@ -10,5 +10,5 @@ resources:
 # 固定版本时取消注释，把 latest 换成 sha-xxxxxxx
 # images:
 #   - { name: ghcr.io/lvgj-stack/stander-forward, newTag: sha-xxxxxxx }
-#   - { name: ghcr.io/lvgj-stack/naive-admin-go, newTag: sha-xxxxxxx }
-#   - { name: ghcr.io/lvgj-stack/stander-forward-web, newTag: sha-xxxxxxx }
+#   - { name: ghcr.io/lvgj-stack/stander-forward/admin, newTag: sha-xxxxxxx }
+#   - { name: ghcr.io/lvgj-stack/stander-forward/web, newTag: sha-xxxxxxx }
