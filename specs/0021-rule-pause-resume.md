@@ -156,10 +156,14 @@ paused tinyint(1) not null default 0 comment '已暂停（spec 0021）：agent �
 - entity / dal 生成：本地 MySQL 8.0 容器按现有 entity 建表，并把 `chains` / `nodes` / `traffic_plan` 的 `id` 调为 `bigint unsigned`、`user.id` 调为无主键的 `int null`
   与线上一致，确认基线重新生成零差异；再用 `model.Migrate` 加 `paused` 列后 `make dal`，diff 只有 `rules.paused`。
 
-待环境验证（测试环境）：
+测试环境（2026-12-08，sha-c73fae8）：控制面启动无迁移错误，`rules.paused` 已自动补列（`ListRules` 返回 `paused` 字段）。
+经 `/api/v1` 以超级管理员在 test-in 建临时直连规则（端口 29121 → stander-web），集群内访问返回 200；普通用户暂停报 `record not found`；
+暂停后 `Status=paused` 列表含该规则且 `paused: true`、`Status=running` 不含，访问 test-in:29121 连接被拒；同端口新建报「端口 29121 已被规则「verify-0021」（已暂停）占用」；
+重启 test-in agent 后仍连接被拒（注册未下发）；启动后访问 200；再次重启 agent 后仍为 200（运行中的规则照常下发）。临时规则与验证 Pod 已删除。
+测试环境 web 资源已含新接口；页面交互未在测试环境操作（已用 mock 验证）。
 
-1. 控制面升级后看日志 / 表结构，确认 `rules.paused` 已自动补列。
-2. 规则页暂停一条规则：入口节点上该端口不再监听（`ss -lntp | grep <port>`），客户端连接被拒；规则列表显示「已暂停」。
-3. 重启该节点 agent：端口仍不监听（注册未下发）。
-4. 启动该规则：端口恢复监听，转发正常，流量统计继续累计到同一条规则。
-5. 暂停期间在同节点用同端口新建规则：提示端口已被占用。
+生产（2026-12-08，控制面与 web 升级到 sha-c73fae8）：`kubectl diff` 只有两个镜像标签变化；滚动完成，`GetVersion` 为 sha-c73fae8，启动无迁移错误；
+`ListRules` 共 16 条，`Status=running` 16 条、`Status=paused` 0 条（补列默认值正确，行为与升级前一致）；9 个 agent 的 WebSocket 重连，`/api/v1/data` 上报返回 200；
+web 资源含新接口。唯一一条 500 是某个 agent 用已删除节点的密钥调 `RegisterNode`（按 key 查节点不存在），与本次改动无关。只做了只读检查，未在生产暂停任何规则。
+
+生产待人工验证：在规则页暂停一条不影响业务的规则，确认入口节点上该端口停止监听（`ss -lntp | grep <port>`）、列表显示「已暂停」；再启动，确认转发恢复、流量继续累计到同一条规则。
