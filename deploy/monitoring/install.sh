@@ -52,10 +52,11 @@ SQL
   unset pw
 fi
 
-echo "==> 飞书告警转发、MySQL exporter、自定义规则和看板"
+echo "==> 飞书告警转发、MySQL exporter、公网拨测、自定义规则和看板"
 kubectl apply -k .
 kubectl -n monitoring rollout status deploy/alert-feishu --timeout=180s
 kubectl -n monitoring rollout status deploy/mysqld-exporter --timeout=180s
+kubectl -n monitoring rollout status deploy/blackbox-exporter --timeout=180s
 
 echo
 kubectl -n monitoring get pods -o wide

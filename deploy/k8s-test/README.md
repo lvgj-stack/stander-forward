@@ -1,7 +1,7 @@
 # 测试环境
 
-命名空间 `stander-forward-test`，入口 **https://sf.byte.gs:8444**（页面顶部有「测试环境」标记）。
-为 `sf-test.byte.gs` 添加指向 142.91.101.212 的 DNS 记录后，也可以用 https://sf-test.byte.gs 访问。
+命名空间 `stander-forward-test`，入口 **https://sf-test.byte.gs** 或 **https://sf.byte.gs:8444**（页面顶部有「测试环境」标记），
+都经 k8s-04 的边缘入口（`sf-test.byte.gs` 的 A 记录 2026-12-08 起指向 `103.80.19.254`，见 [`../edge`](../edge/README.md)）。
 
 ## 发布流程
 
@@ -44,8 +44,8 @@ kubectl apply -k deploy/k8s-test
 sh deploy/k8s-test/setup-agents.sh     # 创建 test-in / test-out 节点，密钥写入 Secret test-agent-keys
 ```
 
-宿主机 nginx 配置在 k8s-01 的 `/etc/nginx/conf.d/sf-test.conf`（反代到 `10.200.0.1:30081`，
-并通过 `sub_filter` 注入「测试环境」标记）。
+边缘入口的配置在 `deploy/edge/nginx/test_site.inc`（回源 Service `stander-web.stander-forward-test`，并通过 `sub_filter`
+注入「测试环境」标记）。k8s-01 上原来的宿主机 nginx 配置 `/etc/nginx/conf.d/sf-test.conf`（反代到 `10.200.0.1:30081`）保留，回滚时用。
 
 ## 常用命令
 

@@ -14,6 +14,8 @@
                    ├─ sf.byte.gs /、/api/          → stander-web（k8s-01）→ stander-controller
                    ├─ sf.byte.gs /api/v1/{node,data,agent/ws}、:8123 → stander-gateway（白名单）→ stander-controller
                    ├─ sf-test.byte.gs、sf.byte.gs:8444 → 测试环境 stander-web（加「测试环境」标记）
+                   ├─ grafana.byte.gs               → 监控看板 monitoring/kps-grafana（Grafana 自带登录，见 deploy/monitoring）
+                   ├─ cliproxy.byte.gs              → AI 代理 cliproxy/cliproxy（Pod 在 k8s-01；清单在 csqaq-rent 仓库 deploy/k8s-cliproxy）
                    └─ :80                           → 308 跳转 HTTPS
                        回源经 WireGuard（wg0）+ flannel，走集群 Service
 ```
@@ -99,6 +101,10 @@ curl -s -o /dev/null -w '%{http_code}\n' --connect-to sf.byte.gs:8123:103.80.19.
 
 ## 切换 DNS 与回滚
 
+**已于 2026-12-08 13:54 UTC 切换**：`sf.byte.gs` 从 `142.91.101.212` 改为 `103.80.19.254`，并新建 `sf-test.byte.gs` → `103.80.19.254`
+（都是仅 DNS、TTL 300）。14:11 UTC 把 `cliproxy.byte.gs` 也切到 `103.80.19.254`（回滚同样改回 `142.91.101.212`，
+k8s-01 上的 `/etc/nginx/conf.d/cliproxy.conf` 保留）。`file.byte.gs` 仍指向 k8s-01。
+
 1. 提前把 `sf.byte.gs`（以及要启用的 `sf-test.byte.gs`）的 DNS TTL 调低到 60–300 秒，等旧 TTL 过期。
 2. A 记录改为 `103.80.19.254`。agent 用的也是 `sf.byte.gs`（443 或 8123），会一起切过来。
 3. **k8s-01 上的宿主机 nginx 和 stander-web / stander-gateway 的 hostPort 保持不动**：DNS 缓存未过期的客户端和 agent 照常可用。
@@ -107,5 +113,7 @@ curl -s -o /dev/null -w '%{http_code}\n' --connect-to sf.byte.gs:8123:103.80.19.
 ## 注意
 
 - `file.byte.gs`（k8s-01 本机文件列表）和 k8s-01 的 `:8787` 不经边缘，DNS 仍指向 k8s-01；大文件走「后端 → k8s-04」方向反而更慢。
+- `grafana.byte.gs` 一开始（2026-12-08）就指向 k8s-04（A 记录 `103.80.19.254`，仅 DNS、TTL 300），不经 k8s-01，也不需要切换。
+  Grafana 的 Pod 在 k8s-02（PVC 绑定），k8s-02 已启用 wg-dup。
 - k8s-04 的防火墙 / 安全组：公网只需放行 TCP 22、80、443、8123、8444 与 UDP 51820（WireGuard）；
   集群内部（kubelet 10250、node-exporter 9100 等）经 `wg0` 的 10.200.0.4 访问，不需要对公网开放。

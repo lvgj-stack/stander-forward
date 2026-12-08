@@ -7,7 +7,7 @@
 node-exporter ×N ───► │ Prometheus ──告警──► Alertmanager ──webhook──► alert-feishu ──┬──► 飞书群机器人
 (DaemonSet, :9796)    │     ▲                                                         └──► healthchecks.io（Watchdog 心跳）
 kubelet / apiserver ─►│     │ 查询                                                                   │ 心跳中断
-kube-state-metrics ──►│  Grafana（kubectl port-forward 访问）                                          ▼
+kube-state-metrics ──►│  Grafana（https://grafana.byte.gs，经 k8s-04 边缘入口）                       ▼
 coredns ────────────► └──────────────────────────────────────────────────────────────────  邮件 / 其它通知
 ```
 
@@ -15,10 +15,11 @@ coredns ────────────► └─────────�
 | --- | --- | --- | --- |
 | local-path-provisioner v0.0.38 | `local-path/`（上游清单 + patch） | `local-path-storage` | StorageClass `local-path`，只在 k8s-02 / k8s-03 的 `/opt/local-path-provisioner` 建卷 |
 | metrics-server（chart 3.14.0） | `values/metrics-server.yaml` | `kube-system` | `kubectl top`、HPA |
-| kube-prometheus-stack（chart 94.5.0，release `kps`） | `values/kube-prometheus-stack.yaml` | `monitoring` | Prometheus（保留 15 天 / 8GB，PVC 10Gi）、Alertmanager、Grafana、node-exporter、kube-state-metrics、自带看板和告警规则 |
+| kube-prometheus-stack（chart 94.5.0，release `kps`） | `values/kube-prometheus-stack.yaml` | `monitoring` | Prometheus（保留 15 天 / 8GB，PVC 10Gi）、Alertmanager、Grafana、node-exporter、kube-state-metrics、etcd 抓取、自带看板和告警规则 |
 | alert-feishu | `alert-feishu.yaml` + `alert-feishu.py` | `monitoring` | Alertmanager webhook → 飞书卡片；Watchdog → healthchecks.io |
 | mysqld_exporter v0.21.0 | `mysql/mysqld-exporter.yaml` | `monitoring` | 采集 `mysql/mysql` 的状态、连接、InnoDB、线程；Grafana 看板「MySQL」（`mysql/mysql-overview.json`） |
-| 自定义告警规则 | `rules.yaml` | `monitoring` | 生产单副本服务不可用、MySQL 宕机 / 连接数 / 慢查询、备份超时、关键命名空间容器重启 |
+| blackbox_exporter v0.29.1 | `blackbox/` | `monitoring` | 从 k8s-01 以外的节点经公网拨测 sf.byte.gs：控制台、agent 入口、管理接口必须被网关拦截、证书到期 |
+| 自定义告警规则 | `rules.yaml` | `monitoring` | 生产单副本服务不可用、公网入口 / 管理接口暴露 / 证书、MySQL 宕机 / 连接数 / 慢查询、备份超时、关键命名空间容器重启 |
 
 资源：除 node-exporter 外都用 nodeAffinity 避开 k8s-01（内存只有 6G，还承载 MySQL 和公网入口）。
 合计 requests 约 0.2 核 / 0.8G，limits 约 3G 内存。
@@ -35,11 +36,21 @@ deploy/monitoring/install.sh           # 幂等，改了 values / 规则后重�
 
 ## 访问
 
-只用 ClusterIP，不暴露到公网，通过 port-forward 访问：
+**Grafana：<https://grafana.byte.gs>**，用户名 `admin`，密码：
 
 ```bash
-kubectl -n monitoring port-forward svc/kps-grafana 3000:80              # http://localhost:3000
-kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d; echo   # 用户名 admin
+kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d; echo
+```
+
+- 链路：DNS（Cloudflare，仅 DNS 不代理）→ k8s-04 edge-nginx（443，`*.byte.gs` 证书，配置在 `deploy/edge/nginx/edge.conf`）
+  → ClusterIP `kps-grafana`。values 里 `grafana.ini` 的 `server.root_url` 设成了这个地址。
+- **只靠 Grafana 自带登录**：admin 是随机 32 位密码，同一用户 5 分钟内最多试 5 次，注册和匿名访问都关着，cookie 带 `Secure`。
+  公网可达，所以**不要新建弱密码用户**，也不要打开匿名访问或公开看板（Public dashboards）。
+- 公网入口不通时照样可以 `kubectl -n monitoring port-forward svc/kps-grafana 3000:80` 访问 <http://localhost:3000>。
+
+Prometheus 和 Alertmanager 没有认证，只用 port-forward 访问，不要暴露到公网：
+
+```bash
 kubectl -n monitoring port-forward svc/kps-prometheus 9090:9090         # http://localhost:9090/targets
 kubectl -n monitoring port-forward svc/kps-alertmanager 9093:9093       # 当前告警、静默
 kubectl top nodes; kubectl top pods -A
@@ -77,23 +88,39 @@ Grafana 里常用的看板：`Kubernetes / Compute Resources / Cluster`、`… /
 Alertmanager 每分钟经 alert-feishu 转发一次 Watchdog；Prometheus、Alertmanager、alert-feishu、集群网络任何一环断了，
 healthchecks.io 都会在 10 分钟内通过邮件（或它支持的其它渠道）通知。
 
-没有从公网拨测 `https://sf.byte.gs`、`sf.byte.gs:8123` 的外部服务（UptimeRobot 等需要付费）：集群正常但公网入口不通
-（宿主机 nginx、证书、云厂商网络）的情况目前发现不了。
+### 公网拨测（blackbox-exporter）
+
+不用 UptimeRobot 等付费服务，在集群里跑 blackbox-exporter，用 nodeAffinity 避开 k8s-01。k8s-02 / k8s-03 / k8s-04
+是不同的 VPS，探测请求从它们经公网打到 k8s-01 的公网 IP，每分钟一次（目标见 `blackbox/probes.yaml`）：
+
+| probe | 目标 | 成功条件 |
+| --- | --- | --- |
+| `sf-console` | `https://sf.byte.gs/` | 2xx，有效 HTTPS 证书 |
+| `sf-agent-entry` | `http://sf.byte.gs:8123/healthz` | 返回体为 `ok` |
+| `sf-admin-api-blocked` | 两个入口的 `POST /api/v1/node?Action=ListNodes` | 403 **且是网关的 nginx 错误页**（控制面自己的令牌校验也回 403，但内容是 JSON，说明请求已经穿过了网关） |
+
+局限：探测点离 k8s-01 很近（往返几十毫秒），只有某些地区 / 运营商访问不通的情况发现不了；整个集群挂掉时由 healthchecks.io 兜底。
+手工探测：`kubectl -n monitoring port-forward svc/blackbox-exporter 9115` 后访问
+`http://localhost:9115/probe?module=https_2xx&target=https://sf.byte.gs/&debug=true`。
 
 ## 自定义告警规则（`rules.yaml`）
 
 | 告警 | 条件 | 级别 |
 | --- | --- | --- |
 | StanderWorkloadUnavailable | `stander-forward` 里任一 Deployment 持续 3 分钟没有可用副本 | critical |
+| PublicEndpointDown | 控制台或 agent 入口经公网拨测持续 3 分钟失败 | critical |
+| AdminApiExposed | 管理接口从公网请求得到了响应，但不是网关的 403（白名单失效） | critical |
+| TLSCertificateExpiringSoon | sf.byte.gs 证书剩余不到 14 天（acme.sh 续期失败） | warning |
 | MySQLUnavailable | `mysql/mysql` 持续 3 分钟没有 Ready 副本 | critical |
 | MySQLDown | exporter 持续 2 分钟连不上 MySQL（`mysql_up != 1`） | critical |
 | MySQLConnectionsRejected | 10 分钟内有连接因 `max_connections` 打满被拒绝 | critical |
 | MySQLTooManyConnections | 连接数持续 5 分钟超过 `max_connections`（151）的 80% | warning |
 | MySQLSlowQueries | 10 分钟内出现超过 `long_query_time`（10 秒）的查询 | warning |
 | MySQLBackupStale | `mysql-backup` 超过 26 小时没有成功 | warning |
+| EtcdPeerLinkFailing | 某个 etcd 成员发往另一成员的消息持续 5 分钟有失败（控制面之间 WireGuard 链路问题） | warning |
 | ContainerRestarted | `kube-system` / `stander-forward` / `mysql` / `monitoring` 里容器 15 分钟内有重启 | warning |
 
-自带规则还会覆盖：节点内存 / 磁盘 / 时钟、Pod CrashLoop、Job 失败、PVC 快满（含 MySQL 数据卷 `mysql/data-mysql-0`）、
+自带规则还会覆盖：etcd（无 leader、成员掉线、leader 频繁切换、fsync / commit 慢、库快满等），节点内存 / 磁盘 / 时钟、Pod CrashLoop、Job 失败、PVC 快满（含 MySQL 数据卷 `mysql/data-mysql-0`）、
 apiserver 错误率、Prometheus 自身故障、exporter 抓取失败（TargetDown）等。
 临时屏蔽某条告警用 Alertmanager 页面的 Silence。
 
@@ -111,11 +138,30 @@ apiserver 错误率、Prometheus 自身故障、exporter 抓取失败（TargetDo
 - **没有采集表 / 库大小**（`info_schema.tables`、`schema_size` 需要业务库的 SELECT 权限）；磁盘占用看 PVC
   `data-mysql-0` 的使用率（看板 `Kubernetes / Persistent Volumes`）。
 
+## etcd
+
+- **抓取**：三台控制面的 etcd 静态 Pod 加了 `--listen-metrics-urls=http://127.0.0.1:2381,http://10.200.0.X:2381`，
+  即在 WireGuard 地址上多监听一份 HTTP 指标（只有 `/metrics` 和 `/health`，没有数据接口，公网不可达）。values 里的
+  `kubeEtcd.endpoints` 列出这三个 IP，chart 据此在 `kube-system` 建 Service `kps-kube-etcd`（job `kube-etcd`）。
+  宿主机侧的改动和注意事项见 [`deploy/k8s/README.md`](../k8s/README.md)「控制面高可用」。
+- **看板**：Grafana →「etcd」。`instance` 是 `10.200.0.X:2381`，对应 k8s-0X。
+- **成员 ID ↔ 节点**（告警和 `etcd_network_peer_*` 指标里的 `To` / `From` 标签）：
+
+  | 成员 ID | 节点 |
+  | --- | --- |
+  | `6e0b0a72e4d6270` | k8s-01（10.200.0.1） |
+  | `234ac1a7f4c0a75f` | k8s-02（10.200.0.2） |
+  | `97a184d9d62c0e78` | k8s-03（10.200.0.3） |
+
+  成员变化后用 `kubectl -n kube-system exec etcd-k8s-01 -- etcdctl --cacert=/etc/kubernetes/pki/etcd/ca.crt
+  --cert=/etc/kubernetes/pki/etcd/healthcheck-client.crt --key=/etc/kubernetes/pki/etcd/healthcheck-client.key member list` 重新对照。
+- **`etcd_network_peer_sent_failures_total` 平时没有数据**：这个计数器在第一次失败后才出现，没有序列是正常的。
+
 ## 已知限制
 
-- **控制面组件没监控**：kubeadm 默认 etcd（2381）、kube-scheduler（10259）、kube-controller-manager（10257）、
-  kube-proxy（10249）的 metrics 只监听 127.0.0.1，values 里已关闭对它们的抓取和规则。要开需改各节点
-  `/etc/kubernetes/manifests/*.yaml` 的绑定地址和 kube-proxy ConfigMap，再把 values 里对应的 `enabled` 打开。
+- **部分控制面组件没监控**：kube-scheduler（10259）、kube-controller-manager（10257）、kube-proxy（10249）的 metrics
+  只监听 127.0.0.1，values 里已关闭对它们的抓取和规则。要开需改各节点 `/etc/kubernetes/manifests/*.yaml` 的绑定地址和
+  kube-proxy ConfigMap，再把 values 里对应的 `enabled` 打开（etcd 已开，见上文「etcd」）。
 - **metrics-server 跳过 kubelet 证书校验**（`--kubelet-insecure-tls`）：集群没开 kubelet `serverTLSBootstrap`。
 - **数据卷绑定节点**：local-path 卷在哪台机器上，Prometheus / Alertmanager / Grafana 就只能调度到那台；该节点宕机期间
   监控不可用（集群外的 healthchecks.io 会报警）。数据丢了也只影响历史指标，重新安装即可。
@@ -127,6 +173,9 @@ apiserver 错误率、Prometheus 自身故障、exporter 抓取失败（TargetDo
 - **alert-feishu 没有鉴权**：flannel 不执行 NetworkPolicy，集群内任何 Pod 都能调用它向飞书群发消息。
 
 ## 卸载
+
+先从 `deploy/edge/nginx/edge.conf` 删掉 `upstream grafana` 和 grafana.byte.gs 的 server 并 `kubectl apply -k deploy/edge`
+（上游 Service 不存在时边缘 nginx 的 `nginx -t` 会失败、无法 reload），再在 Cloudflare 删掉 `grafana.byte.gs` 的 A 记录。
 
 ```bash
 kubectl delete -k deploy/monitoring

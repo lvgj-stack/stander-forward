@@ -13,8 +13,16 @@ x-avoid-k8s-01: &avoidK8s01
 
 # ---------- 抓取目标 ----------
 # kubeadm 默认把 etcd（2381）、scheduler（10259）、controller-manager（10257）、kube-proxy（10249）的 metrics 绑定在 127.0.0.1，
-# Prometheus 抓不到，开着只会一直报 TargetDown / XxxDown。要监控它们得改各节点的静态 Pod 清单和 kube-proxy 配置，单独做。
-kubeEtcd: { enabled: false }
+# Prometheus 抓不到，开着只会一直报 TargetDown / XxxDown。
+# etcd 已在三台控制面的 /etc/kubernetes/manifests/etcd.yaml 里改成
+#   --listen-metrics-urls=http://127.0.0.1:2381,http://10.200.0.X:2381
+# 只多监听 WireGuard 地址，公网不可达（见 ../README.md「etcd」）。新增控制面节点或 kubeadm upgrade 后要重新检查这个参数。
+# 其余三个仍未开启。
+kubeEtcd:
+  enabled: true
+  endpoints: [10.200.0.1, 10.200.0.2, 10.200.0.3]
+  service: { port: 2381, targetPort: 2381 }
+  serviceMonitor: { scheme: http }
 kubeScheduler: { enabled: false }
 kubeControllerManager: { enabled: false }
 kubeProxy: { enabled: false }
@@ -130,7 +138,19 @@ grafana:
       reporting_enabled: false
       check_for_updates: false
       check_for_plugin_updates: false
-  # 只用 ClusterIP，通过 kubectl port-forward 访问，不暴露到公网（见 ../README.md）
+    # 公网经边缘入口访问：https://grafana.byte.gs（deploy/edge，HTTPS 在 k8s-04 终结后回源 ClusterIP）。
+    # 只靠 Grafana 自己的登录保护：admin 是随机 32 位密码，同一用户 5 分钟内最多试 5 次（Grafana 默认的防爆破），
+    # 不开注册和匿名访问。不要新建弱密码用户
+    server:
+      domain: grafana.byte.gs
+      root_url: https://grafana.byte.gs/
+    security:
+      cookie_secure: true          # 浏览器把 http://localhost 视为安全上下文，port-forward 访问仍可登录
+      disable_gravatar: true
+    users:
+      allow_sign_up: false
+    auth.anonymous:
+      enabled: false
 
 # ---------- Operator / exporters ----------
 prometheusOperator:

@@ -3,9 +3,9 @@
 在集群里运行 stander 控制面（含控制台接口）和前端（命名空间 `stander-forward`），数据库使用集群内已有的
 MySQL（`mysql.mysql.svc.cluster.local:3306`，专用账号 `stander_forward`，只有 `stander` 库权限）。
 
-> **边缘入口**：公网流量改由 k8s-04（香港，`103.80.19.254`）上的 edge-nginx 承接，部署与 DNS 切换见
-> [`../edge`](../edge/README.md)。下图和「宿主机 nginx」一节是 k8s-01 上的原入口：DNS 切换期间、缓存未过期的客户端和回滚时
-> 仍会用到，保持不动。
+> **边缘入口**：公网流量由 k8s-04（香港，`103.80.19.254`）上的 edge-nginx 承接，2026-12-08 已把 `sf.byte.gs` 的 DNS 切过去
+> （部署与回滚见 [`../edge`](../edge/README.md)）。下图和「宿主机 nginx」一节是 k8s-01 上的原入口：缓存未过期的客户端、
+> 还没重连的 agent 和回滚时仍会用到，保持不动。
 
 ```
                     公网
@@ -117,6 +117,21 @@ location / {
 - **apiserver 6443**：k8s-01 的 eth0 上只允许白名单 IP 访问 6443（`/usr/local/sbin/k8s-api-allowlist.sh`，
   systemd 服务 `k8s-api-allowlist`）。新增来源 IP：编辑脚本里的 `ALLOW4`，然后 `systemctl restart k8s-api-allowlist`；
   临时也可以用 `ssh -L 6443:10.200.0.1:6443 root@142.91.101.212` 走隧道。
+- **控制面高可用（宿主机配置，不在本仓库清单里）**：k8s-01/02/03 是 kubeadm 堆叠 etcd 控制面，每台节点（含 k8s-04）
+  都有本机 haproxy `127.0.0.1:8443`（`/etc/haproxy/haproxy.cfg`），`/etc/hosts` 把 `k8s-api.internal` 指向 127.0.0.1。
+  每台 apiserver 只连本机 etcd（`--etcd-servers=https://127.0.0.1:2379`）。2026-12-08 起有以下几项：
+  - haproxy 用 HTTPS `GET /readyz` 做健康检查（3 秒一次，连续 3 次失败摘除，并断开已有连接），之前只探 TCP；
+  - 三台控制面的 kubelet 改连 `https://k8s-api.internal:8443`（`/etc/kubernetes/kubelet.conf`），之前连的是本机 apiserver；
+  - etcd 指标额外监听 WireGuard 地址（`--listen-metrics-urls=http://127.0.0.1:2381,http://10.200.0.X:2381`），供 Prometheus 抓取。
+  
+  原因：某台控制面到其它控制面的 WireGuard 链路单向不通时，它的 etcd 会失去 leader（PreVote 下不会重新选举）。本机
+  apiserver 随后 `/livez` 失败，被 kubelet SIGKILL（k8s-01 的 39 次重启主要就是这样来的）。以前 kubelet 连的就是这台
+  apiserver，所以节点也跟着 NotReady，超过 5 分钟还会驱逐 Pod。现在节点会保持 Ready，haproxy 也会把这台 apiserver 摘掉。
+  链路故障由监控的 `etcdNoLeader` / `EtcdPeerLinkFailing` 告警。改之前的文件备份在各节点的
+  `/root/manifest-backup-20261208/`。**`kubeadm upgrade`、`kubeadm join --control-plane` 后要检查这三处是否被覆盖**：
+  新控制面节点要照做一遍，并把它的 IP 加进 `deploy/monitoring/values/kube-prometheus-stack.yaml` 的 `kubeEtcd.endpoints`。
+  改 etcd 静态 Pod 时一次只改一台，等 `etcdctl endpoint health --cluster` 全绿再改下一台。如果改的是 leader，先用
+  `etcdctl move-leader` 把 leader 迁走。
 
 ## 升级到内置 gost（一次性）
 

@@ -26,7 +26,7 @@ docker build -t stander-web web
 | [`deploy/k8s/README.md`](../deploy/k8s/README.md) | 生产：部署步骤、stander-gateway、升级到内置 gost、发布 agent、回滚 |
 | [`deploy/k8s-test/README.md`](../deploy/k8s-test/README.md) | 测试环境：跟随 latest 自动更新、与生产的区别 |
 | [`deploy/mysql/README.md`](../deploy/mysql/README.md) | 数据库备份与恢复 |
-| [`deploy/monitoring/README.md`](../deploy/monitoring/README.md) | 集群监控：Prometheus / Grafana / Alertmanager、MySQL、飞书告警、集群外心跳 |
+| [`deploy/monitoring/README.md`](../deploy/monitoring/README.md) | 集群监控：Prometheus / Grafana / Alertmanager、etcd、MySQL、公网拨测、飞书告警、集群外心跳 |
 
 ## 仓库历史
 

@@ -67,8 +67,45 @@ spec:
             summary: "MySQL 备份超过 26 小时没有成功"
             description: "上次成功是 {{ $value | humanizeDuration }} 之前。查看：kubectl -n mysql get jobs；备份文件在 k8s-02 的 /var/backups/mysql。"
 
+    # blackbox-exporter（blackbox/）从 k8s-01 以外的节点经公网拨测 sf.byte.gs。exporter 自身挂掉由自带的 TargetDown 报
+    - name: public-endpoints
+      rules:
+        - alert: PublicEndpointDown
+          expr: probe_success{probe=~"sf-console|sf-agent-entry"} == 0
+          for: 3m
+          labels: { severity: critical, namespace: stander-forward }
+          annotations:
+            summary: "公网入口不可用：{{ $labels.instance }}"
+            description: "从其它节点经公网访问已持续 3 分钟失败。依次检查：curl -v {{ $labels.instance }}；k8s-04 边缘入口（kubectl -n edge logs deploy/edge-nginx）；stander-web / stander-gateway Pod；证书。"
+        # 拿到了响应（状态码 > 0）但不是网关的 403 页面：请求穿过了网关，/api/v1 可能暴露到公网。入口不通的情况由上一条报
+        - alert: AdminApiExposed
+          expr: probe_http_status_code{probe="sf-admin-api-blocked"} > 0 and probe_success{probe="sf-admin-api-blocked"} == 0
+          for: 2m
+          labels: { severity: critical, namespace: stander-forward }
+          annotations:
+            summary: "管理接口没有被网关拦截：{{ $labels.instance }}"
+            description: "POST ListNodes 返回 HTTP {{ $value }}，不是 stander-gateway 的 403 页面。立即检查 deploy/k8s/stander-gateway.yaml 的白名单和 deploy/edge/nginx/edge.conf（/api/v1/ 下的路径是否都只转给 sf_gateway）。"
+        # acme.sh 在到期前约 30 天自动续期，剩不到 14 天说明续期失败了
+        - alert: TLSCertificateExpiringSoon
+          expr: (probe_ssl_earliest_cert_expiry{probe="sf-console"} - time()) / 86400 < 14
+          for: 1h
+          labels: { severity: warning, namespace: stander-forward }
+          annotations:
+            summary: "{{ $labels.instance }} 的证书 {{ $value | humanize }} 天后过期"
+            description: "自动续期可能失败了。在 k8s-01 上：acme.sh --list；acme.sh --cron --home ~/.acme.sh 看报错。续期成功但这里没更新，说明没同步到边缘：/usr/local/sbin/sync-edge-cert.sh"
+
     - name: cluster
       rules:
+        # 控制面之间的 WireGuard 链路单向不通时，etcd 往对端发消息持续失败。PreVote 下这种非对称分区会让一个
+        # follower 长期没有 leader（自带的 etcdNoLeader 会报），它所在节点的 apiserver 随后被 liveness 杀掉。
+        # 这条比 etcdNoLeader / etcdMembersDown（20 分钟）更早提示链路问题。etcd 重启时会短暂失败，所以等 5 分钟
+        - alert: EtcdPeerLinkFailing
+          expr: sum by (instance, To) (rate(etcd_network_peer_sent_failures_total[5m])) > 0
+          for: 5m
+          labels: { severity: warning, namespace: kube-system }
+          annotations:
+            summary: "etcd {{ $labels.instance }} 发往成员 {{ $labels.To }} 的消息持续失败"
+            description: "多半是两台控制面之间的 WireGuard 链路有问题。成员 ID 对应的节点用 etcdctl member list 查（README「etcd」有对照表）。在两端执行 wg show wg0 看 latest handshake，再互相 ping 10.200.0.X。"
         # 自带的 KubePodCrashLooping 只在进入 CrashLoopBackOff 时报；偶发重启（例如 kube-apiserver 被 SIGKILL）也值得知道。
         - alert: ContainerRestarted
           expr: increase(kube_pod_container_status_restarts_total{namespace=~"kube-system|stander-forward|mysql|monitoring"}[15m]) > 0
