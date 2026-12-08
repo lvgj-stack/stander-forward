@@ -82,7 +82,8 @@ def ts(title, targets, desc="", unit="none", w=12, h=9, stack=False, fill=10, mi
             "options": {"legend": legend, "tooltip": {"mode": "multi", "sort": "desc"}}}
 
 
-def table(title, targets, rename, order, overrides=None, desc="", w=24, h=7, exclude=(), sort_by=None, no_value=None):
+def table(title, targets, rename, order, overrides=None, desc="", w=24, h=7, exclude=(), sort_by=None, no_value=None,
+          links=None):
     excl = {"Time": True}
     excl.update({k: True for k in exclude})
     p = {"type": "table", "title": title, "description": desc, "datasource": DS, "w": w, "h": h, "targets": targets,
@@ -98,6 +99,8 @@ def table(title, targets, rename, order, overrides=None, desc="", w=24, h=7, exc
         p["fieldConfig"]["defaults"]["noValue"] = no_value
     if sort_by:
         p["options"]["sortBy"] = [{"displayName": sort_by[0], "desc": sort_by[1]}]
+    if links:
+        p["links"] = links
     return p
 
 
@@ -171,6 +174,9 @@ def dashboard(uid, title, desc, panels, variables=(), time_from="now-6h", refres
 
 
 UP_DOWN = [vmap({1: ("正常", GREEN), 0: ("不可达", RED)})]
+# Grafana 告警页的 alertmanager 参数是数据源名称（集群里的 Alertmanager），不是 uid
+ALERT_LINKS = [{"title": "告警（Alertmanager）", "url": "/alerting/groups?alertmanager=Alertmanager"},
+               {"title": "静默", "url": "/alerting/silences?alertmanager=Alertmanager"}]
 
 
 # ---------------------------------------------------------------- 总览
@@ -180,7 +186,7 @@ def overview():
         row("健康状态"),
         stat("正在告警", f'count(ALERTS{{alertstate="firing", severity=~"critical|warning"}}) or vector(0)',
              "正在触发的 critical / warning 告警数（会推送到飞书）。不含 Watchdog 心跳和 info 级。明细见下方「当前告警」。",
-             th=steps((GREEN, None), (RED, 1)), mappings=[vmap({0: ("无", GREEN)})], w=4),
+             th=steps((GREEN, None), (RED, 1)), mappings=[vmap({0: ("无", GREEN)})], w=4, links=ALERT_LINKS),
         stat("节点", 'count(kube_node_info) - (sum(kube_node_status_condition{condition="Ready", status="true"}) or vector(0))',
              "未处于 Ready 的节点数（kube-state-metrics）。", unit="suffix: 个未就绪",
              th=steps((GREEN, None), (RED, 1)), mappings=[vmap({0: ("全部就绪", GREEN)})], w=4),
@@ -226,8 +232,8 @@ def overview():
               overrides=[col("级别", ("custom.cellOptions", {"type": "color-text"}),
                              ("mappings", [vmap({"critical": ("critical", RED), "warning": ("warning", ORANGE),
                                                  "info": ("info", BLUE)})]))],
-              desc="Prometheus 里正在触发的告警（含不推送的 info 级，不含 Watchdog 心跳）。告警说明和静默在 Alertmanager。",
-              h=5, no_value="当前没有告警"),
+              desc="Prometheus 里正在触发的告警（含不推送的 info 级和测试环境，不含 Watchdog 心跳）。告警详情和静默点右上角链接进 Grafana 告警页。",
+              h=5, no_value="当前没有告警", links=ALERT_LINKS),
 
         row("节点"),
         table("节点一览", [

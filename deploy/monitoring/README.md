@@ -53,7 +53,7 @@ Prometheus 和 Alertmanager 没有认证，只用 port-forward 访问，不要�
 
 ```bash
 kubectl -n monitoring port-forward svc/kps-prometheus 9090:9090         # http://localhost:9090/targets
-kubectl -n monitoring port-forward svc/kps-alertmanager 9093:9093       # 当前告警、静默
+kubectl -n monitoring port-forward svc/kps-alertmanager 9093:9093       # 当前告警、静默（日常用 Grafana 告警页即可，见「告警通知」）
 kubectl top nodes; kubectl top pods -A
 ```
 
@@ -98,8 +98,18 @@ kubectl apply -k deploy/monitoring              # sidecar 几秒内热加载，�
 
 ## 告警通知
 
-告警级别：`critical` / `warning` 推送到飞书；`info`（如 CPUThrottlingHigh）只在 Alertmanager / Grafana 里看。
-同一告警按 `alertname + namespace` 合并，未恢复时每 4 小时重复一次，恢复时再发一条绿色卡片。
+告警级别：`critical` / `warning` 推送到飞书；`info`（如 CPUThrottlingHigh）和测试环境 `stander-forward-test` 的告警
+只在 Alertmanager / Grafana 里看，不推送。同一告警按 `alertname + namespace` 合并，未恢复时每 4 小时重复一次，恢复时再发一条绿色卡片。
+`rules.yaml` 里更快的规则触发时，自带的 15 分钟版本（`KubeDeploymentReplicasMismatch` / `KubeStatefulSetReplicasMismatch` /
+`KubeNodeNotReady` / `KubeNodeUnreachable`）对同一工作负载 / 节点不再重复推送（values 的 `inhibit_rules`）。
+
+**查看和静默**：不用 port-forward，在 Grafana 里操作，右上角的 Alertmanager 要选 **Alertmanager**（集群里的那个，不是 Grafana 自带的）：
+
+- 当前告警：Alerting → Active notifications（<https://grafana.byte.gs/alerting/groups?alertmanager=Alertmanager>）；
+  总览看板「正在告警」「当前告警」右上角也有链接。
+- 静默：Alerting → Silences。飞书卡片上的「静默」按钮直接打开新建页，已按 `alertname + namespace` 预填，默认 2 小时。
+- 飞书卡片底部按钮：查看告警 / 静默（仅告警中）/ 总览；自带规则附「处理手册」链接（英文 runbook）。按钮地址来自
+  `alert-feishu.yaml` 的 `GRAFANA_URL`。
 
 ### 飞书群机器人
 
@@ -145,7 +155,9 @@ healthchecks.io 都会在 10 分钟内通过邮件（或它支持的其它渠道
 
 | 告警 | 条件 | 级别 |
 | --- | --- | --- |
-| StanderWorkloadUnavailable | `stander-forward` 里任一 Deployment 持续 3 分钟没有可用副本 | critical |
+| StanderWorkloadUnavailable | `stander-forward` 里任一 Deployment 或公网总入口 `edge/edge-nginx` 持续 3 分钟没有可用副本 | critical |
+| NodeNotReady | 节点持续 3 分钟不是 Ready（自带的 KubeNodeNotReady 要 15 分钟且只是 warning） | critical |
+| WorkloadUnavailable | 其余 Deployment / StatefulSet（监控、cliproxy、metrics-server 等，不含测试环境）持续 5 分钟一个可用副本都没有 | warning |
 | PublicEndpointDown | 控制台或 agent 入口经公网拨测持续 3 分钟失败 | critical |
 | AdminApiExposed | 管理接口从公网请求得到了响应，但不是网关的 403（白名单失效） | critical |
 | TLSCertificateExpiringSoon | sf.byte.gs 证书剩余不到 14 天（acme.sh 续期失败） | warning |
@@ -156,11 +168,19 @@ healthchecks.io 都会在 10 分钟内通过邮件（或它支持的其它渠道
 | MySQLSlowQueries | 10 分钟内出现超过 `long_query_time`（10 秒）的查询 | warning |
 | MySQLBackupStale | `mysql-backup` 超过 26 小时没有成功 | warning |
 | EtcdPeerLinkFailing | 某个 etcd 成员发往另一成员的消息持续 5 分钟有失败（控制面之间 WireGuard 链路问题） | warning |
-| ContainerRestarted | `kube-system` / `stander-forward` / `mysql` / `monitoring` 里容器 15 分钟内有重启 | warning |
+| ContainerRestarted | `kube-system` / `stander-forward` / `mysql` / `monitoring` / `edge` 里容器 15 分钟内有重启 | warning |
 
 自带规则还会覆盖：etcd（无 leader、成员掉线、leader 频繁切换、fsync / commit 慢、库快满等），节点内存 / 磁盘 / 时钟、Pod CrashLoop、Job 失败、PVC 快满（含 MySQL 数据卷 `mysql/data-mysql-0`）、
 apiserver 错误率、Prometheus 自身故障、exporter 抓取失败（TargetDown）等。
-临时屏蔽某条告警用 Alertmanager 页面的 Silence。
+临时屏蔽某条告警用 Grafana 的 Silences（见上文「查看和静默」）。
+
+改规则后先在本地校验再上线：
+
+```bash
+kubectl -n monitoring exec -i prometheus-kps-prometheus-0 -c prometheus -- promtool check rules /dev/stdin \
+  < <(sed -n '/^spec:/,$p' deploy/monitoring/rules.yaml | tail -n +2 | sed 's/^  //')
+kubectl apply -k deploy/monitoring        # Prometheus Operator 约 1 分钟内重新加载
+```
 
 ## MySQL
 

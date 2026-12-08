@@ -4,6 +4,7 @@
   FEISHU_WEBHOOK  飞书自定义机器人地址 https://open.feishu.cn/open-apis/bot/v2/hook/...，未设置时只记日志
   FEISHU_SECRET   机器人开启「签名校验」时的密钥，未开启留空
   HEARTBEAT_URL   healthchecks.io 的 ping 地址，未设置时心跳只丢弃
+  GRAFANA_URL     Grafana 地址（如 https://grafana.byte.gs），设置后卡片带「查看告警 / 静默 / 总览」按钮
 接口：POST /feishu（告警）、POST /heartbeat（Watchdog）、GET /healthz。
 发送失败返回 500，由 Alertmanager 负责重试。
 
@@ -17,6 +18,7 @@ import json
 import os
 import sys
 import time
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,10 +26,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 FEISHU_WEBHOOK = os.environ.get("FEISHU_WEBHOOK", "").strip()
 FEISHU_SECRET = os.environ.get("FEISHU_SECRET", "").strip()
 HEARTBEAT_URL = os.environ.get("HEARTBEAT_URL", "").strip()
+GRAFANA_URL = os.environ.get("GRAFANA_URL", "").strip().rstrip("/")
+# Grafana 里集群 Alertmanager 数据源的名称（kube-prometheus-stack 自动创建）；Grafana 告警页的 alertmanager 参数要填名称不是 uid
+GRAFANA_AM = "Alertmanager"
 
 CST = timezone(timedelta(hours=8))
 MAX_ALERTS = 10  # 一张卡片最多列出的告警数，其余只显示数量
-LOCATION_LABELS = ("namespace", "pod", "container", "deployment", "node", "instance", "job")
+LOCATION_LABELS = ("namespace", "pod", "container", "deployment", "statefulset", "node", "instance", "job")
 
 
 def log(*args):
@@ -76,12 +81,16 @@ def build_card(payload):
         if resolved:
             when += " → " + fmt_time(alert.get("endsAt", ""))
         lines.append(f"<font color='grey'>{when}</font>")
+        if ann.get("runbook_url"):  # 自带规则都有英文处理手册
+            lines.append(f"[处理手册]({ann['runbook_url']})")
         elements.append({"tag": "markdown", "content": "\n".join(lines)})
         elements.append({"tag": "hr"})
     if len(alerts) > MAX_ALERTS:
         elements.append({"tag": "markdown", "content": f"另有 {len(alerts) - MAX_ALERTS} 条未列出"})
     elif elements:
         elements.pop()  # 去掉最后一条分隔线
+    if GRAFANA_URL:
+        elements.append(buttons(common, firing))
 
     return {
         "msg_type": "interactive",
@@ -91,6 +100,25 @@ def build_card(payload):
             "elements": elements,
         },
     }
+
+
+def grafana_link(path, **params):
+    """params 的值是列表时生成重复参数（Grafana 静默页的 matcher=k%3Dv 可以有多个）。"""
+    query = urllib.parse.urlencode(params, doseq=True, quote_via=urllib.parse.quote)
+    return f"{GRAFANA_URL}{path}?{query}"
+
+
+def buttons(common, firing):
+    """卡片底部按钮。静默按 Alertmanager 的分组键（alertname + namespace）预填，默认 2 小时，可在页面上改。"""
+    def button(text, url, kind="default"):
+        return {"tag": "button", "text": {"tag": "plain_text", "content": text}, "type": kind, "url": url}
+
+    actions = [button("查看告警", grafana_link("/alerting/groups", alertmanager=GRAFANA_AM))]
+    if firing:
+        matchers = [f"{k}={common[k]}" for k in ("alertname", "namespace") if common.get(k)]
+        actions.append(button("静默", grafana_link("/alerting/silence/new", alertmanager=GRAFANA_AM, matcher=matchers)))
+    actions.append(button("总览", f"{GRAFANA_URL}/d/sf-overview"))
+    return {"tag": "action", "actions": actions}
 
 
 def sign_body(body, secret, ts=None):
@@ -175,6 +203,7 @@ def main():
         f"feishu={'on' if FEISHU_WEBHOOK else 'off'}",
         f"sign={'on' if FEISHU_SECRET else 'off'}",
         f"heartbeat={'on' if HEARTBEAT_URL else 'off'}",
+        f"grafana={GRAFANA_URL or 'off'}",
     )
     ThreadingHTTPServer(("", port), Handler).serve_forever()
 

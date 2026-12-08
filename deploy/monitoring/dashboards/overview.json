@@ -185,6 +185,16 @@
         "wideLayout": true,
         "showPercentChange": false
       },
+      "links": [
+        {
+          "title": "告警（Alertmanager）",
+          "url": "/alerting/groups?alertmanager=Alertmanager"
+        },
+        {
+          "title": "静默",
+          "url": "/alerting/silences?alertmanager=Alertmanager"
+        }
+      ],
       "gridPos": {
         "x": 0,
         "y": 1,
@@ -1105,7 +1115,7 @@
     {
       "type": "table",
       "title": "当前告警",
-      "description": "Prometheus 里正在触发的告警（含不推送的 info 级，不含 Watchdog 心跳）。告警说明和静默在 Alertmanager。",
+      "description": "Prometheus 里正在触发的告警（含不推送的 info 级和测试环境，不含 Watchdog 心跳）。告警详情和静默点右上角链接进 Grafana 告警页。",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1232,6 +1242,16 @@
           "fields": ""
         }
       },
+      "links": [
+        {
+          "title": "告警（Alertmanager）",
+          "url": "/alerting/groups?alertmanager=Alertmanager"
+        },
+        {
+          "title": "静默",
+          "url": "/alerting/silences?alertmanager=Alertmanager"
+        }
+      ],
       "gridPos": {
         "x": 0,
         "y": 9,

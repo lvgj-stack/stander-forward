@@ -8,15 +8,15 @@ spec:
   groups:
     - name: stander-forward
       rules:
-        # 自带的 KubeDeploymentReplicasMismatch 要 15 分钟才报；生产控制面 / 网关 / 前端都是单副本，挂了要尽快知道。
-        # 3 分钟足够跳过 Recreate 发布时的短暂空窗。
+        # 自带的 KubeDeploymentReplicasMismatch 要 15 分钟才报；生产控制面 / 网关 / 前端和公网总入口 edge-nginx（k8s-04）
+        # 都是单副本，挂了要尽快知道。3 分钟足够跳过 Recreate 发布时的短暂空窗。
         - alert: StanderWorkloadUnavailable
-          expr: kube_deployment_status_replicas_available{namespace="stander-forward"} < 1
+          expr: kube_deployment_status_replicas_available{namespace=~"stander-forward|edge"} < 1
           for: 3m
           labels: { severity: critical }
           annotations:
-            summary: "生产 {{ $labels.deployment }} 没有可用副本"
-            description: "命名空间 stander-forward 的 {{ $labels.deployment }} 已持续 3 分钟没有 Ready 的 Pod。排查：kubectl -n stander-forward describe deploy/{{ $labels.deployment }}"
+            summary: "生产 {{ $labels.namespace }}/{{ $labels.deployment }} 没有可用副本"
+            description: "已持续 3 分钟没有 Ready 的 Pod（edge-nginx 挂了控制台、agent 入口、Grafana 都不可达）。排查：kubectl -n {{ $labels.namespace }} describe deploy/{{ $labels.deployment }}"
 
     - name: mysql
       rules:
@@ -96,6 +96,30 @@ spec:
 
     - name: cluster
       rules:
+        # 自带的 KubeNodeNotReady 要 15 分钟、而且只是 warning。四台机器各有不可替代的角色（k8s-01：MySQL / 网关 / 前端 / 转发；
+        # k8s-04：公网边缘入口；k8s-02 / k8s-03：控制面和监控），任何一台失联都要尽快知道。kubelet 失联约 40 秒后变成 Unknown。
+        # 指标来自 kube-state-metrics，带的 namespace=monitoring 是抓取目标的，这里清掉，飞书卡片标题才不会误导
+        - alert: NodeNotReady
+          expr: kube_node_status_condition{condition="Ready", status="true"} == 0
+          for: 3m
+          labels: { severity: critical, namespace: "" }
+          annotations:
+            summary: "节点 {{ $labels.node }} 不是 Ready"
+            description: "已持续 3 分钟（宕机、断网或 kubelet 异常）。kubectl describe node {{ $labels.node }} 看 Conditions；ssh 上去看 systemctl status kubelet、wg show wg0。"
+        # 其余单副本工作负载（监控、cliproxy、metrics-server 等）整个不可用 5 分钟就报；stander-forward / edge / mysql 有上面更快的
+        # critical 规则，测试环境不报。与自带的 *ReplicasMismatch（15 分钟）重复的部分由 values 里的 inhibit_rules 压掉
+        - alert: WorkloadUnavailable
+          expr: |
+            (kube_deployment_status_replicas_available{namespace!~"stander-forward|stander-forward-test|edge"} == 0
+              and on (namespace, deployment) kube_deployment_spec_replicas > 0)
+            or
+            (kube_statefulset_status_replicas_ready{namespace!~"mysql|stander-forward-test"} == 0
+              and on (namespace, statefulset) kube_statefulset_replicas > 0)
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.deployment }}{{ $labels.statefulset }} 没有可用副本"
+            description: "已持续 5 分钟没有 Ready 的 Pod。kubectl -n {{ $labels.namespace }} get pods 看状态，describe 看事件。"
         # 控制面之间的 WireGuard 链路单向不通时，etcd 往对端发消息持续失败。PreVote 下这种非对称分区会让一个
         # follower 长期没有 leader（自带的 etcdNoLeader 会报），它所在节点的 apiserver 随后被 liveness 杀掉。
         # 这条比 etcdNoLeader / etcdMembersDown（20 分钟）更早提示链路问题。etcd 重启时会短暂失败，所以等 5 分钟
@@ -108,7 +132,7 @@ spec:
             description: "多半是两台控制面之间的 WireGuard 链路有问题。成员 ID 对应的节点用 etcdctl member list 查（README「etcd」有对照表）。在两端执行 wg show wg0 看 latest handshake，再互相 ping 10.200.0.X。"
         # 自带的 KubePodCrashLooping 只在进入 CrashLoopBackOff 时报；偶发重启（例如 kube-apiserver 被 SIGKILL）也值得知道。
         - alert: ContainerRestarted
-          expr: increase(kube_pod_container_status_restarts_total{namespace=~"kube-system|stander-forward|mysql|monitoring"}[15m]) > 0
+          expr: increase(kube_pod_container_status_restarts_total{namespace=~"kube-system|stander-forward|mysql|monitoring|edge"}[15m]) > 0
           labels: { severity: warning }
           annotations:
             summary: "{{ $labels.namespace }}/{{ $labels.pod }} 的容器 {{ $labels.container }} 重启了"
