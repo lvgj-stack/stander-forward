@@ -1,0 +1,81 @@
+# MySQL 监控：mysqld_exporter 连 mysql/mysql（集群内单实例），Prometheus 通过 ServiceMonitor 抓取。
+# 账号 exporter@'%' 只有 PROCESS、REPLICATION CLIENT 和 performance_schema 的 SELECT，读不到业务库数据；
+# 密码在 Secret mysqld-exporter（install.sh 首次安装时生成并在 MySQL 里建号，见 ../README.md「MySQL」）。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysqld-exporter
+  labels: { app: mysqld-exporter }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: mysqld-exporter }
+  template:
+    metadata:
+      labels: { app: mysqld-exporter }
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - { key: kubernetes.io/hostname, operator: NotIn, values: [k8s-01] }
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      containers:
+        - name: exporter
+          image: quay.io/prometheus/mysqld-exporter:v0.21.0
+          args:
+            - --mysqld.address=mysql.mysql.svc.cluster.local:3306
+            - --mysqld.username=exporter
+            - --collect.info_schema.processlist   # 线程状态（看板「Process States」用）
+          env:
+            - name: MYSQLD_EXPORTER_PASSWORD
+              valueFrom: { secretKeyRef: { name: mysqld-exporter, key: password } }
+          ports:
+            - { name: metrics, containerPort: 9104 }
+          readinessProbe:
+            httpGet: { path: /, port: metrics }
+          livenessProbe:
+            httpGet: { path: /, port: metrics }
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 10m, memory: 24Mi }
+            limits: { memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysqld-exporter
+  labels: { app: mysqld-exporter }
+spec:
+  selector: { app: mysqld-exporter }
+  ports:
+    - { name: metrics, port: 9104, targetPort: metrics }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: mysqld-exporter
+spec:
+  selector:
+    matchLabels: { app: mysqld-exporter }
+  endpoints:
+    - port: metrics
+      interval: 30s
+      scrapeTimeout: 20s
+      relabelings:
+        # instance 默认是 exporter 的 Pod IP，改成被监控的 MySQL，看板下拉框和告警里更好认
+        - targetLabel: instance
+          replacement: mysql.mysql:3306
+      metricRelabelings:
+        # 按客户端 IP 统计的连接数：Pod 每次重建 IP 都变，序列只增不减，丢掉；按用户统计的保留
+        - sourceLabels: [__name__]
+          regex: mysql_info_schema_processlist_processes_by_host
+          action: drop

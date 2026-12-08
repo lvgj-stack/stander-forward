@@ -1,0 +1,16 @@
+# metrics-server（chart metrics-server/metrics-server 3.14.0），装在 kube-system。提供 kubectl top 和 HPA 用的资源指标。
+args:
+  # kubeadm 默认 kubelet 用自签的 serving 证书（集群没开 serverTLSBootstrap），不跳过校验会抓取失败。
+  # 想去掉这个参数：所有节点 kubelet 配置加 serverTLSBootstrap: true，再批准 kubelet-serving CSR。
+  - --kubelet-insecure-tls
+
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - { key: kubernetes.io/hostname, operator: NotIn, values: [k8s-01] }
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 256Mi }

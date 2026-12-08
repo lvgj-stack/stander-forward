@@ -1,0 +1,20 @@
+# 监控里不走 Helm 的部分：飞书告警转发器 + 自定义告警规则。依赖 kube-prometheus-stack 装好的 CRD，由 install.sh 最后一步 apply。
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - namespace.yaml
+  - alert-feishu.yaml
+  - rules.yaml
+  - mysql/mysqld-exporter.yaml
+configMapGenerator:
+  # 名字带内容哈希，脚本改了 Deployment 会自动滚动
+  - name: alert-feishu-script
+    files: [alert-feishu.py]
+  # Grafana 看板「MySQL」：mysqld_exporter v0.21.0 自带的 mysqld-mixin/dashboards/mysql-overview.json 原样文件。
+  # Grafana 的 sidecar 按 grafana_dashboard=1 标签自动加载；名字不加哈希，避免旧 ConfigMap 残留成重复看板
+  - name: grafana-dashboard-mysql
+    files: [mysql/mysql-overview.json]
+    options:
+      disableNameSuffixHash: true
+      labels: { grafana_dashboard: "1" }

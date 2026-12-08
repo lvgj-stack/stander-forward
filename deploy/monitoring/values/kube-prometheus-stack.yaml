@@ -1,0 +1,162 @@
+# kube-prometheus-stack（chart prometheus-community/kube-prometheus-stack 94.5.0），release 名 kps，命名空间 monitoring。
+# 由 ../install.sh 安装；只改这个文件然后重新执行 install.sh 即可升级配置。
+
+fullnameOverride: kps
+
+# 除 DaemonSet（node-exporter）外，所有组件都不放到 k8s-01：它内存最小（6G），还承载 MySQL、公网入口和 hostPort 服务
+x-avoid-k8s-01: &avoidK8s01
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - { key: kubernetes.io/hostname, operator: NotIn, values: [k8s-01] }
+
+# ---------- 抓取目标 ----------
+# kubeadm 默认把 etcd（2381）、scheduler（10259）、controller-manager（10257）、kube-proxy（10249）的 metrics 绑定在 127.0.0.1，
+# Prometheus 抓不到，开着只会一直报 TargetDown / XxxDown。要监控它们得改各节点的静态 Pod 清单和 kube-proxy 配置，单独做。
+kubeEtcd: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeProxy: { enabled: false }
+
+# ---------- 告警规则 ----------
+defaultRules:
+  create: true
+
+# ---------- Prometheus ----------
+prometheus:
+  prometheusSpec:
+    # 不要求 ServiceMonitor / PodMonitor / PrometheusRule 带 release 标签，任意命名空间里的都会被选中（P1 给控制面加 /metrics 时直接建 ServiceMonitor）
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+    retention: 15d
+    retentionSize: 8GB
+    affinity: *avoidK8s01
+    resources:
+      requests: { cpu: 100m, memory: 384Mi }
+      limits: { memory: 1536Mi }
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: local-path
+          accessModes: [ReadWriteOnce]
+          resources: { requests: { storage: 10Gi } }
+
+# ---------- Alertmanager ----------
+alertmanager:
+  alertmanagerSpec:
+    affinity: *avoidK8s01
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 128Mi }
+    storage:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: local-path
+          accessModes: [ReadWriteOnce]
+          resources: { requests: { storage: 1Gi } }
+  # 通知都发给同命名空间的 alert-feishu（../alert-feishu.py）：/feishu 转成飞书卡片，/heartbeat 转发 Watchdog 心跳到 healthchecks.io。
+  # 飞书 webhook 和 healthchecks 地址都在 Secret alert-feishu 里，这里不放密钥。
+  config:
+    global:
+      resolve_timeout: 5m
+    inhibit_rules:   # 与 chart 默认相同：同一告警 critical 压制 warning / info，warning 压制 info
+      - source_matchers: ['severity = critical']
+        target_matchers: ['severity =~ warning|info']
+        equal: [namespace, alertname]
+      - source_matchers: ['severity = warning']
+        target_matchers: ['severity = info']
+        equal: [namespace, alertname]
+      - source_matchers: ['alertname = InfoInhibitor']
+        target_matchers: ['severity = info']
+        equal: [namespace]
+      - target_matchers: ['alertname = InfoInhibitor']
+    route:
+      group_by: [alertname, namespace]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+      receiver: feishu
+      routes:
+        # Watchdog 永远在 firing：每分钟发一次心跳，healthchecks.io 收不到就说明告警链路（Prometheus / Alertmanager / 集群）断了
+        - receiver: heartbeat
+          matchers: ['alertname = Watchdog']
+          group_wait: 0s
+          group_interval: 1m
+          repeat_interval: 1m
+        - receiver: 'null'
+          matchers: ['alertname = InfoInhibitor']
+        # info 级（如 CPUThrottlingHigh）只在 Alertmanager / Grafana 里看，不推送
+        - receiver: 'null'
+          matchers: ['severity = info']
+    receivers:
+      - name: 'null'
+      - name: feishu
+        webhook_configs:
+          - url: http://alert-feishu.monitoring.svc:8080/feishu
+            send_resolved: true
+            max_alerts: 20
+      - name: heartbeat
+        webhook_configs:
+          - url: http://alert-feishu.monitoring.svc:8080/heartbeat
+            send_resolved: false
+    templates:
+      - /etc/alertmanager/config/*.tmpl
+
+# ---------- Grafana ----------
+grafana:
+  affinity: *avoidK8s01
+  # 管理员账号密码在 Secret grafana-admin（install.sh 首次安装时随机生成）
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  defaultDashboardsTimezone: browser
+  deploymentStrategy: { type: Recreate }   # PVC 是 RWO 本地卷
+  persistence:
+    enabled: true
+    type: pvc
+    storageClassName: local-path
+    accessModes: [ReadWriteOnce]
+    size: 2Gi
+  resources:
+    requests: { cpu: 20m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  grafana.ini:
+    analytics:
+      reporting_enabled: false
+      check_for_updates: false
+      check_for_plugin_updates: false
+  # 只用 ClusterIP，通过 kubectl port-forward 访问，不暴露到公网（见 ../README.md）
+
+# ---------- Operator / exporters ----------
+prometheusOperator:
+  affinity: *avoidK8s01
+  admissionWebhooks:
+    patch:
+      affinity: *avoidK8s01
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+kube-state-metrics:
+  affinity: *avoidK8s01
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+prometheus-node-exporter:
+  # 端口不用默认的 9100：k8s-01 本身也是转发节点，gost 规则占用了 9101–9103，规则端口由用户任意填写
+  # （宿主机上原来的旧 node_exporter 占 9100，已停用）。9796 是 Rancher 监控给 node-exporter 用的端口，
+  # 一般不会被转发规则选中；新增转发规则时不要用 9796。
+  # 不监听所有网卡，只绑定节点 InternalIP（WireGuard 内网 10.200.0.x），避免再往公网暴露一份
+  service:
+    port: 9796
+    targetPort: 9796
+    listenOnAllInterfaces: false
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
