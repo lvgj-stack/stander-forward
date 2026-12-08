@@ -31,6 +31,8 @@ spec:
           command: ["python3", "-u", "/app/alert-feishu.py", "8080"]
           env:
             - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
+            # 卡片按钮（查看告警 / 静默 / 总览）指向的 Grafana，不是密钥所以不放 Secret
+            - { name: GRAFANA_URL, value: "https://grafana.byte.gs" }
           envFrom:
             - secretRef: { name: alert-feishu, optional: true }
           ports:

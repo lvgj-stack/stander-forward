@@ -82,6 +82,13 @@ alertmanager:
         target_matchers: ['severity = info']
         equal: [namespace]
       - target_matchers: ['alertname = InfoInhibitor']
+      # ../rules.yaml 里更快的规则已经报了，自带的 15 分钟版本不再重复推送（同一个工作负载 / 节点才压）
+      - source_matchers: ['alertname =~ "StanderWorkloadUnavailable|WorkloadUnavailable|MySQLUnavailable"']
+        target_matchers: ['alertname =~ "KubeDeploymentReplicasMismatch|KubeStatefulSetReplicasMismatch"']
+        equal: [namespace, deployment, statefulset]
+      - source_matchers: ['alertname = NodeNotReady']
+        target_matchers: ['alertname =~ "KubeNodeNotReady|KubeNodeUnreachable"']
+        equal: [node]
     route:
       group_by: [alertname, namespace]
       group_wait: 30s
@@ -100,6 +107,9 @@ alertmanager:
         # info 级（如 CPUThrottlingHigh）只在 Alertmanager / Grafana 里看，不推送
         - receiver: 'null'
           matchers: ['severity = info']
+        # 测试环境（image-updater 偶发失败等）同样只在 Grafana 里看，不推送
+        - receiver: 'null'
+          matchers: ['namespace = stander-forward-test']
     receivers:
       - name: 'null'
       - name: feishu
