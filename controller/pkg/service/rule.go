@@ -67,16 +67,19 @@ func addRule(ctx context.Context, c *app.RequestContext, r *req.AddRuleReq) (*re
 	if r.ChainType == "" {
 		r.ChainType = string(common.TCPConnector)
 	}
+	node, err := dal.Node.WithContext(ctx).Where(dal.Node.ID.Eq(r.NodeId)).First()
+	if err != nil {
+		return nil, err
+	}
 	chain, err := dal.Chain.WithContext(ctx).Where(dal.Chain.ID.Eq(r.ChainId)).First()
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
 	if chain != nil {
+		if err := checkChainExit(ctx, node, chain); err != nil {
+			return nil, err
+		}
 		r.ChainAddr = chainAddrOf(chain)
-	}
-	node, err := dal.Node.WithContext(ctx).Where(dal.Node.ID.Eq(r.NodeId)).First()
-	if err != nil {
-		return nil, err
 	}
 	hlog.Infof("add rule, listen port: %d, raddr: %s", r.ListenPort, r.RemoteAddr)
 	if _, err := callAgent[resp.AddRuleResp](node, "rule", "AddRule", r); err != nil {
@@ -260,6 +263,9 @@ func modifyRule(ctx context.Context, _ *app.RequestContext, r *req.ModifyRuleReq
 	if r.ChainId != 0 && r.ChainId != rule.Chain.ID {
 		chain, err := dal.Chain.WithContext(ctx).Where(dal.Chain.ID.Eq(r.ChainId)).First()
 		if err != nil {
+			return nil, err
+		}
+		if err := checkChainExit(ctx, &rule.Node, chain); err != nil {
 			return nil, err
 		}
 		agentReq.ChainAddr = chainAddrOf(chain)

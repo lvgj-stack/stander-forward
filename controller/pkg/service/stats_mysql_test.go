@@ -30,12 +30,16 @@ func setupMySQL(t *testing.T) {
 	model.InitMysql(&config.Database{Username: "root", Password: "test", Addr: addr, DBName: "stander"})
 	db := model.GetDb()
 	for _, tbl := range []string{"rules", "chains", "nodes", "user_daily_traffic", "user_role_node_mappings",
-		"rule_traffic_hourly", "rule_status", "node_status", "stats_batches", "`user`", "traffic_plan"} {
+		"rule_traffic_hourly", "rule_status", "node_status", "stats_batches", "`user`", "traffic_plan",
+		"user_role_chain_mappings", "node_chain_mappings", "node_allowed_exits"} {
 		db.Exec("DROP TABLE IF EXISTS " + tbl)
 	}
 	db.Config.DisableForeignKeyConstraintWhenMigrating = true // 生成实体的关联会建出不兼容的外键，测试只要表
 	if err := db.AutoMigrate(&entity.Node{}, &entity.Chain{}, &entity.Rule{}, &entity.UserDailyTraffic{}, &entity.UserRoleNodeMapping{},
-		&entity.TrafficPlan{}, &entity.User{}); err != nil {
+		&entity.TrafficPlan{}, &entity.User{}, &entity.UserRoleChainMapping{}, &entity.NodeChainMapping{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.EnsureNodeExitTables(db); err != nil {
 		t.Fatal(err)
 	}
 	ConfigurePlanUsage(true, false)

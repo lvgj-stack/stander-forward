@@ -72,6 +72,19 @@ let groups = [
   ] },
 ]
 let seq = 100
+// 入口可选出口（spec 0020）：nodeId -> 出口节点 ID；没有键 = 不限制
+const nodeExits = new Map([[2, [4]]])
+const exitsOf = (nodeId) => (nodeExits.get(nodeId) || []).filter((id) => nodes.some((n) => n.id === id))
+const exitAllowed = (nodeId, chainId) => {
+  const set = exitsOf(nodeId)
+  const c = chains.find((x) => x.id === chainId)
+  return !c || !set.length || set.includes(c.nodeId)
+}
+const exitDenied = (nodeId, chainId) => {
+  const c = chains.find((x) => x.id === chainId)
+  const name = (id) => nodes.find((n) => n.id === id)?.nodeName ?? `#${id}`
+  return new Error(`入口「${name(nodeId)}」不能使用出口「${name(c.nodeId)}」的隧道（管理员已限制该入口的可选出口）`)
+}
 
 const withRel = {
   chain: (c) => ({ ...c, node: nodes.find((n) => n.id === c.nodeId) || {} }),
@@ -116,8 +129,25 @@ const handlers = {
     },
     AddNode: (b) => { const key = crypto.randomUUID(); nodes.unshift({ id: ++seq, nodeName: b.NodeName, nodeType: b.NodeType, rate: b.Rate, key, createdAt: iso(), updatedAt: iso(), protocol: 0, iepl: 0 }); return key },
     EditNode: (b) => { const n = nodes.find((x) => x.id === b.ID); if (b.NodeName) n.nodeName = b.NodeName; if (b.Rate !== undefined) n.rate = b.Rate; return null },
-    DeleteNode: (b) => { nodes = nodes.filter((n) => n.id !== b.ID); return b.ID },
-    ListNodeChainRelationShips: () => chains.map(withRel.chain),
+    DeleteNode: (b) => {
+      nodes = nodes.filter((n) => n.id !== b.ID)
+      nodeExits.delete(b.ID)
+      for (const [k, v] of nodeExits) nodeExits.set(k, v.filter((id) => id !== b.ID))
+      return b.ID
+    },
+    ListNodeChainRelationShips: (b) => chains.filter((c) => exitAllowed(b.NodeId, c.id)).map(withRel.chain),
+    ListNodeExits: () => [...nodeExits.keys()].filter((id) => nodes.some((n) => n.id === id)).sort((a, b) => a - b)
+      .map((id) => ({ NodeId: id, ExitNodeIds: exitsOf(id).sort((a, b) => a - b) })).filter((x) => x.ExitNodeIds.length),
+    SetNodeExits: (b) => {
+      if (!nodes.some((n) => n.id === b.NodeId)) throw new Error(`节点 ${b.NodeId} 不存在`)
+      const ids = [...new Set(b.ExitNodeIds || [])]
+      if (ids.includes(b.NodeId)) throw new Error('不能把节点自身设为出口')
+      const bad = ids.find((id) => nodes.find((n) => n.id === id)?.nodeType !== 'outbound')
+      if (bad !== undefined) throw new Error(`出口节点 ${bad} 不存在或不是出口节点`)
+      if (ids.length) nodeExits.set(b.NodeId, ids)
+      else nodeExits.delete(b.NodeId)
+      return null
+    },
   },
   chain: {
     ListChains: (b) => { const l = chains.filter((c) => (!b.Protocol || c.protocol === b.Protocol) && (!b.ChainName || c.chainName.includes(b.ChainName))).map(withRel.chain); return { pageData: page(l, b.PageNo || 1, b.PageSize || 10), total: l.length } },
@@ -148,8 +178,8 @@ const handlers = {
       }
       return { pageData: page(l, b.PageNo || 1, b.PageSize || 10).map(withRel.rule), total: l.length }
     },
-    AddRule: (b) => { rules.unshift({ id: ++seq, ruleName: b.RuleName, nodeId: b.NodeId, chainId: b.ChainId, listenPort: b.ListenPort, remoteAddr: b.RemoteAddr, traffic: 0, protocol: b.ChainType, createdAt: iso(), updatedAt: iso() }); return {} },
-    ModifyRule: (b) => { const r = rules.find((x) => x.id === b.ID); Object.assign(r, { ruleName: b.RuleName || r.ruleName, listenPort: b.ListenPort || r.listenPort, remoteAddr: b.RemoteAddr || r.remoteAddr, chainId: b.ChainId || r.chainId }); return {} },
+    AddRule: (b) => { if (!exitAllowed(b.NodeId, b.ChainId)) throw exitDenied(b.NodeId, b.ChainId); rules.unshift({ id: ++seq, ruleName: b.RuleName, nodeId: b.NodeId, chainId: b.ChainId, listenPort: b.ListenPort, remoteAddr: b.RemoteAddr, traffic: 0, protocol: b.ChainType, createdAt: iso(), updatedAt: iso() }); return {} },
+    ModifyRule: (b) => { const r = rules.find((x) => x.id === b.ID); if (b.ChainId && b.ChainId !== r.chainId && !exitAllowed(r.nodeId, b.ChainId)) throw exitDenied(r.nodeId, b.ChainId); Object.assign(r, { ruleName: b.RuleName || r.ruleName, listenPort: b.ListenPort || r.listenPort, remoteAddr: b.RemoteAddr || r.remoteAddr, chainId: b.ChainId || r.chainId }); return {} },
     DeleteRule: (b) => { rules = rules.filter((r) => r.id !== b.ID); return { RuleId: b.ID } },
     TestRule: async (b) => {
       await new Promise((r) => setTimeout(r, 900))

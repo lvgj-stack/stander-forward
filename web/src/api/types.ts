@@ -73,6 +73,12 @@ export interface StanderNode {
   agentVersion?: string
 }
 
+/** 已配置可选出口的节点（规则所在的入口）及其可选出口节点 ID；未列出的节点不限制（spec 0020） */
+export interface NodeExits {
+  NodeId: number
+  ExitNodeIds: number[]
+}
+
 export interface Chain {
   id: number
   createdAt?: string

@@ -2,7 +2,7 @@
 
 /** 前端经控制台 /stander/{group} 可调用的 action（spec 中 From == web），文档见 docs/api.md */
 export const standerActions = {
-  'node': ['ListNodes', 'AddNode', 'EditNode', 'DeleteNode', 'ListNodeChainRelationShips', 'GetNodePermissions'],
+  'node': ['ListNodes', 'AddNode', 'EditNode', 'DeleteNode', 'ListNodeChainRelationShips', 'ListNodeExits', 'SetNodeExits', 'GetNodePermissions'],
   'chain': ['ListChains', 'AddChain', 'EditChain', 'DeleteChain', 'GetChainPermissions'],
   'chain-group': ['ListChainGroups', 'AddChainGroup', 'DeleteChainGroup'],
   'rule': ['ListRules', 'AddRule', 'ModifyRule', 'DeleteRule', 'TestRule'],

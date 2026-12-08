@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/common/hlog"
@@ -82,6 +83,10 @@ func delNode(ctx context.Context, c *app.RequestContext, r *req.DelNodeReq) (*re
 	if _, err := dal.UserRoleNodeMapping.WithContext(ctx).
 		Where(dal.UserRoleNodeMapping.NodeID.Eq(int32(r.ID))).Delete(&entity.UserRoleNodeMapping{}); err != nil {
 		return nil, err
+	}
+	// 可选出口配置读取时只算未删除的出口，清理失败不影响结果，只记日志（spec 0020）
+	if err := deleteNodeExits(ctx, r.ID); err != nil {
+		hlog.Warnf("Node: DeleteNode, delete allowed exits of node %d failed: %v", r.ID, err)
 	}
 	return &resp.DelNodeResp{ID: r.ID}, nil
 }
@@ -231,10 +236,16 @@ func listNodeChainRelationShips(ctx context.Context, c *app.RequestContext, r *r
 
 	chains, err := dal.Chain.WithContext(ctx).
 		Where(dal.Chain.ID.In(availableChainIds...), dal.Chain.ID.In(nodeChainIds...)).
-		Or(dal.Chain.ID.In(ownChainIds...)).Find()
+		Or(dal.Chain.ID.In(ownChainIds...)).Preload(dal.Chain.Node).Find()
 	if err != nil {
 		return nil, err
 	}
+	// 管理员限制了该节点的可选出口时，只保留落在这些出口上的中转链（spec 0020）
+	exits, err := allowedExits(ctx, r.NodeId)
+	if err != nil {
+		return nil, err
+	}
+	chains = slices.DeleteFunc(chains, func(c *entity.Chain) bool { return !exitAllowed(exits, c.NodeID) })
 	return &resp.ListNodeChainRelationShipsResp{Chains: chains}, nil
 }
 

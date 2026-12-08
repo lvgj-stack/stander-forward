@@ -20,8 +20,10 @@
 | node | [ListNodes](#listnodes-controller) | web → controller | `{pageData: Result.Nodes, total: Result.TotalCount}` | 分页查询当前用户可见的节点；Scene=AddChainScene 时只返回自己创建的节点，PageNo=-1 返回全部。 |
 | node | [AddNode](#addnode-controller) | web → controller | `Result.Key` | 新建节点，返回 agent 注册用的节点 key；超级管理员按角色授权，其余用户按本人授权。 |
 | node | [EditNode](#editnode-controller) | web → controller | `null` | 修改节点名称与流量倍率（需要节点权限）。 |
-| node | [DeleteNode](#deletenode-controller) | web → controller | `Result.ID` | 删除节点及其授权关系（需要节点权限）。 |
-| node | [ListNodeChainRelationShips](#listnodechainrelationships-controller) | web → controller | `Result.Chains` | 列出某个入口节点可用的中转链；IEPL 节点返回空。 |
+| node | [DeleteNode](#deletenode-controller) | web → controller | `Result.ID` | 删除节点及其授权关系与可选出口配置（作为入口和作为出口，需要节点权限）。 |
+| node | [ListNodeChainRelationShips](#listnodechainrelationships-controller) | web → controller | `Result.Chains` | 列出某个入口节点可用的中转链；IEPL 节点返回空；节点配置了可选出口（SetNodeExits）时只返回落在这些出口上的中转链。 |
+| node | [ListNodeExits](#listnodeexits-controller) | web → controller | `Result.Nodes` | 列出已配置可选出口的节点及其可选出口节点 ID（仅超级管理员）；未列出的节点不限制，可选全部出口。已删除的节点 / 出口不返回。 |
+| node | [SetNodeExits](#setnodeexits-controller) | web → controller | `null` | 设置节点上的规则可以使用哪些出口节点的中转链（仅超级管理员）：ExitNodeIds 整体替换，为空表示不限制；出口须为其它出口节点（nodeType=outbound）。只影响之后的新建规则 / 改中转链，已有规则不变。 |
 | node | [GetNodePermissions](#getnodepermissions-controller) | web → controller | `Result` | 返回当前用户有权限的节点 ID 列表。 |
 | node | [RegisterNode](#registernode-controller) | agent → controller | — | agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该节点上应运行的中转链与规则，以及 relay+tls 隧道证书 RelayTLS（控制面有证书时总是返回；请求里的 WantRelayTLS 不再判断，agent 继续置 true 以兼容旧控制面）；agent 还会带 AgentVersion（可选，v1.1.0 不带），记到节点的 agentVersion。 |
 | chain | [ListChains](#listchains-controller) | web → controller | `{pageData: Result.Chains, total: Result.TotalCount}` | 分页查询当前用户可见的中转链。 |
@@ -35,8 +37,8 @@
 | chain-group | [AddChainGroup](#addchaingroup-controller) | web → controller | `Result` | 用若干中转链创建一个中转链组。 |
 | chain-group | [DeleteChainGroup](#deletechaingroup-controller) | web → controller | `Result` | 删除中转链组。 |
 | rule | [ListRules](#listrules-controller) | web → controller | `{pageData: Result.Rules, total: Result.TotalCount}` | 分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）组合筛选，零值不筛。OrderBy 为 range_traffic 时按 [From, To) 时间段内的计费流量排序（时间段规则同 stats/GetTrafficSeries，都为 0 时为最近 24 小时）。 |
-| rule | [AddRule](#addrule-controller) | web → controller | `Result` | 新建转发规则：先下发到入口节点 agent，成功后落库。 |
-| rule | [ModifyRule](#modifyrule-controller) | web → controller | `Result` | 修改转发规则；端口 / 目标 / 中转链变化时重新下发到 agent。 |
+| rule | [AddRule](#addrule-controller) | web → controller | `Result` | 新建转发规则：先下发到入口节点 agent，成功后落库；中转链所在出口不在入口的可选出口内（SetNodeExits）时拒绝。 |
+| rule | [ModifyRule](#modifyrule-controller) | web → controller | `Result` | 修改转发规则；端口 / 目标 / 中转链变化时重新下发到 agent；改中转链时，新中转链所在出口须在入口的可选出口内（SetNodeExits）。 |
 | rule | [DeleteRule](#deleterule-controller) | web → controller | `Result` | 删除转发规则；agent 不可达（connection refused）时仍删除记录。 |
 | rule | [TestRule](#testrule-controller) | web → controller | `Result` | 测试规则连通性：入口 → 中转链、出口 → 目标地址的 TCP 延迟（毫秒）。 |
 | rule | [ModifyRules](#modifyrules-controller) | internal → controller | — | 批量把规则的目标 IP 改为 RemoteIp（运维用，不校验归属）。 |
@@ -134,7 +136,7 @@
 
 `POST /api/v1/node?Action=DeleteNode` · web → controller
 
-删除节点及其授权关系（需要节点权限）。
+删除节点及其授权关系与可选出口配置（作为入口和作为出口，需要节点权限）。
 
 前端返回：`Result.ID`
 
@@ -154,7 +156,7 @@
 
 `POST /api/v1/node?Action=ListNodeChainRelationShips` · web → controller
 
-列出某个入口节点可用的中转链；IEPL 节点返回空。
+列出某个入口节点可用的中转链；IEPL 节点返回空；节点配置了可选出口（SetNodeExits）时只返回落在这些出口上的中转链。
 
 前端返回：`Result.Chains`
 
@@ -169,6 +171,41 @@
 | 字段 | 类型 | 约束 |
 | --- | --- | --- |
 | `Chains` | `[]*entity.Chain` |  |
+
+### ListNodeExits (controller)
+
+`POST /api/v1/node?Action=ListNodeExits` · web → controller
+
+列出已配置可选出口的节点及其可选出口节点 ID（仅超级管理员）；未列出的节点不限制，可选全部出口。已删除的节点 / 出口不返回。
+
+前端返回：`Result.Nodes`
+
+**请求** `req.EmptyReq`
+
+
+**响应 Result** `resp.ListNodeExitsResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Nodes` | `[]*resp.NodeExitsVO` |  |
+
+### SetNodeExits (controller)
+
+`POST /api/v1/node?Action=SetNodeExits` · web → controller
+
+设置节点上的规则可以使用哪些出口节点的中转链（仅超级管理员）：ExitNodeIds 整体替换，为空表示不限制；出口须为其它出口节点（nodeType=outbound）。只影响之后的新建规则 / 改中转链，已有规则不变。
+
+前端返回：`null`
+
+**请求** `req.SetNodeExitsReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `NodeId` | `int64` | 必填 |
+| `ExitNodeIds` | `[]int64` |  |
+
+**响应 Result** `resp.EmptyResp`
+
 
 ### GetNodePermissions (controller)
 
@@ -441,7 +478,7 @@ agent：关闭 Port 上的中转监听。
 
 `POST /api/v1/rule?Action=AddRule` · web → controller
 
-新建转发规则：先下发到入口节点 agent，成功后落库。
+新建转发规则：先下发到入口节点 agent，成功后落库；中转链所在出口不在入口的可选出口内（SetNodeExits）时拒绝。
 
 前端返回：`Result`
 
@@ -469,7 +506,7 @@ agent：关闭 Port 上的中转监听。
 
 `POST /api/v1/rule?Action=ModifyRule` · web → controller
 
-修改转发规则；端口 / 目标 / 中转链变化时重新下发到 agent。
+修改转发规则；端口 / 目标 / 中转链变化时重新下发到 agent；改中转链时，新中转链所在出口须在入口的可选出口内（SetNodeExits）。
 
 前端返回：`Result`
 

@@ -13,6 +13,8 @@ func ControllerHandlers() rpc.Handlers {
 		"node/EditNode":                   rpc.H(editNode),
 		"node/DeleteNode":                 rpc.H(delNode),
 		"node/ListNodeChainRelationShips": rpc.H(listNodeChainRelationShips),
+		"node/ListNodeExits":              rpc.H(listNodeExits),
+		"node/SetNodeExits":               rpc.H(setNodeExits),
 		"node/GetNodePermissions":         rpc.H(getNodePermissions),
 		"node/RegisterNode":               rpc.H(registerNode),
 

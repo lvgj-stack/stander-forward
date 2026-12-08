@@ -1,7 +1,7 @@
 import { http, instance } from './http'
 import type {
   AdminUser, Chain, ChainGroup, ChainGroupMember, NodeRuleTraffic, NodeStatus, NodeTraffic, PageData, PlanInfo, Role, Rule, RuleStats,
-  StanderNode, StanderUser, TestRuleResult, TrafficPlan, TrafficPoint, UserDetail, NodeType,
+  StanderNode, StanderUser, TestRuleResult, TrafficPlan, TrafficPoint, UserDetail, NodeType, NodeExits,
 } from './types'
 
 export const authApi = {
@@ -48,6 +48,10 @@ export const nodeApi = {
   edit: (body: { ID: number; NodeName?: string; Rate?: number }) => http.action('node', 'EditNode', body),
   remove: (ID: number) => http.action('node', 'DeleteNode', { ID }),
   chains: (NodeId: number) => http.action<Chain[] | null>('node', 'ListNodeChainRelationShips', { NodeId }),
+  /** 入口可选出口（spec 0020，仅超级管理员）：只返回已配置的节点 */
+  exits: () => http.action<NodeExits[] | null>('node', 'ListNodeExits'),
+  /** 整体替换节点的可选出口；ExitNodeIds 为空表示不限制 */
+  setExits: (NodeId: number, ExitNodeIds: number[]) => http.action('node', 'SetNodeExits', { NodeId, ExitNodeIds }),
 }
 
 export const chainApi = {

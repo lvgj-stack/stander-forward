@@ -160,6 +160,17 @@ type ListNodeChainRelationShipsResp struct {
 	Chains []*entity.Chain
 }
 
+// NodeExitsVO 是一个节点（规则所在的入口）的可选出口节点 ID（spec 0020）。
+type NodeExitsVO struct {
+	NodeId      int64
+	ExitNodeIds []int64
+}
+
+// ListNodeExitsResp 只包含已配置可选出口的节点；未列出的节点不限制。
+type ListNodeExitsResp struct {
+	Nodes []*NodeExitsVO
+}
+
 type AddChainGroupResp struct {
 }
 

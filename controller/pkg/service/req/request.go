@@ -202,6 +202,12 @@ type ListNodeChainRelationShipsReq struct {
 	NodeId int64
 }
 
+// SetNodeExitsReq 整体替换节点（规则所在的入口）的可选出口（spec 0020）；ExitNodeIds 为空表示不限制。
+type SetNodeExitsReq struct {
+	NodeId      int64   `json:"NodeId,required"`
+	ExitNodeIds []int64 `json:"ExitNodeIds"`
+}
+
 type ListPlansReq struct {
 }
 

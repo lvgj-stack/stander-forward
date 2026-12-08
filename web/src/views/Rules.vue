@@ -201,14 +201,22 @@ const ruleNodeOptions = computed<SelectOption[]>(() =>
   ].filter((g) => g.children.length),
 )
 const selectedNode = computed(() => ruleNodes.value.find((n) => n.id === form.NodeId))
-const chainOptions = computed<SelectOption[]>(() => [
-  { label: '不使用隧道（直连目标）', value: 0, disabled: !!editing.value },
-  ...nodeChains.value
-    // 隧道落在规则所在节点上等于绕回自己，不提供（编辑时保留规则当前的隧道）
+const chainLabel = (c: Chain) =>
+  `${c.chainName} · ${c.protocol} · ${c.node?.nodeName ?? ruleNodes.value.find((n) => n.id === c.nodeId)?.nodeName ?? ''}`
+const chainOptions = computed<SelectOption[]>(() => {
+  // 隧道落在规则所在节点上等于绕回自己，不提供（编辑时保留规则当前的隧道）
+  const list = nodeChains.value
     .filter((c) => c.nodeId !== form.NodeId || c.id === editing.value?.chainId)
-    .map((c) => ({ label: `${c.chainName} · ${c.protocol} · ${c.node?.nodeName ?? ''}`, value: c.id })),
-])
-const selectedChain = computed(() => nodeChains.value.find((c) => c.id === form.ChainId))
+    .map((c) => ({ label: chainLabel(c), value: c.id }))
+  // 当前隧道可能已不在可选范围内（如管理员限制了该入口的可选出口，spec 0020）：仍显示它，不改隧道就能照常保存
+  const cur = editing.value?.chain
+  if (cur?.id && !list.some((o) => o.value === cur.id)) list.unshift({ label: `${chainLabel(cur)}（当前）`, value: cur.id })
+  return [{ label: '不使用隧道（直连目标）', value: 0, disabled: !!editing.value }, ...list]
+})
+const selectedChain = computed(() =>
+  nodeChains.value.find((c) => c.id === form.ChainId) ??
+  (form.ChainId && editing.value?.chain?.id === form.ChainId ? editing.value.chain : undefined),
+)
 
 watch(
   () => form.NodeId,

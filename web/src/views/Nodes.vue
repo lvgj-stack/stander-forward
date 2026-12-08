@@ -3,11 +3,12 @@ import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NButton, NDataTable, NIcon, NInput, NInputNumber, NModal, NForm, NFormItem, NRadioGroup, NRadioButton,
-  NPopconfirm, NSpace, NTooltip, NSpin, useMessage, type DataTableColumns, type FormInst,
+  NPopconfirm, NSelect, NSpace, NTooltip, NSpin, useMessage, type DataTableColumns, type FormInst, type SelectOption,
 } from 'naive-ui'
 import { Plus, Search, Refresh, Terminal2, Pencil, Trash, Server, ChartBar } from '@vicons/tabler'
 import { nodeApi, statsApi } from '@/api'
-import type { Chain, NodeTraffic, NodeType, StanderNode } from '@/api/types'
+import type { Chain, NodeExits, NodeTraffic, NodeType, StanderNode } from '@/api/types'
+import { useUserStore } from '@/stores/user'
 import { useNodeStatus } from '@/composables/useNodeStatus'
 import { useTable } from '@/composables/useTable'
 import { formatBytes, formatDuration, formatRate, fromNow, formatTime, nodeAddress } from '@/utils/format'
@@ -19,6 +20,7 @@ import NodeTrafficDrawer from '@/components/NodeTrafficDrawer.vue'
 const message = useMessage()
 const route = useRoute()
 const router = useRouter()
+const user = useUserStore()
 const filter = reactive({ name: '', type: '' as NodeType | '' })
 
 const { rows, loading, pagination, load, search } = useTable<StanderNode>((PageNo, PageSize) =>
@@ -72,6 +74,8 @@ function stateOf(r: StanderNode): { cls: string; text: string; tip?: string } {
 
 function refresh() {
   load()
+  chainsOf.value = {}
+  loadExits()
   if (mode.value === 'report') reconnect()
 }
 
@@ -84,12 +88,35 @@ function meter(label: string, pct: number, text: string) {
   ])
 }
 
+/* ---------- 可选出口（spec 0020，仅超级管理员） ---------- */
+// 节点（规则所在的入口）-> 可选出口节点 ID；没有键表示不限制。null 表示接口不可用（旧控制面），不显示该信息
+const exitsOf = ref<Map<number, number[]> | null>(null)
+const outboundNodes = ref<StanderNode[]>([])
+async function loadExits() {
+  if (!user.isAdmin) return
+  const [exits, outs] = await Promise.all([
+    nodeApi.exits().then((l) => l || []).catch(() => null as NodeExits[] | null),
+    nodeApi.list({ PageNo: -1, nodeType: 'outbound' }).then((r) => r.pageData || []).catch(() => [] as StanderNode[]),
+  ])
+  exitsOf.value = exits ? new Map(exits.map((e) => [e.NodeId, e.ExitNodeIds])) : null
+  outboundNodes.value = outs
+}
+const exitName = (id: number) => outboundNodes.value.find((n) => n.id === id)?.nodeName || `#${id}`
+const sameIds = (a: number[], b: number[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join()
+
 /* ---------- 新增 / 编辑 ---------- */
 const formRef = ref<FormInst | null>(null)
 const showForm = ref(false)
 const saving = ref(false)
 const editing = ref<StanderNode | null>(null)
-const form = reactive({ NodeName: '', NodeType: 'inbound' as NodeType, Rate: 1 })
+const form = reactive({ NodeName: '', NodeType: 'inbound' as NodeType, Rate: 1, ExitNodeIds: [] as number[] })
+// 可选出口只能在编辑时设置（新建时还没有节点 ID）
+const showExits = computed(() => user.isAdmin && !!editing.value && exitsOf.value !== null)
+const exitOptions = computed<SelectOption[]>(() =>
+  outboundNodes.value
+    .filter((n) => n.id !== editing.value?.id)
+    .map((n) => ({ label: n.nodeName || `#${n.id}`, value: n.id })),
+)
 
 function openCreate() {
   editing.value = null
@@ -98,7 +125,12 @@ function openCreate() {
 }
 function openEdit(n: StanderNode) {
   editing.value = n
-  Object.assign(form, { NodeName: n.nodeName || '', NodeType: n.nodeType || 'inbound', Rate: n.rate ?? 1 })
+  Object.assign(form, {
+    NodeName: n.nodeName || '',
+    NodeType: n.nodeType || 'inbound',
+    Rate: n.rate ?? 1,
+    ExitNodeIds: [...(exitsOf.value?.get(n.id) ?? [])],
+  })
   showForm.value = true
 }
 async function submit() {
@@ -106,7 +138,13 @@ async function submit() {
   saving.value = true
   try {
     if (editing.value) {
-      await nodeApi.edit({ ID: editing.value.id, NodeName: form.NodeName, Rate: form.Rate })
+      const id = editing.value.id
+      await nodeApi.edit({ ID: id, NodeName: form.NodeName, Rate: form.Rate })
+      if (showExits.value && !sameIds(exitsOf.value?.get(id) ?? [], form.ExitNodeIds)) {
+        await nodeApi.setExits(id, form.ExitNodeIds)
+        delete chainsOf.value[id] // 展开行的可用隧道随之变化
+        loadExits()
+      }
       message.success('节点已更新')
       showForm.value = false
     } else {
@@ -155,9 +193,21 @@ const columns: DataTableColumns<StanderNode> = [
     renderExpand: (r) => {
       loadChains(r.id)
       const v = chainsOf.value[r.id]
-      if (!v || v === 'loading') return h(NSpin, { size: 'small' })
-      if (!v.length) return h('span', { class: 'muted' }, '该入口节点暂无可用隧道')
-      return h('div', { class: 'chips' }, [
+      const exits = exitsOf.value?.get(r.id)
+      // 超级管理员额外看到该入口的可选出口（spec 0020）
+      const exitLine = user.isAdmin && exitsOf.value
+        ? h('div', { class: 'chips exit-line' }, [
+            h('span', { class: 'muted' }, '可选出口：'),
+            exits?.length
+              ? exits.map((id) => h('span', { class: 'exit-chip' }, exitName(id)))
+              : h('span', '全部（未限制）'),
+            h(NButton, { size: 'tiny', quaternary: true, type: 'primary', onClick: () => openEdit(r) }, () => '修改'),
+          ])
+        : null
+      let chainsLine
+      if (!v || v === 'loading') chainsLine = h(NSpin, { size: 'small' })
+      else if (!v.length) chainsLine = h('span', { class: 'muted' }, '该入口节点暂无可用隧道')
+      else chainsLine = h('div', { class: 'chips' }, [
         h('span', { class: 'muted', style: 'margin-right:8px' }, '可用隧道：'),
         ...v.map((c) =>
           h('span', { class: 'chain-chip' }, [
@@ -166,6 +216,7 @@ const columns: DataTableColumns<StanderNode> = [
           ]),
         ),
       ])
+      return exitLine ? h('div', { class: 'expand-body' }, [exitLine, chainsLine]) : chainsLine
     },
   },
   {
@@ -306,6 +357,7 @@ const columns: DataTableColumns<StanderNode> = [
 
 onMounted(() => {
   load()
+  loadExits()
   if (route.query.create) openCreate()
 })
 </script>
@@ -385,6 +437,12 @@ onMounted(() => {
           </NInputNumber>
         </NFormItem>
         <div class="muted" style="font-size: 12px; margin-top: -8px">经过该节点的流量按此倍率计入用户套餐，链路上多个节点倍率累加。</div>
+        <template v-if="showExits">
+          <NFormItem label="可选出口" style="margin-top: 16px">
+            <NSelect v-model:value="form.ExitNodeIds" :options="exitOptions" multiple filterable clearable placeholder="全部出口（不限制）" />
+          </NFormItem>
+          <div class="muted" style="font-size: 12px; margin-top: -8px">该节点上的规则只能选择这些出口上的隧道；留空不限制。已有规则不受影响。</div>
+        </template>
       </NForm>
       <template #footer>
         <NSpace justify="end">
@@ -409,6 +467,8 @@ onMounted(() => {
 .type-card:hover:not(.disabled) { border-color: var(--text-3); }
 .type-card.active { border-color: var(--signal); background: var(--signal-soft); }
 :deep(.chips) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+:deep(.expand-body) { display: flex; flex-direction: column; gap: 10px; }
+:deep(.exit-chip) { font-size: 12.5px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
 :deep(.chain-chip) { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 3px 10px 3px 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
 .type-card.disabled { cursor: not-allowed; opacity: 0.6; }
 :deep(.meter) { display: grid; grid-template-columns: 30px 1fr 38px; align-items: center; gap: 8px; font-size: 12px; line-height: 1.7; }

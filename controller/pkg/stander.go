@@ -46,6 +46,10 @@ func RunController(c *config.Config) {
 		hlog.Errorf("[model] %v", err)
 	}
 	service.ConfigureNodeTraffic(schema.ExitNodeReady, schema.ExitNodeAdded)
+	if err := model.EnsureNodeExitTables(model.GetDb()); err != nil {
+		// 建表失败不阻止启动：配置 / 查看可选出口报错；没有表就没有配置，规则侧按不限制处理（spec 0020）
+		hlog.Errorf("[model] %v", err)
+	}
 	if err := relaytls.Init(context.Background(), c.RelayTLS, model.GetDb()); err != nil {
 		// 隧道证书不可用不影响控制面其它功能：不下发证书，agent 上的 TLS 规则 / 中转链不可用
 		hlog.Errorf("[relaytls] init failed, relay tls will not be provided to agents: %v", err)
