@@ -123,6 +123,13 @@ grafana:
     userKey: admin-user
     passwordKey: admin-password
   defaultDashboardsTimezone: browser
+  # 看板按 ConfigMap 的 grafana_folder 注解分文件夹：chart 自带的进「内置」，本仓库的（../kustomization.yaml）进「常用」
+  sidecar:
+    dashboards:
+      folderAnnotation: grafana_folder
+      annotations: { grafana_folder: 内置 }
+      provider:
+        foldersFromFilesStructure: true
   deploymentStrategy: { type: Recreate }   # PVC 是 RWO 本地卷
   persistence:
     enabled: true
@@ -151,6 +158,8 @@ grafana:
       allow_sign_up: false
     auth.anonymous:
       enabled: false
+    # 首页「总览」由 ../install.sh 最后一步写进组织偏好（homeDashboardUID）。不用 dashboards.default_home_dashboard_path：
+    # Grafana 启动时 sidecar 还没把看板写出来，监听目录失败，之后看板更新了首页也不会跟着变
 
 # ---------- Operator / exporters ----------
 prometheusOperator:
@@ -167,6 +176,12 @@ kube-state-metrics:
   resources:
     requests: { cpu: 10m, memory: 64Mi }
     limits: { memory: 256Mi }
+
+nodeExporter:
+  # 节点都是 Linux，不要 AIX / macOS 的看板
+  operatingSystems:
+    aix: { enabled: false }
+    darwin: { enabled: false }
 
 prometheus-node-exporter:
   # 端口不用默认的 9100：k8s-01 本身也是转发节点，gost 规则占用了 9101–9103，规则端口由用户任意填写

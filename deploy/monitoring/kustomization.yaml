@@ -15,10 +15,31 @@ configMapGenerator:
   # 名字带内容哈希，脚本改了 Deployment 会自动滚动
   - name: alert-feishu-script
     files: [alert-feishu.py]
-  # Grafana 看板「MySQL」：mysqld_exporter v0.21.0 自带的 mysqld-mixin/dashboards/mysql-overview.json 原样文件。
-  # Grafana 的 sidecar 按 grafana_dashboard=1 标签自动加载；名字不加哈希，避免旧 ConfigMap 残留成重复看板
+  # Grafana 看板：sidecar 按 grafana_dashboard=1 标签自动加载，按 grafana_folder 注解放进 Grafana 的文件夹
+  # （chart 自带看板在「内置」，见 values 的 grafana.sidecar）。名字不加哈希，避免旧 ConfigMap 残留成重复看板。
+  # 「MySQL」是 mysqld_exporter v0.21.0 自带的 mysqld-mixin/dashboards/mysql-overview.json 原样文件；
+  # 总览 / 节点详情 / 公网拨测是本仓库自己的看板（dashboards/，说明见 README「Grafana 看板」）
   - name: grafana-dashboard-mysql
     files: [mysql/mysql-overview.json]
     options:
       disableNameSuffixHash: true
       labels: { grafana_dashboard: "1" }
+      annotations: { grafana_folder: 常用 }
+  - name: grafana-dashboard-overview
+    files: [dashboards/overview.json]
+    options:
+      disableNameSuffixHash: true
+      labels: { grafana_dashboard: "1" }
+      annotations: { grafana_folder: 常用 }
+  - name: grafana-dashboard-node
+    files: [dashboards/node.json]
+    options:
+      disableNameSuffixHash: true
+      labels: { grafana_dashboard: "1" }
+      annotations: { grafana_folder: 常用 }
+  - name: grafana-dashboard-probes
+    files: [dashboards/probes.json]
+    options:
+      disableNameSuffixHash: true
+      labels: { grafana_dashboard: "1" }
+      annotations: { grafana_folder: 常用 }

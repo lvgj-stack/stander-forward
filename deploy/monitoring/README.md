@@ -20,6 +20,7 @@ coredns ────────────► └─────────�
 | mysqld_exporter v0.21.0 | `mysql/mysqld-exporter.yaml` | `monitoring` | 采集 `mysql/mysql` 的状态、连接、InnoDB、线程；Grafana 看板「MySQL」（`mysql/mysql-overview.json`） |
 | blackbox_exporter v0.29.1 | `blackbox/` | `monitoring` | 从 k8s-01 以外的节点经公网拨测 sf.byte.gs：控制台、agent 入口、管理接口必须被网关拦截、证书到期 |
 | 自定义告警规则 | `rules.yaml` | `monitoring` | 生产单副本服务不可用、公网入口 / 管理接口暴露 / 证书、MySQL 宕机 / 连接数 / 慢查询、备份超时、关键命名空间容器重启 |
+| 自定义看板 | `dashboards/`（`gen.py` 生成） | `monitoring` | 总览（首页）、节点详情、公网拨测，见下文「Grafana 看板」 |
 
 资源：除 node-exporter 外都用 nodeAffinity 避开 k8s-01（内存只有 6G，还承载 MySQL 和公网入口）。
 合计 requests 约 0.2 核 / 0.8G，limits 约 3G 内存。
@@ -56,7 +57,44 @@ kubectl -n monitoring port-forward svc/kps-alertmanager 9093:9093       # 当前
 kubectl top nodes; kubectl top pods -A
 ```
 
-Grafana 里常用的看板：`Kubernetes / Compute Resources / Cluster`、`… / Namespace (Pods)`、`Node Exporter / Nodes`、`Kubernetes / Persistent Volumes`。
+## Grafana 看板
+
+登录后首页就是「总览」。看板分两个文件夹：
+
+| 文件夹 | 看板 | 来源 |
+| --- | --- | --- |
+| **常用** | 总览、节点详情、公网拨测 | 本仓库 `dashboards/*.json`（`dashboards/gen.py` 生成） |
+| | MySQL | mysqld_exporter 上游原样 JSON（`mysql/mysql-overview.json`，见下文「MySQL」） |
+| **内置** | Kubernetes / Compute Resources / …、Node Exporter / …、etcd、CoreDNS、Prometheus、Alertmanager 等 | kube-prometheus-stack chart 自带 |
+
+- **总览**（`/d/sf-overview`）：第一屏回答「现在有没有问题」——正在告警数、节点、生产服务、MySQL、etcd、公网入口 / 管理接口拦截、
+  7 天可用率、证书、上次备份、24 小时容器重启和当前告警列表；往下是节点一览（点节点名进「节点详情」）、各节点 CPU / 内存 / 负载、
+  公网网卡流量，以及按命名空间看 Pod（顶部「命名空间」变量，默认 `stander-forward`）。
+- **节点详情**（`/d/sf-node`）：单节点的 CPU（按模式，含 steal / softirq）、负载、PSI、内存、网卡流量 / 包速率、TCP 连接、
+  conntrack、丢包 / 重传、磁盘、文件描述符、时钟偏移。转发节点重点看网卡、softirq、conntrack 和重传。
+- **公网拨测**（`/d/sf-probes`）：各拨测当前状态、1 小时 / 1 天 / 7 天可用率、拨测时间线、总耗时、HTTP 各阶段耗时、状态码、证书剩余天数。
+- 内置看板里常用的：`Kubernetes / Compute Resources / Namespace (Pods)`、`… / Cluster`、`Kubernetes / Persistent Volumes`、`etcd`。
+
+口径和注意事项：
+
+- **CPU 使用率 = 忙碌时间（user / system / softirq 等，不含 idle / iowait / steal）÷ 核数**。不用「1 − 空闲」：k8s-01 这台 VPS
+  的 steal 统计偏高，各模式加起来超过核数，「1 − idle − iowait − steal」会算出负数。它的 steal 读数（约 13%）也只看趋势。
+- **公网流量**按物理网卡（`eth*` / `ens*`）统计；`wg0` 是节点间 WireGuard 内网，只在「节点详情」里显示。
+- 节点名来自 `node_uname_info`（node-exporter 的 `instance` 是 `10.200.0.X:9796`），查询里用 `group_left (nodename)` 关联。
+
+**修改看板**：看板由 sidecar 按 ConfigMap 加载（`provider.allowUiUpdates: false`），在 Grafana 里改了保存不了，只能「另存为」副本试验。
+正式修改改 `dashboards/gen.py`，然后：
+
+```bash
+python3 deploy/monitoring/dashboards/gen.py     # 重新生成 overview.json / node.json / probes.json，不要手改 JSON
+kubectl apply -k deploy/monitoring              # sidecar 几秒内热加载，不用重启 Grafana
+```
+
+新增看板：在 `kustomization.yaml` 的 `configMapGenerator` 里照现有条目加一项（`grafana_dashboard: "1"` 标签 + `grafana_folder` 注解）。
+
+**首页**：`install.sh` 最后一步把组织偏好的 `homeDashboardUID` 设成 `sf-overview`（存在 Grafana 的 PVC 里，重装后重跑脚本即可）。
+没有用 `grafana.ini` 的 `dashboards.default_home_dashboard_path`：Grafana 启动时 sidecar 还没把看板文件写出来，Grafana 监听目录失败，
+之后看板更新了首页也不会跟着变。
 
 ## 告警通知
 

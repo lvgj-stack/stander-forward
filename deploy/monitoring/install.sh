@@ -58,5 +58,32 @@ kubectl -n monitoring rollout status deploy/alert-feishu --timeout=180s
 kubectl -n monitoring rollout status deploy/mysqld-exporter --timeout=180s
 kubectl -n monitoring rollout status deploy/blackbox-exporter --timeout=180s
 
+echo "==> Grafana 首页设为「总览」"
+# Grafana 容器里没有 shell，借 dashboard sidecar（python，带管理员账号的环境变量）在 Pod 内调 API，密码不出集群。
+# 存在 Grafana 的数据库（PVC）里，重装或数据卷丢失后重跑本脚本即可
+kubectl -n monitoring exec -i deploy/kps-grafana -c grafana-sc-dashboard -- python - <<'PY'
+import base64, json, os, time, urllib.request
+
+auth = base64.b64encode(f"{os.environ['REQ_USERNAME']}:{os.environ['REQ_PASSWORD']}".encode()).decode()
+
+def call(method, path, body=None):
+    req = urllib.request.Request("http://localhost:3000" + path, method=method,
+                                 data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Basic " + auth, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.load(r)
+
+for _ in range(60):  # sidecar 加载看板需要几秒
+    try:
+        call("GET", "/api/dashboards/uid/sf-overview")
+        break
+    except Exception:
+        time.sleep(2)
+else:
+    raise SystemExit("Grafana 里找不到看板 sf-overview（dashboards/overview.json）")
+call("PATCH", "/api/org/preferences", {"homeDashboardUID": "sf-overview"})
+print("    homeDashboardUID =", call("GET", "/api/org/preferences").get("homeDashboardUID"))
+PY
+
 echo
 kubectl -n monitoring get pods -o wide
