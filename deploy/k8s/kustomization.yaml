@@ -9,6 +9,6 @@ resources:
 # 生产固定版本。发布新版本：先在测试环境（deploy/k8s-test）验证，再把这里改成对应的 sha-xxxxxxx 标签后 kubectl apply -k deploy/k8s
 images:
   - name: ghcr.io/lvgj-stack/stander-forward
-    newTag: sha-c786a0a
+    newTag: sha-ec19ee3
   - name: ghcr.io/lvgj-stack/stander-forward/web
-    newTag: sha-9379f76
+    newTag: sha-ec19ee3
