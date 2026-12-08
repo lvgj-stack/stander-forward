@@ -92,7 +92,10 @@ create table rules
     listen_port int              null,
     remote_addr varchar(255)     null,
     protocol    varchar(255)     null,
-    traffic     bigint default 0 not null
+    traffic     bigint default 0 not null,
+    user_id     int              null,
+    -- 已暂停（spec 0021）：agent 上不监听，注册时不下发。老库由控制面启动时 model.Migrate 自动补齐。
+    paused      tinyint(1) default 0 not null comment '已暂停：agent 上不监听，注册时不下发'
 );
 
 create table user

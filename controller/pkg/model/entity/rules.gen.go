@@ -26,6 +26,7 @@ type Rule struct {
 	Protocol   *string        `gorm:"column:protocol;type:varchar(255)" json:"protocol"`
 	Traffic    int64          `gorm:"column:traffic;type:bigint;not null;comment:消耗" json:"traffic"` // 消耗
 	UserID     *int32         `gorm:"column:user_id;type:int" json:"userId"`
+	Paused     bool           `gorm:"column:paused;type:tinyint(1);not null;comment:已暂停：agent 上不监听，注册时不下发" json:"paused"` // 已暂停：agent 上不监听，注册时不下发
 	Node       Node           `gorm:"foreignKey:ID;references:NodeID" json:"node"`
 	Chain      Chain          `gorm:"foreignKey:ID;references:ChainID" json:"chain"`
 }

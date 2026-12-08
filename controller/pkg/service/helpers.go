@@ -91,6 +91,15 @@ func agentAlreadyRemoved(err error) bool {
 	return err != nil && agentGoneRe.MatchString(err.Error())
 }
 
+// deref 返回 *p，p 为 nil 时返回零值（entity 的可空列）。
+func deref[T any](p *T) T {
+	if p == nil {
+		var zero T
+		return zero
+	}
+	return *p
+}
+
 func isDuplicate(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "Duplicate entry")
 }

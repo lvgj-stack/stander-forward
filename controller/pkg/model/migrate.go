@@ -14,6 +14,7 @@ import (
 const (
 	ColAgentVersion = "nodes.agent_version" // spec 0008
 	ColPeriodUsed   = "user.period_used"    // spec 0013
+	ColRulePaused   = "rules.paused"        // spec 0021
 )
 
 // columnMigration 是一个增量列：model 对应的表上没有 column 列时执行 ddl。
@@ -28,6 +29,8 @@ var columnMigrations = []columnMigration{
 	{ColAgentVersion, &entity.Node{}, "agent_version", "ALTER TABLE nodes ADD COLUMN agent_version VARCHAR(64) NULL"},
 	{ColPeriodUsed, &entity.User{}, "period_used",
 		"ALTER TABLE `user` ADD COLUMN period_used BIGINT NOT NULL DEFAULT 0 COMMENT '当前流量周期已用计费流量（字节）'"},
+	{ColRulePaused, &entity.Rule{}, "paused",
+		"ALTER TABLE rules ADD COLUMN paused TINYINT(1) NOT NULL DEFAULT 0 COMMENT '已暂停：agent 上不监听，注册时不下发'"},
 }
 
 // erDupFieldName 是 MySQL 的 Duplicate column name 错误码。

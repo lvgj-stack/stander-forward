@@ -78,6 +78,9 @@ func Init() (*Manager, error) {
 		return nil, err
 	}
 	for _, rule := range rules {
+		if rule.Paused { // 已暂停的规则不下发（spec 0021）
+			continue
+		}
 		hlog.Infof("init rule: %v", rule)
 		wg1.Add(1)
 		node, err := dal.Q.Node.WithContext(ctx).Where(dal.Node.ID.Eq(*rule.NodeID)).First()
