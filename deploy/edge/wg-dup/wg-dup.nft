@@ -1,0 +1,18 @@
+#!/usr/sbin/nft -f
+# 发往 k8s-04（103.80.19.254）的 WireGuard 包每个多发一份。
+# 后端 → k8s-04 方向晚高峰丢包约 25%，且基本是独立随机丢包（2026-12-08 实测：单发 25.4% → 双发 5.6%，
+# 两份间隔 10ms 发也是 5.5%，说明紧挨着发即可）。对端 WireGuard 的防重放窗口会静默丢弃重复副本。
+# 只匹配本机 51820 → 103.80.19.254:51820 的 UDP，其他流量不受影响；用独立的表，不碰 kube-proxy / flannel 的规则。
+# 撤销：nft delete table ip wg_dup（或 systemctl disable --now wg-dup）
+
+# 先建再删再建：重复加载时不会叠加规则（nft 1.0.2 还没有 destroy）
+table ip wg_dup
+delete table ip wg_dup
+
+table ip wg_dup {
+    chain postrouting {
+        type filter hook postrouting priority 300; policy accept;
+        # 不指定 device：副本按路由表正常选出口和下一跳
+        ip daddr 103.80.19.254 udp sport 51820 udp dport 51820 counter dup to 103.80.19.254
+    }
+}

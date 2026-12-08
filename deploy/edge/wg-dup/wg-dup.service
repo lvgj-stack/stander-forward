@@ -1,0 +1,16 @@
+# 安装：install -m 0644 wg-dup.nft /etc/wg-dup.nft && install -m 0644 wg-dup.service /etc/systemd/system/
+#       systemctl daemon-reload && systemctl enable --now wg-dup
+# 不能用 nftables.service：它的 /etc/nftables.conf 以 flush ruleset 开头，会把 kube-proxy（iptables-nft）的规则一起清掉。
+[Unit]
+Description=Duplicate WireGuard packets to k8s-04 (lossy inbound path)
+After=network-online.target wg-quick@wg0.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/wg-dup.nft
+ExecStop=/usr/sbin/nft delete table ip wg_dup
+
+[Install]
+WantedBy=multi-user.target

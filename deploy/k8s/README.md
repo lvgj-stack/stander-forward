@@ -3,6 +3,10 @@
 在集群里运行 stander 控制面（含控制台接口）和前端（命名空间 `stander-forward`），数据库使用集群内已有的
 MySQL（`mysql.mysql.svc.cluster.local:3306`，专用账号 `stander_forward`，只有 `stander` 库权限）。
 
+> **边缘入口**：公网流量改由 k8s-04（香港，`103.80.19.254`）上的 edge-nginx 承接，部署与 DNS 切换见
+> [`../edge`](../edge/README.md)。下图和「宿主机 nginx」一节是 k8s-01 上的原入口：DNS 切换期间、缓存未过期的客户端和回滚时
+> 仍会用到，保持不动。
+
 ```
                     公网
   浏览器 ──► 宿主机 nginx (sf.byte.gs :80/:443) ──► 10.200.0.1:30080 ──► stander-web (nginx)
