@@ -60,7 +60,7 @@ let chains = [
 let rules = [
   { id: 1, ruleName: '游戏加速-东京', nodeId: 1, chainId: 1, listenPort: 30001, remoteAddr: '139.162.88.10:27015', traffic: 182.4 * GB },
   { id: 2, ruleName: 'Web 服务-香港', nodeId: 2, chainId: 2, listenPort: 30443, remoteAddr: 'hk.example.com:443', traffic: 96.2 * GB },
-  { id: 3, ruleName: 'SSH 跳板', nodeId: 1, chainId: 0, listenPort: 30022, remoteAddr: '10.0.0.8:22', traffic: 1.3 * GB },
+  { id: 3, ruleName: 'SSH 跳板', nodeId: 1, chainId: 0, listenPort: 30022, remoteAddr: '10.0.0.8:22', traffic: 1.3 * GB, paused: true },
   { id: 4, ruleName: '视频流-香港 TCP', nodeId: 2, chainId: 3, listenPort: 31080, remoteAddr: '203.0.113.50:8080', traffic: 51.7 * GB },
   { id: 5, ruleName: 'API 网关', nodeId: 1, chainId: 2, listenPort: 32000, remoteAddr: '[2001:db8::10]:8443', traffic: 12.9 * GB },
 ].map((r, i) => ({ ...r, createdAt: iso(-(15 - i * 2) * DAY), updatedAt: iso(-i * DAY), protocol: 'TLS', userId: 1 }))
@@ -169,7 +169,8 @@ const handlers = {
         (!(b.ChainId > 0) || r.chainId === b.ChainId) && (b.ChainId !== -1 || !r.chainId) &&
         (!b.ListenPort || r.listenPort === b.ListenPort) &&
         (!b.RemoteAddr || r.remoteAddr.includes(b.RemoteAddr)) &&
-        (!b.UserId || r.userId === b.UserId))
+        (!b.UserId || r.userId === b.UserId) &&
+        (!b.Status || !!r.paused === (b.Status === 'paused')))
       if (b.OrderBy === 'traffic') l = [...l].sort((x, y) => (b.Asc ? x.traffic - y.traffic : y.traffic - x.traffic))
       // 按时间段计费流量排序（spec 0018）：与 ListRuleStats 同一份数据，同流量按 ID 同向
       if (b.OrderBy === 'range_traffic') {
@@ -181,6 +182,9 @@ const handlers = {
     AddRule: (b) => { if (!exitAllowed(b.NodeId, b.ChainId)) throw exitDenied(b.NodeId, b.ChainId); rules.unshift({ id: ++seq, ruleName: b.RuleName, nodeId: b.NodeId, chainId: b.ChainId, listenPort: b.ListenPort, remoteAddr: b.RemoteAddr, traffic: 0, protocol: b.ChainType, createdAt: iso(), updatedAt: iso() }); return {} },
     ModifyRule: (b) => { const r = rules.find((x) => x.id === b.ID); if (b.ChainId && b.ChainId !== r.chainId && !exitAllowed(r.nodeId, b.ChainId)) throw exitDenied(r.nodeId, b.ChainId); Object.assign(r, { ruleName: b.RuleName || r.ruleName, listenPort: b.ListenPort || r.listenPort, remoteAddr: b.RemoteAddr || r.remoteAddr, chainId: b.ChainId || r.chainId }); return {} },
     DeleteRule: (b) => { rules = rules.filter((r) => r.id !== b.ID); return { RuleId: b.ID } },
+    // 暂停 / 启动（spec 0021）
+    PauseRule: (b) => { rules.find((x) => x.id === b.ID).paused = true; return {} },
+    ResumeRule: (b) => { rules.find((x) => x.id === b.ID).paused = false; return {} },
     TestRule: async (b) => {
       await new Promise((r) => setTimeout(r, 900))
       const r = withRel.rule(rules.find((x) => x.id === b.ID))

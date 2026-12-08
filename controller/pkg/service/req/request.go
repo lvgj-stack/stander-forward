@@ -101,6 +101,8 @@ type ListRuleReq struct {
 	ListenPort int32  `json:"ListenPort,omitempty"` // 监听端口，精确匹配
 	RemoteAddr string `json:"RemoteAddr,omitempty"` // 目标地址，包含匹配
 	UserId     int32  `json:"UserId,omitempty"`     // 所属用户，仅超级管理员生效
+	// 运行状态（spec 0021）：ListRuleRunning / ListRulePaused，空为不筛。
+	Status string `json:"Status,omitempty" vd:"$==''||$=='running'||$=='paused'"`
 
 	// 按时间段流量排序（spec 0018）：仅 OrderBy 为 ListRuleOrderRangeTraffic 时生效，规则同 GetTrafficSeriesReq。
 	From int64 `json:"From,omitempty"` // 起点（Unix 秒，含），向下取整到整点；From、To 都为 0 时为最近 24 小时
@@ -109,6 +111,22 @@ type ListRuleReq struct {
 
 // ListRuleDirect 是 ListRuleReq.ChainId 的特殊值：只看直连规则。
 const ListRuleDirect int64 = -1
+
+// ListRuleReq.Status 的取值（spec 0021）。
+const (
+	ListRuleRunning = "running" // 只看运行中（未暂停）的规则
+	ListRulePaused  = "paused"  // 只看已暂停的规则
+)
+
+// PauseRuleReq 暂停规则（spec 0021）。
+type PauseRuleReq struct {
+	ID int64 `json:"ID,required"`
+}
+
+// ResumeRuleReq 启动已暂停的规则（spec 0021）。
+type ResumeRuleReq struct {
+	ID int64 `json:"ID,required"`
+}
 
 // ListRuleOrderRangeTraffic 是 ListRuleReq.OrderBy 的特殊值：按 [From, To) 时间段内的计费流量排序（spec 0018）。
 const ListRuleOrderRangeTraffic = "range_traffic"

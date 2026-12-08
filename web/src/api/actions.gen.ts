@@ -5,7 +5,7 @@ export const standerActions = {
   'node': ['ListNodes', 'AddNode', 'EditNode', 'DeleteNode', 'ListNodeChainRelationShips', 'ListNodeExits', 'SetNodeExits', 'GetNodePermissions'],
   'chain': ['ListChains', 'AddChain', 'EditChain', 'DeleteChain', 'GetChainPermissions'],
   'chain-group': ['ListChainGroups', 'AddChainGroup', 'DeleteChainGroup'],
-  'rule': ['ListRules', 'AddRule', 'ModifyRule', 'DeleteRule', 'TestRule'],
+  'rule': ['ListRules', 'AddRule', 'ModifyRule', 'DeleteRule', 'TestRule', 'PauseRule', 'ResumeRule'],
   'user': ['GetUserPlanInfo', 'ListUsers', 'EditUser'],
   'plan': ['ListPlans', 'AddPlan', 'EditPlan', 'DeletePlan'],
   'stats': ['GetTrafficSeries', 'ListRuleStats', 'ListNodeStatus', 'ListNodeTraffic', 'GetNodeTraffic'],

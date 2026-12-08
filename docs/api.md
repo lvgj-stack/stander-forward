@@ -36,11 +36,13 @@
 | chain-group | [ListChainGroups](#listchaingroups-controller) | web → controller | `{pageData: Result.ChainGroups, total: 0}` | 列出中转链组（仅超级管理员可见）。 |
 | chain-group | [AddChainGroup](#addchaingroup-controller) | web → controller | `Result` | 用若干中转链创建一个中转链组。 |
 | chain-group | [DeleteChainGroup](#deletechaingroup-controller) | web → controller | `Result` | 删除中转链组。 |
-| rule | [ListRules](#listrules-controller) | web → controller | `{pageData: Result.Rules, total: Result.TotalCount}` | 分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）组合筛选，零值不筛。OrderBy 为 range_traffic 时按 [From, To) 时间段内的计费流量排序（时间段规则同 stats/GetTrafficSeries，都为 0 时为最近 24 小时）。 |
-| rule | [AddRule](#addrule-controller) | web → controller | `Result` | 新建转发规则：先下发到入口节点 agent，成功后落库；中转链所在出口不在入口的可选出口内（SetNodeExits）时拒绝。 |
-| rule | [ModifyRule](#modifyrule-controller) | web → controller | `Result` | 修改转发规则；端口 / 目标 / 中转链变化时重新下发到 agent；改中转链时，新中转链所在出口须在入口的可选出口内（SetNodeExits）。 |
-| rule | [DeleteRule](#deleterule-controller) | web → controller | `Result` | 删除转发规则；agent 不可达（connection refused）时仍删除记录。 |
+| rule | [ListRules](#listrules-controller) | web → controller | `{pageData: Result.Rules, total: Result.TotalCount}` | 分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）、Status（running 运行中 / paused 已暂停）组合筛选，零值不筛。OrderBy 为 range_traffic 时按 [From, To) 时间段内的计费流量排序（时间段规则同 stats/GetTrafficSeries，都为 0 时为最近 24 小时）。 |
+| rule | [AddRule](#addrule-controller) | web → controller | `Result` | 新建转发规则：先下发到入口节点 agent，成功后落库；中转链所在出口不在入口的可选出口内（SetNodeExits）时拒绝；端口已被同节点其他规则（含已暂停的）占用时拒绝。 |
+| rule | [ModifyRule](#modifyrule-controller) | web → controller | `Result` | 修改转发规则；端口 / 目标 / 中转链变化时重新下发到 agent（已暂停的规则只改记录，启动时按新配置生效）；改中转链时，新中转链所在出口须在入口的可选出口内（SetNodeExits）；新端口已被同节点其他规则（含已暂停的）占用时拒绝。非超级管理员只能修改自己的规则。 |
+| rule | [DeleteRule](#deleterule-controller) | web → controller | `Result` | 删除转发规则；agent 不可达（connection refused）时仍删除记录；已暂停的规则只删记录、不下发 agent。 |
 | rule | [TestRule](#testrule-controller) | web → controller | `Result` | 测试规则连通性：入口 → 中转链、出口 → 目标地址的 TCP 延迟（毫秒）。 |
+| rule | [PauseRule](#pauserule-controller) | web → controller | `null` | 暂停转发规则（spec 0021）：下发 agent 关闭监听端口后标记为已暂停，记录与流量统计保留，agent 重新注册时不再下发；agent 不可达（connection refused）或其上已没有该服务时同样标记。已暂停时直接成功。非超级管理员只能操作自己的规则。 |
+| rule | [ResumeRule](#resumerule-controller) | web → controller | `null` | 启动已暂停的转发规则（spec 0021）：按当前配置下发 agent AddRule，成功后清除暂停标记；下发失败（端口被占用、agent 不可达等）时保持暂停并返回错误。未暂停时直接成功。非超级管理员只能操作自己的规则。 |
 | rule | [ModifyRules](#modifyrules-controller) | internal → controller | — | 批量把规则的目标 IP 改为 RemoteIp（运维用，不校验归属）。 |
 | rule | [AddRule](#addrule-agent) | controller → agent | — | agent：在 ListenPort 上启动转发，经 ChainAddr（可空）到 RemoteAddr。 |
 | rule | [ModifyRule](#modifyrule-agent) | controller → agent | — | agent：关闭 OldListenPort 后按新参数重新启动转发。 |
@@ -446,7 +448,7 @@ agent：关闭 Port 上的中转监听。
 
 `POST /api/v1/rule?Action=ListRules` · web → controller
 
-分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）组合筛选，零值不筛。OrderBy 为 range_traffic 时按 [From, To) 时间段内的计费流量排序（时间段规则同 stats/GetTrafficSeries，都为 0 时为最近 24 小时）。
+分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）、Status（running 运行中 / paused 已暂停）组合筛选，零值不筛。OrderBy 为 range_traffic 时按 [From, To) 时间段内的计费流量排序（时间段规则同 stats/GetTrafficSeries，都为 0 时为最近 24 小时）。
 
 前端返回：`{pageData: Result.Rules, total: Result.TotalCount}`
 
@@ -464,6 +466,7 @@ agent：关闭 Port 上的中转监听。
 | `ListenPort` | `int32` |  |
 | `RemoteAddr` | `string` |  |
 | `UserId` | `int32` |  |
+| `Status` | `string` | 校验 `$==''\|\|$=='running'\|\|$=='paused'` |
 | `From` | `int64` |  |
 | `To` | `int64` |  |
 
@@ -478,7 +481,7 @@ agent：关闭 Port 上的中转监听。
 
 `POST /api/v1/rule?Action=AddRule` · web → controller
 
-新建转发规则：先下发到入口节点 agent，成功后落库；中转链所在出口不在入口的可选出口内（SetNodeExits）时拒绝。
+新建转发规则：先下发到入口节点 agent，成功后落库；中转链所在出口不在入口的可选出口内（SetNodeExits）时拒绝；端口已被同节点其他规则（含已暂停的）占用时拒绝。
 
 前端返回：`Result`
 
@@ -506,7 +509,7 @@ agent：关闭 Port 上的中转监听。
 
 `POST /api/v1/rule?Action=ModifyRule` · web → controller
 
-修改转发规则；端口 / 目标 / 中转链变化时重新下发到 agent；改中转链时，新中转链所在出口须在入口的可选出口内（SetNodeExits）。
+修改转发规则；端口 / 目标 / 中转链变化时重新下发到 agent（已暂停的规则只改记录，启动时按新配置生效）；改中转链时，新中转链所在出口须在入口的可选出口内（SetNodeExits）；新端口已被同节点其他规则（含已暂停的）占用时拒绝。非超级管理员只能修改自己的规则。
 
 前端返回：`Result`
 
@@ -530,7 +533,7 @@ agent：关闭 Port 上的中转监听。
 
 `POST /api/v1/rule?Action=DeleteRule` · web → controller
 
-删除转发规则；agent 不可达（connection refused）时仍删除记录。
+删除转发规则；agent 不可达（connection refused）时仍删除记录；已暂停的规则只删记录、不下发 agent。
 
 前端返回：`Result`
 
@@ -573,6 +576,40 @@ agent：关闭 Port 上的中转监听。
 | `outboundTo` | `string` |  |
 | `outboundPing` | `int` |  |
 | `ping` | `int` |  |
+
+### PauseRule (controller)
+
+`POST /api/v1/rule?Action=PauseRule` · web → controller
+
+暂停转发规则（spec 0021）：下发 agent 关闭监听端口后标记为已暂停，记录与流量统计保留，agent 重新注册时不再下发；agent 不可达（connection refused）或其上已没有该服务时同样标记。已暂停时直接成功。非超级管理员只能操作自己的规则。
+
+前端返回：`null`
+
+**请求** `req.PauseRuleReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `ID` | `int64` | 必填 |
+
+**响应 Result** `resp.EmptyResp`
+
+
+### ResumeRule (controller)
+
+`POST /api/v1/rule?Action=ResumeRule` · web → controller
+
+启动已暂停的转发规则（spec 0021）：按当前配置下发 agent AddRule，成功后清除暂停标记；下发失败（端口被占用、agent 不可达等）时保持暂停并返回错误。未暂停时直接成功。非超级管理员只能操作自己的规则。
+
+前端返回：`null`
+
+**请求** `req.ResumeRuleReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `ID` | `int64` | 必填 |
+
+**响应 Result** `resp.EmptyResp`
+
 
 ### ModifyRules (controller)
 

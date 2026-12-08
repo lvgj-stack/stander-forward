@@ -3,11 +3,11 @@ import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   NButton, NDataTable, NDatePicker, NIcon, NInput, NInputGroup, NInputGroupLabel, NInputNumber, NModal, NForm, NFormItem, NSelect, NPopconfirm, NSpace,
-  NTooltip, NSpin, NAlert, NResult, useMessage, type DataTableColumns, type FormInst, type FormRules, type SelectOption,
+  NTag, NTooltip, NSpin, NAlert, NResult, useMessage, type DataTableColumns, type FormInst, type FormRules, type SelectOption,
 } from 'naive-ui'
-import { Plus, Search, Refresh, Pencil, Trash, Bolt, Route, FilterOff } from '@vicons/tabler'
+import { Plus, Search, Refresh, Pencil, Trash, Bolt, Route, FilterOff, PlayerPause, PlayerPlay } from '@vicons/tabler'
 import dayjs, { type Dayjs } from 'dayjs'
-import { chainApi, nodeApi, RULE_DIRECT, RULE_ORDER_RANGE_TRAFFIC, ruleApi, standerUserApi, statsApi } from '@/api'
+import { chainApi, nodeApi, RULE_DIRECT, RULE_ORDER_RANGE_TRAFFIC, ruleApi, standerUserApi, statsApi, type RuleStatus } from '@/api'
 import type { Chain, Rule, RuleStats, StanderNode, StanderUser, TestRuleResult } from '@/api/types'
 import { useUserStore } from '@/stores/user'
 import { useTable } from '@/composables/useTable'
@@ -30,8 +30,13 @@ const emptyFilter = () => ({
   port: null as number | null,
   remoteAddr: '',
   userId: null as number | null,
+  status: null as RuleStatus | null, // spec 0021
 })
 const filter = reactive(emptyFilter())
+const statusOptions: SelectOption[] = [
+  { label: '运行中', value: 'running' },
+  { label: '已暂停', value: 'paused' },
+]
 const filtered = computed(() => Object.entries(emptyFilter()).some(([k, v]) => filter[k as keyof typeof filter] !== v))
 
 /* ---------- 流量时间范围（spec 0018）：不算筛选，不影响「重置」 ---------- */
@@ -102,6 +107,7 @@ const { rows, loading, pagination, load, search } = useTable<Rule>(async (PageNo
       ListenPort: filter.port ?? undefined,
       RemoteAddr: filter.remoteAddr.trim() || undefined,
       UserId: user.isAdmin ? filter.userId ?? undefined : undefined,
+      Status: filter.status ?? undefined,
     }),
     statsApi.rules(span).catch(() => null),
   ])
@@ -295,6 +301,21 @@ async function submit() {
   }
 }
 
+/* ---------- 暂停 / 启动（spec 0021） ---------- */
+const toggling = reactive(new Set<number>()) // 正在暂停 / 启动的规则，按钮显示加载中
+async function setPaused(r: Rule, paused: boolean) {
+  toggling.add(r.id)
+  try {
+    await (paused ? ruleApi.pause(r.id) : ruleApi.resume(r.id))
+    message.success(paused ? `已暂停，端口 ${r.listenPort} 停止转发` : `已启动，端口 ${r.listenPort} 恢复转发`)
+    load()
+  } catch (e: any) {
+    message.error(e.message)
+  } finally {
+    toggling.delete(r.id)
+  }
+}
+
 async function remove(r: Rule) {
   try {
     await ruleApi.remove(r.id)
@@ -326,7 +347,10 @@ const columns: DataTableColumns<Rule> = [
     width: 210,
     render: (r) =>
       h('div', [
-        h('div', { class: 'cell-title' }, r.ruleName || `#${r.id}`),
+        h('div', { class: 'cell-title rule-title' }, [
+          h('span', { class: 'rule-name' }, r.ruleName || `#${r.id}`),
+          r.paused ? h(NTag, { size: 'tiny', type: 'warning', bordered: false }, () => '已暂停') : null,
+        ]),
         h('div', { class: 'cell-sub' }, [
           entryAddr(r)
             ? h(CopyText, { text: `${entryAddr(r)}:${r.listenPort}`, display: `${entryAddr(r)}:${r.listenPort}` })
@@ -395,6 +419,9 @@ const columns: DataTableColumns<Rule> = [
     key: 'live',
     width: 140,
     render: (r) => {
+      if (r.paused) {
+        return h('div', { class: 'live idle' }, [h('span', { class: 'status-dot off' }), h('div', { class: 'live-conns' }, '已暂停')])
+      }
       const s = ruleStats.value?.get(r.id)
       if (!s?.UpdatedAt) return h('span', { class: 'muted' }, '—')
       const conns = s.ActiveConns + s.UDPSessions
@@ -429,15 +456,28 @@ const columns: DataTableColumns<Rule> = [
   {
     title: '操作',
     key: 'actions',
-    width: 200,
+    width: 292, // 测速 / 暂停或启动 / 编辑 / 删除，内容约 266px + 单元格左右内边距
     fixed: 'right',
     render: (r) =>
       h(NSpace, { size: 4, wrap: false }, () => [
         h(NButton, { size: 'small', quaternary: true, type: 'primary', onClick: () => test(r) }, { icon: () => h(NIcon, { component: Bolt }), default: () => '测速' }),
+        r.paused
+          ? h(NButton, { size: 'small', quaternary: true, type: 'success', loading: toggling.has(r.id), onClick: () => setPaused(r, false) }, {
+              icon: () => h(NIcon, { component: PlayerPlay }),
+              default: () => '启动',
+            })
+          : h(NPopconfirm, { onPositiveClick: () => setPaused(r, true) }, {
+              trigger: () =>
+                h(NButton, { size: 'small', quaternary: true, loading: toggling.has(r.id) }, {
+                  icon: () => h(NIcon, { component: PlayerPause }),
+                  default: () => '暂停',
+                }),
+              default: () => `暂停规则「${r.ruleName}」？端口 ${r.listenPort} 将立即停止转发，配置与流量统计保留，可随时启动`,
+            }),
         h(NButton, { size: 'small', quaternary: true, onClick: () => openEdit(r) }, { icon: () => h(NIcon, { component: Pencil }), default: () => '编辑' }),
         h(NPopconfirm, { onPositiveClick: () => remove(r) }, {
           trigger: () => h(NButton, { size: 'small', quaternary: true, type: 'error' }, { icon: () => h(NIcon, { component: Trash }) }),
-          default: () => `删除规则「${r.ruleName}」？端口 ${r.listenPort} 将立即停止转发`,
+          default: () => (r.paused ? `删除已暂停的规则「${r.ruleName}」？` : `删除规则「${r.ruleName}」？端口 ${r.listenPort} 将立即停止转发`),
         }),
       ]),
   },
@@ -475,6 +515,7 @@ onMounted(() => {
           />
           <NInput v-model:value="filter.remoteAddr" placeholder="目标地址" clearable class="f-text mono" @keyup.enter="search" @clear="search" />
           <NSelect v-if="user.isAdmin" v-model:value="filter.userId" :options="userFilterOptions" placeholder="所属用户" filterable clearable class="f-select" @update:value="search" />
+          <NSelect v-model:value="filter.status" :options="statusOptions" placeholder="状态" clearable class="f-status" @update:value="search" />
           <NInputGroup class="f-range">
             <NInputGroupLabel>流量</NInputGroupLabel>
             <NSelect v-model:value="rangeKey" :options="rangeOptions" :consistent-menu-width="false" aria-label="流量时间范围" />
@@ -495,8 +536,9 @@ onMounted(() => {
         :loading="loading"
         :pagination="pagination"
         :row-key="(r: Rule) => r.id"
+        :row-class-name="(r: Rule) => (r.paused ? 'row-paused' : '')"
         :bordered="false"
-        :scroll-x="1390"
+        :scroll-x="1482"
         table-layout="fixed"
         @update:sorter="onSorter"
       >
@@ -542,6 +584,9 @@ onMounted(() => {
           wrap
         />
       </div>
+      <NAlert v-if="editing?.paused" type="warning" :bordered="false" style="margin-top: 12px; font-size: 12.5px">
+        该规则已暂停：保存只更新配置，不会自动启动；启动后按新配置转发。
+      </NAlert>
       <NAlert v-if="editing" type="default" :bordered="false" style="margin-top: 12px; font-size: 12.5px">
         入口节点不可修改；如需改为直连，请删除后重建。
       </NAlert>
@@ -591,9 +636,15 @@ onMounted(() => {
 .filters { flex: 1 1 560px; min-width: 0; display: flex; flex-wrap: wrap; gap: 10px; }
 .filters > * { flex: 1 1 140px; min-width: 0; max-width: 240px; }
 .filters > .f-port { flex: 0 1 110px; }
+.filters > .f-status { flex: 0 1 120px; }
 .filters > .f-range { flex: 0 1 190px; }
 .filters > .f-date { flex: 1 1 240px; max-width: 280px; }
 .panel :deep(.traffic-th) { white-space: normal; }
+/* 已暂停（spec 0021）：名称旁打标签，链路 / 流量 / 时间弱化；名称与操作列保持原样 */
+.panel :deep(.rule-title) { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.panel :deep(.rule-name) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel :deep(.rule-title .n-tag) { flex: none; }
+.panel :deep(.row-paused td:not(:first-child):not(:last-child) > *) { opacity: 0.5; }
 .panel :deep(.traffic-th-range) { font-weight: 500; color: var(--text-3); }
 .row2 { display: grid; grid-template-columns: 1fr 160px; gap: 12px; }
 .preview { padding: 14px 16px; border-radius: 12px; border: 1px dashed var(--line); background: var(--surface-2); }

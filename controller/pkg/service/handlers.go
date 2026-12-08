@@ -33,6 +33,8 @@ func ControllerHandlers() rpc.Handlers {
 		"rule/ModifyRule":  rpc.H(modifyRule),
 		"rule/DeleteRule":  rpc.H(delRule),
 		"rule/TestRule":    rpc.H(testRule),
+		"rule/PauseRule":   rpc.H(pauseRule),
+		"rule/ResumeRule":  rpc.H(resumeRule),
 		"rule/ModifyRules": rpc.H(modifyRules),
 
 		"user/GetUserPlanInfo": rpc.H(getUserPlanInfo),

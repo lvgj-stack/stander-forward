@@ -39,6 +39,7 @@ func newRule(db *gorm.DB, opts ...gen.DOOption) rule {
 	_rule.Protocol = field.NewString(tableName, "protocol")
 	_rule.Traffic = field.NewInt64(tableName, "traffic")
 	_rule.UserID = field.NewInt32(tableName, "user_id")
+	_rule.Paused = field.NewBool(tableName, "paused")
 	_rule.Node = ruleHasOneNode{
 		db: db.Session(&gorm.Session{}),
 
@@ -77,6 +78,7 @@ type rule struct {
 	Protocol   field.String
 	Traffic    field.Int64 // 消耗
 	UserID     field.Int32
+	Paused     field.Bool // 已暂停：agent 上不监听，注册时不下发
 	Node       ruleHasOneNode
 
 	Chain ruleHasOneChain
@@ -108,6 +110,7 @@ func (r *rule) updateTableName(table string) *rule {
 	r.Protocol = field.NewString(table, "protocol")
 	r.Traffic = field.NewInt64(table, "traffic")
 	r.UserID = field.NewInt32(table, "user_id")
+	r.Paused = field.NewBool(table, "paused")
 
 	r.fillFieldMap()
 
@@ -132,7 +135,7 @@ func (r *rule) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (r *rule) fillFieldMap() {
-	r.fieldMap = make(map[string]field.Expr, 14)
+	r.fieldMap = make(map[string]field.Expr, 15)
 	r.fieldMap["id"] = r.ID
 	r.fieldMap["created_at"] = r.CreatedAt
 	r.fieldMap["updated_at"] = r.UpdatedAt
@@ -145,6 +148,7 @@ func (r *rule) fillFieldMap() {
 	r.fieldMap["protocol"] = r.Protocol
 	r.fieldMap["traffic"] = r.Traffic
 	r.fieldMap["user_id"] = r.UserID
+	r.fieldMap["paused"] = r.Paused
 
 }
 

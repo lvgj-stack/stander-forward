@@ -73,6 +73,8 @@ export const chainGroupApi = {
 export const RULE_DIRECT = -1
 /** ListRules 的 OrderBy 特殊值：按 [From, To) 时间段内的计费流量排序（spec 0018） */
 export const RULE_ORDER_RANGE_TRAFFIC = 'range_traffic'
+/** ListRules 的 Status 筛选：运行中 / 已暂停（spec 0021） */
+export type RuleStatus = 'running' | 'paused'
 
 export const ruleApi = {
   /**
@@ -91,6 +93,7 @@ export const ruleApi = {
       ListenPort?: number
       RemoteAddr?: string
       UserId?: number
+      Status?: RuleStatus
       From?: number
       To?: number
     } = {},
@@ -101,6 +104,10 @@ export const ruleApi = {
     http.action('rule', 'ModifyRule', body),
   remove: (ID: number) => http.action('rule', 'DeleteRule', { ID }),
   test: (ID: number) => http.action<TestRuleResult>('rule', 'TestRule', { ID }),
+  /** 暂停：入口节点停止监听，配置与流量统计保留（spec 0021） */
+  pause: (ID: number) => http.action('rule', 'PauseRule', { ID }),
+  /** 启动已暂停的规则：按当前配置重新下发（spec 0021） */
+  resume: (ID: number) => http.action('rule', 'ResumeRule', { ID }),
 }
 
 export const standerUserApi = {

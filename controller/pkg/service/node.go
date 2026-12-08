@@ -124,18 +124,11 @@ func registerNode(ctx context.Context, c *app.RequestContext, r *req.RegisterNod
 		return nil, err
 	}
 
-	res := &resp.RegisterNodeResp{Chains: []*resp.ChainVO{}, Rules: []*resp.RuleVO{}}
+	res := &resp.RegisterNodeResp{Chains: []*resp.ChainVO{}}
 	for _, chain := range chains {
 		res.Chains = append(res.Chains, &resp.ChainVO{ChainType: *chain.Protocol, Port: *chain.Port})
 	}
-	for _, rule := range rules {
-		res.Rules = append(res.Rules, &resp.RuleVO{
-			ListenPort: *rule.ListenPort,
-			RemoteAddr: *rule.RemoteAddr,
-			ChainType:  *rule.Protocol,
-			ChainAddr:  chainAddrOf(&rule.Chain),
-		})
-	}
+	res.Rules = agentRuleVOs(rules) // 不含已暂停的规则（spec 0021）
 	res.RelayTLS = relayTLSFor(relaytls.Current())
 
 	_, err = dal.Node.WithContext(ctx).Where(dal.Node.Key.Eq(key)).Updates(entity.Node{

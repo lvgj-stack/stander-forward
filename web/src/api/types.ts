@@ -104,6 +104,8 @@ export interface Rule {
   protocol?: string
   traffic: number
   userId?: number
+  /** 已暂停：入口节点上不监听，agent 重新注册也不会恢复（spec 0021） */
+  paused?: boolean
   node?: StanderNode
   chain?: Chain
 }

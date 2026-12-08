@@ -43,3 +43,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0018](0018-rule-traffic-range.md) | 规则页按时间范围展示流量 | 已完成 |
 | [0019](0019-plan-management.md) | 套餐管理：新建、编辑、删除 | 已完成 |
 | [0020](0020-node-allowed-exits.md) | 入口可选出口：管理员限制节点可以使用哪些出口 | 已完成 |
+| [0021](0021-rule-pause-resume.md) | 规则暂停 / 启动 | 已完成 |
