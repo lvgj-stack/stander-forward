@@ -6,9 +6,10 @@
 | --- | --- | --- |
 | [`controller/`](../controller) | 控制面（含登录、用户 / 角色等控制台接口）与 agent（Go / Hertz，module `github.com/Mr-LvGJ/stander`） | `ghcr.io/lvgj-stack/stander-forward` |
 | [`web/`](../web) | Web 控制台（Vue 3 + Naive UI） | `ghcr.io/lvgj-stack/stander-forward/web` |
-| [`deploy/`](../deploy) | Kubernetes 清单：`k8s/` 生产（固定版本）、`k8s-test/` 测试（跟随 main）、`mysql/` 备份 | — |
 | [`specs/`](../specs) | 功能 spec（需求 → 接口 → 设计 → 任务） | — |
 | [`docs/api.md`](api.md) | 接口文档（全部 action、字段、调用方），**由 spec 生成** | — |
+
+Kubernetes 清单不在本仓库，见 [deploy.md「部署清单」](deploy.md#部署清单)。
 
 每个模块下都有一份 `CLAUDE.md`，写明目录职责和约定，人和 coding agent 都可以从那里开始读。
 

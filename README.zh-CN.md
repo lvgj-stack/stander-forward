@@ -14,7 +14,7 @@
 [![Go](https://img.shields.io/github/go-mod/go-version/lvgj-stack/stander-forward?filename=controller%2Fgo.mod)](controller/go.mod)
 [![Vue 3](https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white)](web)
 [![gost v3](https://img.shields.io/badge/engine-gost%20v3-6366f1)](docs/agent.md#转发引擎)
-[![Kubernetes](https://img.shields.io/badge/deploy-Kubernetes-326ce5?logo=kubernetes&logoColor=white)](deploy/k8s/README.md)
+[![Kubernetes](https://img.shields.io/badge/deploy-Kubernetes-326ce5?logo=kubernetes&logoColor=white)](docs/deploy.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [特性](#特性) · [工作原理](#工作原理) · [快速开始](#快速开始) · [文档](#文档)
@@ -76,12 +76,12 @@
 ## 快速开始
 
 - **先看看？** 用内置 mock 后端运行控制台，不需要数据库：`cd web && pnpm install && (pnpm mock & pnpm dev)`，账号 `admin` / `123456`。
-- **自己部署：** 用 Docker 镜像或 [Kubernetes 清单](deploy/k8s/README.md)部署控制面和控制台，然后在控制台添加节点，到各服务器上执行一键安装命令，见 [agent](docs/agent.md)。
+- **自己部署：** 用 Docker 镜像部署控制面和控制台（见[构建与发布](docs/deploy.md)，其中写了哪些接口不能暴露到公网），然后在控制台添加节点，到各服务器上执行一键安装命令，见 [agent](docs/agent.md)。
 - **从源码开发：** [本地开发](docs/development.md) · [构建与发布](docs/deploy.md) · [spec](specs) · [给 agent 的工作手册](CLAUDE.md)
 
 ## 文档
 
-[接入节点（安装 / 升级 / gost / 证书）](docs/agent.md) · [本地开发](docs/development.md) · [构建与发布](docs/deploy.md) · [接口文档](docs/api.md) · [生产部署](deploy/k8s/README.md) · [测试环境](deploy/k8s-test/README.md) · [全部文档](docs/README.md)
+[接入节点（安装 / 升级 / gost / 证书）](docs/agent.md) · [本地开发](docs/development.md) · [构建与发布](docs/deploy.md) · [接口文档](docs/api.md) · [全部文档](docs/README.md)
 
 ## Star History
 

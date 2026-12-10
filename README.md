@@ -14,7 +14,7 @@ English · [简体中文](README.zh-CN.md)
 [![Go](https://img.shields.io/github/go-mod/go-version/lvgj-stack/stander-forward?filename=controller%2Fgo.mod)](controller/go.mod)
 [![Vue 3](https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white)](web)
 [![gost v3](https://img.shields.io/badge/engine-gost%20v3-6366f1)](docs/agent.md#转发引擎)
-[![Kubernetes](https://img.shields.io/badge/deploy-Kubernetes-326ce5?logo=kubernetes&logoColor=white)](deploy/k8s/README.md)
+[![Kubernetes](https://img.shields.io/badge/deploy-Kubernetes-326ce5?logo=kubernetes&logoColor=white)](docs/deploy.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [Features](#features) · [How it works](#how-it-works) · [Get started](#get-started) · [Docs](#docs)
@@ -76,12 +76,12 @@ The **controller** serves the web console and is the control plane. Every server
 ## Get started
 
 - **Just looking?** Run the console with the built-in mock backend, with no database needed: `cd web && pnpm install && (pnpm mock & pnpm dev)`, then sign in as `admin` / `123456`.
-- **Run your own:** deploy the controller and console with Docker images or the [Kubernetes manifests](deploy/k8s/README.md), then add nodes from the console and run the one-line install command on each server. See [Agent](docs/agent.md).
+- **Run your own:** deploy the controller and console with the Docker images (see [build and release](docs/deploy.md), including what must not be exposed publicly), then add nodes from the console and run the one-line install command on each server. See [Agent](docs/agent.md).
 - **From source:** [development](docs/development.md) · [build and release](docs/deploy.md) · [specs](specs) · [Agent guide](CLAUDE.md)
 
 ## Docs
 
-The docs are in Chinese: [Agent: install, upgrade, gost and certificates](docs/agent.md) · [Development](docs/development.md) · [Build and release](docs/deploy.md) · [API reference](docs/api.md) · [Production deploy](deploy/k8s/README.md) · [Test environment](deploy/k8s-test/README.md) · [All docs](docs/README.md)
+The docs are in Chinese: [Agent: install, upgrade, gost and certificates](docs/agent.md) · [Development](docs/development.md) · [Build and release](docs/deploy.md) · [API reference](docs/api.md) · [All docs](docs/README.md)
 
 ## Star History
 
