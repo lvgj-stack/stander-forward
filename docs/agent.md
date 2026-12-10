@@ -44,7 +44,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/lvgj-stack/stander-forward/m
 > spec 里 `From` 为 `agent` / `controller` 的 action 是控制面与已部署 agent 之间的线上协议，
 > 不能改名、改字段或改语义；需要新能力时新增 action。
 
-生产环境的 agent 经 `stander-gateway` 接入，网关只放行 `RegisterNode` 和 `ReportNetworkTraffic` 两个接口（见 [`deploy/k8s/README.md`](../deploy/k8s/README.md)）。
+生产环境的 agent 经 `stander-gateway` 接入，网关只放行 `RegisterNode` 和 `ReportNetworkTraffic` 两个接口（见 [deploy.md「自己部署要点」](deploy.md#自己部署要点)）。
 
 ## 转发引擎
 
@@ -116,4 +116,4 @@ agent 只在启动注册时获取证书，控制面换证书后需要重启所�
 
 ### 从旧版本（agent + 独立 gost 进程）升级
 
-分阶段操作，保证升级期间新旧节点的隧道互通，步骤见 [`deploy/k8s/README.md`「升级到内置 gost」](../deploy/k8s/README.md#升级到内置-gost一次性)。
+分阶段操作，保证升级期间新旧节点的隧道互通，步骤见私有部署仓库 k8s-deploy 的 `stander/README.md`「升级到内置 gost（一次性）」。

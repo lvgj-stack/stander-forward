@@ -7,4 +7,4 @@
 | [deploy.md](deploy.md) | 镜像构建、agent release、部署文档索引、仓库历史 |
 | [api.md](api.md) | 接口文档（**由 spec 生成**，不要手改） |
 | [`../specs/`](../specs) | 功能 spec |
-| [`../deploy/k8s/README.md`](../deploy/k8s/README.md) | 生产部署 |
+| [deploy.md「自己部署要点」](deploy.md#自己部署要点) | 自己部署时哪些接口不能暴露 |

@@ -11,7 +11,7 @@ import (
 	"github.com/mojocn/base64Captcha"
 )
 
-// 验证码存在进程内存里，控制面只能单副本运行（本来也是，见 deploy/k8s/stander-controller.yaml）。
+// 验证码存在进程内存里，控制面只能单副本运行（本来也是，见 k8s-deploy 仓库 stander/stander-controller.yaml）。
 var captchaStore = base64Captcha.DefaultMemStore
 
 var captchaDriver = &base64Captcha.DriverString{
