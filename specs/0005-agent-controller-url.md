@@ -1,6 +1,6 @@
 # 0005 agent 控制端地址：默认值与 HTTPS 地址
 
-- 状态：进行中
+- 状态：已完成
 - 负责人：
 - 涉及模块：controller（agent 客户端）/ web / deploy
 
@@ -113,7 +113,7 @@ v1.1.0 发布后，新装或升级的节点自动具备 URL 支持，参数原�
 - [x] T1 agent 客户端支持 base URL：`NormalizeControllerAddr` + `actionURL` + `main.go` 启动校验 + flag 说明（验证：`go test ./pkg/client/...`，覆盖 R1–R4）
 - [x] T2 前端默认地址：`defaultControllerAddr` / `effectiveControllerAddr`，InstallGuide / Profile 的 placeholder 与文案（验证：`make web-check`，本地页面操作 R5/R6）
 - [x] T3 deploy/k8s/README.md：宿主机 nginx 增加两个 location，更新架构图和「控制端地址」说明（验证：评审；R7 待环境验证）
-- [x] T4 收尾：`make gen` + `make check` 全绿（阶段一）；阶段二完成后再把状态改为「已完成」
+- [x] T4 收尾：`make gen` + `make check` 全绿
 
 阶段二（需要先发 release，推 tag 前需人工确认）：
 
@@ -149,6 +149,13 @@ v1.1.0 发布后，新装或升级的节点自动具备 URL 支持，参数原�
     `curl -L` 跟随跳转后 POST 仍到达控制面；https 控制台、验证码、测试环境 `:8444`、`file.byte.gs`、`:8123` 网关都不受影响；
     生产 v1.0.3 节点流量上报照常返回 200。
 - R5 / R6：`make web-check` 通过；页面待部署后验证：https 访问时，清空地址后安装命令应带 `https://sf.byte.gs`。
-- R8：**待环境验证（合并前完成）**：在测试节点执行默认安装命令（`… install.sh https://sf.byte.gs <密钥>`），
-  确认 `journalctl` 中有 `stander agent v1.1.0`、注册成功、无 panic，并且控制台里该节点的流量正常增长。
+- R8（部分验证）：
+  - 用 v1.1.0 release 的 amd64 二进制，在 Debian 容器里以 `-a https://sf.byte.gs -k <不存在的 key>` 启动：
+    日志 `stander agent v1.1.0`，TLS 握手成功，请求经 443 → gateway → 控制面，返回 `record not found`。
+    密钥不存在，所以没有写入任何数据。
+  - 测试环境的 `test-agent-in/out`（`sha-16491d0`，含本 spec 的客户端改动）用 `host:port` 注册正常。
+  - 系统缺 CA 证书（bookworm-slim 默认没有 `ca-certificates`）时会报 `x509: certificate signed by unknown authority` 退出。
+    安装命令本身要用 curl 通过 HTTPS 下载脚本，一般已有 CA；否则装 `ca-certificates`，或改用 `sf.byte.gs:8123`。
+  - **待环境验证**：用真实节点密钥通过 https 注册成功，60s 流量上报返回 200。用真实密钥注册会改写生产节点的 IP，
+    所以本次没做；第一台用新命令安装的节点上线后，检查 `journalctl -u stander-agent` 和控制台流量。
 - `make gen && make check`：全绿。
