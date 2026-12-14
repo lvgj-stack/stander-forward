@@ -79,6 +79,12 @@ export interface NodeExits {
   ExitNodeIds: number[]
 }
 
+/** 节点 / 隧道的角色授权（spec 0022）；不含 SUPER_ADMIN */
+export interface Grant {
+  ID: number
+  RoleCodes: string[]
+}
+
 export interface Chain {
   id: number
   createdAt?: string

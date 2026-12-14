@@ -226,6 +226,12 @@ type SetNodeExitsReq struct {
 	ExitNodeIds []int64 `json:"ExitNodeIds"`
 }
 
+// SetGrantsReq 整体替换节点 / 隧道授权给哪些角色（spec 0022）；RoleCodes 为空表示清除角色授权。
+type SetGrantsReq struct {
+	ID        int64    `json:"ID,required"`
+	RoleCodes []string `json:"RoleCodes"`
+}
+
 type ListPlansReq struct {
 }
 

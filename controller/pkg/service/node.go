@@ -211,25 +211,16 @@ func listNodeChainRelationShips(ctx context.Context, c *app.RequestContext, r *r
 		return &resp.ListNodeChainRelationShipsResp{}, nil
 	}
 
-	// (本人或本角色可用 ∩ 该节点可用) ∪ 本人创建的中转链
-	var availableChainIds, nodeChainIds []int64
-	if err := dal.UserRoleChainMapping.WithContext(ctx).Select(dal.UserRoleChainMapping.ChainID).
-		Where(dal.UserRoleChainMapping.UserID.Eq(who.UserID)).
-		Or(dal.UserRoleChainMapping.RoleCode.Eq(who.Role)).Scan(&availableChainIds); err != nil {
-		return nil, err
-	}
-	if err := dal.NodeChainMapping.WithContext(ctx).Select(dal.NodeChainMapping.ChainID).
-		Where(dal.NodeChainMapping.NodeID.Eq(r.NodeId)).Scan(&nodeChainIds); err != nil {
-		return nil, err
-	}
-	ownChainIds, err := userChainIDs(ctx, who.UserID)
+	// 超级管理员为全部，其他用户为授权给本人 / 当前角色或本人创建的中转链（spec 0022，不再读 node_chain_mappings）
+	all, ids, err := chainCandidates(ctx, who)
 	if err != nil {
 		return nil, err
 	}
-
-	chains, err := dal.Chain.WithContext(ctx).
-		Where(dal.Chain.ID.In(availableChainIds...), dal.Chain.ID.In(nodeChainIds...)).
-		Or(dal.Chain.ID.In(ownChainIds...)).Preload(dal.Chain.Node).Find()
+	q := dal.Chain.WithContext(ctx).Preload(dal.Chain.Node)
+	if !all {
+		q = q.Where(dal.Chain.ID.In(ids...))
+	}
+	chains, err := q.Find()
 	if err != nil {
 		return nil, err
 	}

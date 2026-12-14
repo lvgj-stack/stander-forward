@@ -10,7 +10,10 @@ const GB = 1024 ** 3
 const roles = [
   { id: 1, code: 'SUPER_ADMIN', name: '超级管理员', enable: true },
   { id: 2, code: 'USER', name: '普通用户', enable: true },
+  { id: 3, code: 'TEST_ACCOUNT', name: '测试账号', enable: true },
 ]
+// 当前角色：/auth/current-role/switch/:code 切换，用来预览普通用户看到的范围（spec 0022）
+let currentRole = 'SUPER_ADMIN'
 const plans = [
   { id: 1, planName: '基础版', totalTraffic: 200 * GB, period: 0 },
   { id: 2, planName: '专业版', totalTraffic: 1000 * GB, period: 0 },
@@ -86,6 +89,26 @@ const exitDenied = (nodeId, chainId) => {
   return new Error(`入口「${name(nodeId)}」不能使用出口「${name(c.nodeId)}」的隧道（管理员已限制该入口的可选出口）`)
 }
 
+// 节点 / 隧道授权（spec 0022）：id -> 角色 code；mock 里没有「本人的资源」，非超级管理员只看授权
+const nodeGrants = new Map([[1, ['USER']], [3, ['USER']]])
+const chainGrants = new Map([[1, ['USER']]])
+const isAdmin = () => currentRole === 'SUPER_ADMIN'
+const granted = (grants, id) => isAdmin() || (grants.get(id) || []).includes(currentRole)
+const listGrants = (grants, alive) => [...grants.entries()].filter(([id, codes]) => codes.length && alive(id))
+  .sort(([a], [b]) => a - b).map(([ID, codes]) => ({ ID, RoleCodes: [...codes].sort() }))
+function setGrants(grants, b, exists, label) {
+  if (!isAdmin()) throw new Error('permission deny')
+  if (!exists(b.ID)) throw new Error(`${label} ${b.ID} 不存在`)
+  const codes = [...new Set((b.RoleCodes || []).map((c) => c.trim()))].sort()
+  if (codes.some((c) => !c)) throw new Error('角色不能为空')
+  if (codes.includes('SUPER_ADMIN')) throw new Error('超级管理员本来就能使用全部资源，不需要授权')
+  const bad = codes.find((c) => !roles.some((r) => r.code === c))
+  if (bad) throw new Error(`角色 ${bad} 不存在`)
+  if (codes.length) grants.set(b.ID, codes)
+  else grants.delete(b.ID)
+  return null
+}
+
 const withRel = {
   chain: (c) => ({ ...c, node: nodes.find((n) => n.id === c.nodeId) || {} }),
   rule: (r) => ({ ...r, node: nodes.find((n) => n.id === r.nodeId) || {}, chain: r.chainId ? withRel.chain(chains.find((c) => c.id === r.chainId) || {}) : { id: 0 } }),
@@ -124,7 +147,7 @@ const handlers = {
   },
   node: {
     ListNodes: (b) => {
-      let l = nodes.filter((n) => (!b.nodeType || n.nodeType === b.nodeType) && (!b.NodeName || n.nodeName.includes(b.NodeName)))
+      let l = nodes.filter((n) => granted(nodeGrants, n.id) && (!b.nodeType || n.nodeType === b.nodeType) && (!b.NodeName || n.nodeName.includes(b.NodeName)))
       return { pageData: page(l, b.PageNo || 1, b.PageSize || 10), total: l.length }
     },
     AddNode: (b) => { const key = crypto.randomUUID(); nodes.unshift({ id: ++seq, nodeName: b.NodeName, nodeType: b.NodeType, rate: b.Rate, key, createdAt: iso(), updatedAt: iso(), protocol: 0, iepl: 0 }); return key },
@@ -132,10 +155,13 @@ const handlers = {
     DeleteNode: (b) => {
       nodes = nodes.filter((n) => n.id !== b.ID)
       nodeExits.delete(b.ID)
+      nodeGrants.delete(b.ID)
       for (const [k, v] of nodeExits) nodeExits.set(k, v.filter((id) => id !== b.ID))
       return b.ID
     },
-    ListNodeChainRelationShips: (b) => chains.filter((c) => exitAllowed(b.NodeId, c.id)).map(withRel.chain),
+    ListNodeChainRelationShips: (b) => chains.filter((c) => granted(chainGrants, c.id) && exitAllowed(b.NodeId, c.id)).map(withRel.chain),
+    ListNodeGrants: () => { if (!isAdmin()) throw new Error('permission deny'); return listGrants(nodeGrants, (id) => nodes.some((n) => n.id === id)) },
+    SetNodeGrants: (b) => setGrants(nodeGrants, b, (id) => nodes.some((n) => n.id === id), '节点'),
     ListNodeExits: () => [...nodeExits.keys()].filter((id) => nodes.some((n) => n.id === id)).sort((a, b) => a - b)
       .map((id) => ({ NodeId: id, ExitNodeIds: exitsOf(id).sort((a, b) => a - b) })).filter((x) => x.ExitNodeIds.length),
     SetNodeExits: (b) => {
@@ -150,10 +176,12 @@ const handlers = {
     },
   },
   chain: {
-    ListChains: (b) => { const l = chains.filter((c) => (!b.Protocol || c.protocol === b.Protocol) && (!b.ChainName || c.chainName.includes(b.ChainName))).map(withRel.chain); return { pageData: page(l, b.PageNo || 1, b.PageSize || 10), total: l.length } },
+    ListChainGrants: () => { if (!isAdmin()) throw new Error('permission deny'); return listGrants(chainGrants, (id) => chains.some((c) => c.id === id)) },
+    SetChainGrants: (b) => setGrants(chainGrants, b, (id) => chains.some((c) => c.id === id), '中转链'),
+    ListChains: (b) => { const l = chains.filter((c) => granted(chainGrants, c.id) && (!b.Protocol || c.protocol === b.Protocol) && (!b.ChainName || c.chainName.includes(b.ChainName))).map(withRel.chain); return { pageData: page(l, b.PageNo || 1, b.PageSize || 10), total: l.length } },
     AddChain: (b) => { const n = nodes.find((x) => x.id === b.NodeId); chains.unshift({ id: ++seq, chainName: b.Name, ip: b.PreferIpv6 ? n.ipv6 : n.ipv4, port: b.Port, protocol: b.ChainType, nodeId: b.NodeId, createdAt: iso() }); return {} },
     EditChain: (b) => { chains.find((c) => c.id === b.ID).chainName = b.ChainName; return null },
-    DeleteChain: (b) => { chains = chains.filter((c) => c.id !== b.ID); return {} },
+    DeleteChain: (b) => { chains = chains.filter((c) => c.id !== b.ID); chainGrants.delete(b.ID); return {} },
   },
   'chain-group': {
     ListChainGroups: () => ({ pageData: groups, total: 0 }),
@@ -378,8 +406,8 @@ http.createServer(async (req, res) => {
   if (p === '/auth/login') return b.username === 'admin' && b.password === '123456' ? ok(res, { accessToken: 'mock-token' }, p) : err(res, '账号或密码不正确')
   if (!req.headers.authorization) return err(res, '请求未携带token，无权限访问', 401)
   if (p === '/auth/logout') return ok(res, true, p)
-  if (p.startsWith('/auth/current-role/switch/')) return ok(res, { accessToken: 'mock-token' }, p)
-  if (p === '/user/detail') { const u = users[0]; return ok(res, { id: 1, username: u.username, enable: true, createTime: u.createTime, profile: { id: 1, nickName: 'Admin', email: '', address: '', gender: 0, avatar: '' }, roles: u.roles, currentRole: roles[0] }, p) }
+  if (p.startsWith('/auth/current-role/switch/')) { currentRole = decodeURIComponent(p.split('/').pop()); return ok(res, { accessToken: 'mock-token' }, p) }
+  if (p === '/user/detail') { const u = users[0]; return ok(res, { id: 1, username: u.username, enable: true, createTime: u.createTime, profile: { id: 1, nickName: 'Admin', email: '', address: '', gender: 0, avatar: '' }, roles: u.roles, currentRole: roles.find((r) => r.code === currentRole) || roles[0] }, p) }
   if (p === '/user' && req.method === 'GET') return ok(res, { pageData: users.filter((u) => !url.searchParams.get('username') || u.username.includes(url.searchParams.get('username'))), total: users.length }, p)
   if (p === '/user' && req.method === 'POST') { users.push({ id: users.length + 1, username: b.username, enable: b.enable, createTime: iso(), roles: roles.filter((r) => b.roleIds.includes(r.id)), planId: b.planId || 0, expirationTime: b.planId ? afterPeriod(plans.find((x) => x.id === b.planId)?.period) : null, resetTrafficTime: b.planId ? afterPeriod(plans.find((x) => x.id === b.planId)?.period) : null, used: 0 }); return ok(res, '', p) }
   if (p.startsWith('/user') && req.method === 'PATCH') { const u = users.find((x) => x.id === b.id); if (u && b.enable !== undefined) u.enable = b.enable; return ok(res, null, p) }
