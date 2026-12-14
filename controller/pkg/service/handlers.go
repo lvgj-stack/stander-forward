@@ -15,6 +15,8 @@ func ControllerHandlers() rpc.Handlers {
 		"node/ListNodeChainRelationShips": rpc.H(listNodeChainRelationShips),
 		"node/ListNodeExits":              rpc.H(listNodeExits),
 		"node/SetNodeExits":               rpc.H(setNodeExits),
+		"node/ListNodeGrants":             rpc.H(listNodeGrants),
+		"node/SetNodeGrants":              rpc.H(setNodeGrants),
 		"node/GetNodePermissions":         rpc.H(getNodePermissions),
 		"node/RegisterNode":               rpc.H(registerNode),
 
@@ -22,6 +24,8 @@ func ControllerHandlers() rpc.Handlers {
 		"chain/AddChain":            rpc.H(addChain),
 		"chain/EditChain":           rpc.H(editChain),
 		"chain/DeleteChain":         rpc.H(delChain),
+		"chain/ListChainGrants":     rpc.H(listChainGrants),
+		"chain/SetChainGrants":      rpc.H(setChainGrants),
 		"chain/GetChainPermissions": rpc.H(getChainPermissions),
 
 		"chain-group/ListChainGroups":  rpc.H(listChainGroup),

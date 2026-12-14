@@ -6,12 +6,13 @@ import {
   NPopconfirm, NSelect, NSpace, NTooltip, NSpin, useMessage, type DataTableColumns, type FormInst, type SelectOption,
 } from 'naive-ui'
 import { Plus, Search, Refresh, Terminal2, Pencil, Trash, Server, ChartBar } from '@vicons/tabler'
-import { nodeApi, statsApi } from '@/api'
-import type { Chain, NodeExits, NodeTraffic, NodeType, StanderNode } from '@/api/types'
+import { nodeApi, roleApi, statsApi } from '@/api'
+import type { Chain, Grant, NodeExits, NodeTraffic, NodeType, Role, StanderNode } from '@/api/types'
 import { useUserStore } from '@/stores/user'
 import { useNodeStatus } from '@/composables/useNodeStatus'
 import { useTable } from '@/composables/useTable'
 import { formatBytes, formatDuration, formatRate, fromNow, formatTime, nodeAddress } from '@/utils/format'
+import { grantRoleOptions, roleName } from '@/utils/grants'
 import CopyText from '@/components/CopyText.vue'
 import InstallGuide from '@/components/InstallGuide.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -76,6 +77,7 @@ function refresh() {
   load()
   chainsOf.value = {}
   loadExits()
+  loadGrants()
   if (mode.value === 'report') reconnect()
 }
 
@@ -104,14 +106,32 @@ async function loadExits() {
 const exitName = (id: number) => outboundNodes.value.find((n) => n.id === id)?.nodeName || `#${id}`
 const sameIds = (a: number[], b: number[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join()
 
+/* ---------- 授权角色（spec 0022，仅超级管理员） ---------- */
+// 节点 -> 授权的角色 code；没有键表示没有角色授权。null 表示接口不可用（旧控制面），不显示该信息
+const grantsOf = ref<Map<number, string[]> | null>(null)
+const roles = ref<Role[]>([])
+async function loadGrants() {
+  if (!user.isAdmin) return
+  const [grants, all] = await Promise.all([
+    nodeApi.grants().then((l) => l || []).catch(() => null as Grant[] | null),
+    roleApi.all().catch(() => [] as Role[]),
+  ])
+  grantsOf.value = grants ? new Map(grants.map((g) => [g.ID, g.RoleCodes])) : null
+  roles.value = all
+}
+const sameCodes = (a: string[], b: string[]) => [...a].sort().join() === [...b].sort().join()
+
 /* ---------- 新增 / 编辑 ---------- */
 const formRef = ref<FormInst | null>(null)
 const showForm = ref(false)
 const saving = ref(false)
 const editing = ref<StanderNode | null>(null)
-const form = reactive({ NodeName: '', NodeType: 'inbound' as NodeType, Rate: 1, ExitNodeIds: [] as number[] })
+const form = reactive({ NodeName: '', NodeType: 'inbound' as NodeType, Rate: 1, ExitNodeIds: [] as number[], RoleCodes: [] as string[] })
 // 可选出口只能在编辑时设置（新建时还没有节点 ID）
 const showExits = computed(() => user.isAdmin && !!editing.value && exitsOf.value !== null)
+// 授权角色同样只能在编辑时设置
+const showGrants = computed(() => user.isAdmin && !!editing.value && grantsOf.value !== null)
+const roleOptions = computed<SelectOption[]>(() => grantRoleOptions(roles.value))
 const exitOptions = computed<SelectOption[]>(() =>
   outboundNodes.value
     .filter((n) => n.id !== editing.value?.id)
@@ -130,6 +150,7 @@ function openEdit(n: StanderNode) {
     NodeType: n.nodeType || 'inbound',
     Rate: n.rate ?? 1,
     ExitNodeIds: [...(exitsOf.value?.get(n.id) ?? [])],
+    RoleCodes: [...(grantsOf.value?.get(n.id) ?? [])],
   })
   showForm.value = true
 }
@@ -144,6 +165,10 @@ async function submit() {
         await nodeApi.setExits(id, form.ExitNodeIds)
         delete chainsOf.value[id] // 展开行的可用隧道随之变化
         loadExits()
+      }
+      if (showGrants.value && !sameCodes(grantsOf.value?.get(id) ?? [], form.RoleCodes)) {
+        await nodeApi.setGrants(id, form.RoleCodes)
+        loadGrants()
       }
       message.success('节点已更新')
       showForm.value = false
@@ -189,8 +214,21 @@ async function loadChains(id: number) {
 const columns: DataTableColumns<StanderNode> = [
   {
     type: 'expand',
-    expandable: (r) => r.nodeType === 'inbound',
+    // 出口节点只有超级管理员能展开（查看授权角色）
+    expandable: (r) => r.nodeType === 'inbound' || (user.isAdmin && grantsOf.value !== null),
     renderExpand: (r) => {
+      const grants = grantsOf.value?.get(r.id)
+      // 超级管理员看到节点授权给了哪些角色（spec 0022）
+      const grantLine = user.isAdmin && grantsOf.value
+        ? h('div', { class: 'chips exit-line' }, [
+            h('span', { class: 'muted' }, '授权角色：'),
+            grants?.length
+              ? grants.map((code) => h(NTooltip, null, { trigger: () => h('span', { class: 'exit-chip' }, roleName(roles.value, code)), default: () => code }))
+              : h('span', '无（仅超级管理员与所有者可用）'),
+            h(NButton, { size: 'tiny', quaternary: true, type: 'primary', onClick: () => openEdit(r) }, () => '修改'),
+          ])
+        : null
+      if (r.nodeType !== 'inbound') return grantLine
       loadChains(r.id)
       const v = chainsOf.value[r.id]
       const exits = exitsOf.value?.get(r.id)
@@ -216,7 +254,7 @@ const columns: DataTableColumns<StanderNode> = [
           ]),
         ),
       ])
-      return exitLine ? h('div', { class: 'expand-body' }, [exitLine, chainsLine]) : chainsLine
+      return grantLine || exitLine ? h('div', { class: 'expand-body' }, [grantLine, exitLine, chainsLine]) : chainsLine
     },
   },
   {
@@ -358,6 +396,7 @@ const columns: DataTableColumns<StanderNode> = [
 onMounted(() => {
   load()
   loadExits()
+  loadGrants()
   if (route.query.create) openCreate()
 })
 </script>
@@ -437,6 +476,12 @@ onMounted(() => {
           </NInputNumber>
         </NFormItem>
         <div class="muted" style="font-size: 12px; margin-top: -8px">经过该节点的流量按此倍率计入用户套餐，链路上多个节点倍率累加。</div>
+        <template v-if="showGrants">
+          <NFormItem label="授权角色" style="margin-top: 16px">
+            <NSelect v-model:value="form.RoleCodes" :options="roleOptions" multiple filterable clearable placeholder="不授权（仅超级管理员与所有者可用）" />
+          </NFormItem>
+          <div class="muted" style="font-size: 12px; margin-top: -8px">当前角色在列的用户可以看到该节点并在上面建规则。撤销授权不影响已有规则。</div>
+        </template>
         <template v-if="showExits">
           <NFormItem label="可选出口" style="margin-top: 16px">
             <NSelect v-model:value="form.ExitNodeIds" :options="exitOptions" multiple filterable clearable placeholder="全部出口（不限制）" />

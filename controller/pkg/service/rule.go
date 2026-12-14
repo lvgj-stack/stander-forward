@@ -68,6 +68,11 @@ func addRule(ctx context.Context, c *app.RequestContext, r *req.AddRuleReq) (*re
 	if r.ChainType == "" {
 		r.ChainType = string(common.TCPConnector)
 	}
+	who := callerOf(c)
+	// 非超级管理员只能用自己可见的节点和可用的中转链（spec 0022）
+	if err := checkNodeUsable(ctx, who, r.NodeId); err != nil {
+		return nil, err
+	}
 	node, err := dal.Node.WithContext(ctx).Where(dal.Node.ID.Eq(r.NodeId)).First()
 	if err != nil {
 		return nil, err
@@ -77,6 +82,9 @@ func addRule(ctx context.Context, c *app.RequestContext, r *req.AddRuleReq) (*re
 		return nil, err
 	}
 	if chain != nil {
+		if err := checkChainUsable(ctx, who, chain.ID); err != nil {
+			return nil, err
+		}
 		if err := checkChainExit(ctx, node, chain); err != nil {
 			return nil, err
 		}
@@ -90,7 +98,7 @@ func addRule(ctx context.Context, c *app.RequestContext, r *req.AddRuleReq) (*re
 		return nil, err
 	}
 
-	uid := callerOf(c).UserID
+	uid := who.UserID
 	if err := dal.Rule.WithContext(ctx).Create(&entity.Rule{
 		RuleName:   &r.RuleName,
 		ListenPort: &r.ListenPort,
@@ -311,6 +319,9 @@ func modifyRule(ctx context.Context, c *app.RequestContext, r *req.ModifyRuleReq
 	if r.ChainId != 0 && r.ChainId != rule.Chain.ID {
 		chain, err := dal.Chain.WithContext(ctx).Where(dal.Chain.ID.Eq(r.ChainId)).First()
 		if err != nil {
+			return nil, err
+		}
+		if err := checkChainUsable(ctx, callerOf(c), chain.ID); err != nil {
 			return nil, err
 		}
 		if err := checkChainExit(ctx, &rule.Node, chain); err != nil {

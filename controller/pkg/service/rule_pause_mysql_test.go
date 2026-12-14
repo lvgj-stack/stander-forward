@@ -86,6 +86,8 @@ func TestMySQLPauseResumeRule(t *testing.T) {
 	if err := db.Create(node).Error; err != nil {
 		t.Fatal(err)
 	}
+	// 普通用户在节点上建规则需要节点授权（spec 0022）
+	db.Create(&entity.UserRoleNodeMapping{RoleCode: ptr("USER"), NodeID: int32(node.ID)})
 	newRule := func(name string, port int32, uid int32) *entity.Rule {
 		r := &entity.Rule{RuleName: ptr(name), NodeID: &node.ID, ChainID: ptr(int64(0)), ListenPort: ptr(port),
 			RemoteAddr: ptr("1.1.1.1:443"), Protocol: ptr("TCP"), UserID: ptr(uid)}

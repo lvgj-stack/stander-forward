@@ -4,15 +4,18 @@ import {
   NButton, NDataTable, NIcon, NInput, NInputNumber, NModal, NForm, NFormItem, NRadioGroup, NRadioButton, NSelect,
   NPopconfirm, NSpace, NSwitch, NTooltip, useMessage, type DataTableColumns, type FormInst, type FormRules,
 } from 'naive-ui'
-import { Plus, Search, Refresh, Pencil, Trash, Link } from '@vicons/tabler'
-import { chainApi, nodeApi } from '@/api'
-import type { Chain, StanderNode } from '@/api/types'
+import { Plus, Search, Refresh, Pencil, Trash, Link, Users } from '@vicons/tabler'
+import { chainApi, nodeApi, roleApi } from '@/api'
+import type { Chain, Grant, Role, StanderNode } from '@/api/types'
+import { useUserStore } from '@/stores/user'
 import { useTable } from '@/composables/useTable'
 import { formatTime, fromNow, nodeAddress } from '@/utils/format'
+import { grantRoleOptions, roleName } from '@/utils/grants'
 import CopyText from '@/components/CopyText.vue'
 import EmptyState from '@/components/EmptyState.vue'
 
 const message = useMessage()
+const user = useUserStore()
 const filter = reactive({ name: '', proto: '' })
 const { rows, loading, pagination, load, search } = useTable<Chain>((PageNo, PageSize) =>
   chainApi.list({ PageNo, PageSize, ChainName: filter.name || undefined, Protocol: filter.proto || undefined }),
@@ -91,9 +94,61 @@ async function remove(c: Chain) {
   }
 }
 
+/* ---------- 授权角色（spec 0022，仅超级管理员） ---------- */
+// 隧道 -> 授权的角色 code；null 表示接口不可用（旧控制面），不显示授权列和按钮
+const grantsOf = ref<Map<number, string[]> | null>(null)
+const roles = ref<Role[]>([])
+async function loadGrants() {
+  if (!user.isAdmin) return
+  const [grants, all] = await Promise.all([
+    chainApi.grants().then((l) => l || []).catch(() => null as Grant[] | null),
+    roleApi.all().catch(() => [] as Role[]),
+  ])
+  grantsOf.value = grants ? new Map(grants.map((g) => [g.ID, g.RoleCodes])) : null
+  roles.value = all
+}
+const roleOptions = computed(() => grantRoleOptions(roles.value))
+const granting = ref<Chain | null>(null)
+const grantCodes = ref<string[]>([])
+const grantSaving = ref(false)
+function openGrant(c: Chain) {
+  granting.value = c
+  grantCodes.value = [...(grantsOf.value?.get(c.id) ?? [])]
+}
+async function submitGrant() {
+  if (!granting.value) return
+  grantSaving.value = true
+  try {
+    await chainApi.setGrants(granting.value.id, grantCodes.value)
+    message.success('授权已更新')
+    granting.value = null
+    loadGrants()
+  } catch (e: any) {
+    message.error(e.message)
+  } finally {
+    grantSaving.value = false
+  }
+}
+function refresh() {
+  load()
+  loadGrants()
+}
+
 const addr = (c: Chain) => (c.ip ? (c.ip.includes(':') ? `[${c.ip}]:${c.port}` : `${c.ip}:${c.port}`) : '')
 
-const columns: DataTableColumns<Chain> = [
+const grantColumn: DataTableColumns<Chain>[number] = {
+  title: '授权角色',
+  key: 'grants',
+  minWidth: 180,
+  render: (r) => {
+    const codes = grantsOf.value?.get(r.id)
+    if (!codes?.length) return h('span', { class: 'muted' }, '无')
+    return h('div', { class: 'chips' }, codes.map((code) =>
+      h(NTooltip, null, { trigger: () => h('span', { class: 'role-chip' }, roleName(roles.value, code)), default: () => code })))
+  },
+}
+const showGrants = computed(() => user.isAdmin && grantsOf.value !== null)
+const columns = computed<DataTableColumns<Chain>>(() => [
   {
     title: '隧道',
     key: 'chainName',
@@ -123,6 +178,7 @@ const columns: DataTableColumns<Chain> = [
     minWidth: 220,
     render: (r) => (addr(r) ? h(CopyText, { text: addr(r) }) : h('span', { class: 'muted' }, '—')),
   },
+  ...(showGrants.value ? [grantColumn] : []),
   {
     title: '创建',
     key: 'createdAt',
@@ -133,20 +189,26 @@ const columns: DataTableColumns<Chain> = [
   {
     title: '操作',
     key: 'actions',
-    width: 140,
+    width: showGrants.value ? 210 : 140,
     fixed: 'right',
     render: (r) =>
       h(NSpace, { size: 4, wrap: false }, () => [
         h(NButton, { size: 'small', quaternary: true, onClick: () => openRename(r) }, { icon: () => h(NIcon, { component: Pencil }), default: () => '重命名' }),
+        showGrants.value
+          ? h(NButton, { size: 'small', quaternary: true, onClick: () => openGrant(r) }, { icon: () => h(NIcon, { component: Users }), default: () => '授权' })
+          : null,
         h(NPopconfirm, { onPositiveClick: () => remove(r) }, {
           trigger: () => h(NButton, { size: 'small', quaternary: true, type: 'error' }, { icon: () => h(NIcon, { component: Trash }) }),
           default: () => `删除隧道「${r.chainName}」？使用它的规则将中断`,
         }),
       ]),
   },
-]
+])
 
-onMounted(load)
+onMounted(() => {
+  load()
+  loadGrants()
+})
 </script>
 
 <template>
@@ -170,9 +232,9 @@ onMounted(load)
           <NRadioButton value="TCP">TCP</NRadioButton>
         </NRadioGroup>
         <div class="spacer" />
-        <NButton quaternary @click="load"><template #icon><NIcon :component="Refresh" /></template></NButton>
+        <NButton quaternary @click="refresh"><template #icon><NIcon :component="Refresh" /></template></NButton>
       </div>
-      <NDataTable remote :columns="columns" :data="rows" :loading="loading" :pagination="pagination" :row-key="(r: Chain) => r.id" :bordered="false" :scroll-x="960">
+      <NDataTable remote :columns="columns" :data="rows" :loading="loading" :pagination="pagination" :row-key="(r: Chain) => r.id" :bordered="false" :scroll-x="showGrants ? 1210 : 960">
         <template #empty>
           <EmptyState :icon="Link" title="还没有隧道" desc="先添加出口节点，再在其上创建隧道">
             <NButton type="primary" size="small" @click="openCreate">新建隧道</NButton>
@@ -217,9 +279,25 @@ onMounted(load)
       @update:show="(v: boolean) => !v && (renaming = null)" @positive-click="submitRename">
       <NInput v-model:value="newName" placeholder="隧道名称" style="margin-top: 8px" @keyup.enter="submitRename" />
     </NModal>
+
+    <NModal :show="!!granting" preset="card" :title="`授权隧道「${granting?.chainName ?? ''}」`" style="width: 480px; max-width: 92vw"
+      :mask-closable="!grantSaving" @update:show="(v: boolean) => !v && (granting = null)">
+      <NFormItem label="授权角色" :show-feedback="false">
+        <NSelect v-model:value="grantCodes" :options="roleOptions" multiple filterable clearable placeholder="不授权（仅超级管理员与创建者可用）" />
+      </NFormItem>
+      <div class="muted" style="font-size: 12px; margin-top: 8px">当前角色在列的用户新建 / 编辑规则时可以选这条隧道（仍受入口的可选出口限制）。撤销授权不影响已有规则。</div>
+      <template #footer>
+        <NSpace justify="end">
+          <NButton @click="granting = null">取消</NButton>
+          <NButton type="primary" :loading="grantSaving" @click="submitGrant">保存</NButton>
+        </NSpace>
+      </template>
+    </NModal>
   </div>
 </template>
 
 <style scoped>
 .row2 { display: grid; grid-template-columns: 1fr auto; gap: 12px; }
+:deep(.chips) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+:deep(.role-chip) { font-size: 12.5px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
 </style>

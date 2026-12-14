@@ -171,6 +171,17 @@ type ListNodeExitsResp struct {
 	Nodes []*NodeExitsVO
 }
 
+// GrantVO 是一个节点 / 隧道授权给的角色（spec 0022），不含 SUPER_ADMIN。
+type GrantVO struct {
+	ID        int64
+	RoleCodes []string
+}
+
+// ListGrantsResp 只包含有角色授权的节点 / 隧道。
+type ListGrantsResp struct {
+	Items []*GrantVO
+}
+
 type AddChainGroupResp struct {
 }
 

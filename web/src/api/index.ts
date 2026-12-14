@@ -1,7 +1,7 @@
 import { http, instance } from './http'
 import type {
   AdminUser, Chain, ChainGroup, ChainGroupMember, NodeRuleTraffic, NodeStatus, NodeTraffic, PageData, PlanInfo, Role, Rule, RuleStats,
-  StanderNode, StanderUser, TestRuleResult, TrafficPlan, TrafficPoint, UserDetail, NodeType, NodeExits,
+  StanderNode, StanderUser, TestRuleResult, TrafficPlan, TrafficPoint, UserDetail, NodeType, NodeExits, Grant,
 } from './types'
 
 export const authApi = {
@@ -52,6 +52,10 @@ export const nodeApi = {
   exits: () => http.action<NodeExits[] | null>('node', 'ListNodeExits'),
   /** 整体替换节点的可选出口；ExitNodeIds 为空表示不限制 */
   setExits: (NodeId: number, ExitNodeIds: number[]) => http.action('node', 'SetNodeExits', { NodeId, ExitNodeIds }),
+  /** 节点授权给哪些角色（spec 0022，仅超级管理员）：只返回有角色授权的节点 */
+  grants: () => http.action<Grant[] | null>('node', 'ListNodeGrants'),
+  /** 整体替换节点的角色授权；RoleCodes 为空表示清除 */
+  setGrants: (ID: number, RoleCodes: string[]) => http.action('node', 'SetNodeGrants', { ID, RoleCodes }),
 }
 
 export const chainApi = {
@@ -61,6 +65,10 @@ export const chainApi = {
     http.action('chain', 'AddChain', body),
   edit: (body: { ID: number; ChainName: string }) => http.action('chain', 'EditChain', body),
   remove: (ID: number) => http.action('chain', 'DeleteChain', { ID }),
+  /** 隧道授权给哪些角色（spec 0022，仅超级管理员）：只返回有角色授权的隧道 */
+  grants: () => http.action<Grant[] | null>('chain', 'ListChainGrants'),
+  /** 整体替换隧道的角色授权；RoleCodes 为空表示清除 */
+  setGrants: (ID: number, RoleCodes: string[]) => http.action('chain', 'SetChainGrants', { ID, RoleCodes }),
 }
 
 export const chainGroupApi = {
