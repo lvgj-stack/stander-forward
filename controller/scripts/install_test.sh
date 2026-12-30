@@ -292,6 +292,56 @@ test_console_options() {
 	grep -qF -- "--version" "$STANDER_SYSTEMD_DIR/stander-agent.service" && fail "--version 不应写入 unit" || ok
 }
 
+# spec 0023 R1：两种安装方式都仅在 [Service] 中关闭输出，保留 agent 参数
+assert_no_log_unit() {
+	local unit="$STANDER_SYSTEMD_DIR/stander-agent.service"
+	grep -qxF "ExecStart=$STANDER_INSTALL_DIR/stander-agent -a ctl:8123 -k K $1" "$unit" && ok || fail "ExecStart 应保留 agent 参数并排除 --no-log"
+	awk '/^\[/{service = ($0 == "[Service]")}
+		service && $0 == "StandardOutput=null" {out = 1}
+		service && $0 == "StandardError=null" {err = 1}
+		END {exit !(out && err)}' "$unit" && ok || fail "[Service] 应丢弃标准输出和标准错误"
+}
+
+test_no_log_subcommand() {
+	run_install install -a ctl:8123 -k K --extra "--enable-gost --no-log" && fail "不应把 --no-log 传给 agent" || ok
+	assert_out "独立安装选项"
+	assert_no_call "curl "
+	run_install install -a ctl:8123 -k K --no-log --extra "--enable-gost" || fail "安装应成功"
+	assert_no_log_unit "--enable-gost"
+	run_install upgrade --no-log && fail "升级不应接受 --no-log" || ok
+	assert_out "仅适用于安装"
+	run_install upgrade --version v9.9.9 && fail "升级失败应回滚" || ok
+	assert_out "当前服务已关闭 agent 日志"
+	assert_out "已回滚"
+	assert_no_log_unit "--enable-gost"
+}
+
+# spec 0023 R2：切换日志会更新 unit，相同配置不重启，升级保留配置，回滚恢复配置
+test_no_log_reinstall() {
+	local unit="$STANDER_SYSTEMD_DIR/stander-agent.service"
+	run_install ctl:8123 K --prefer-ipv6 --port 18124 || fail "安装应成功"
+	grep -qE '^Standard(Output|Error)=' "$unit" && fail "默认不应重定向输出" || ok
+	cp "$unit" "$ROOT/default.unit"
+	: >"$ROOT/calls"
+	run_install ctl:8123 K --prefer-ipv6 --no-log --port 18124 || fail "关闭日志应成功"
+	assert_call "systemctl restart stander-agent"
+	assert_no_log_unit "--prefer-ipv6 --port 18124"
+	cp "$unit" "$ROOT/quiet.unit"
+	: >"$ROOT/calls"
+	run_install ctl:8123 K --prefer-ipv6 --no-log --port 18124 || fail "重复安装应成功"
+	assert_no_call "systemctl restart"
+	set_latest v3.0.0
+	run_install upgrade || fail "升级应成功"
+	assert_bin "v3.0.0-amd64"
+	cmp -s "$unit" "$ROOT/quiet.unit" && ok || fail "升级应保留关闭日志的 unit"
+	: >"$ROOT/calls"
+	run_install ctl:8123 K --prefer-ipv6 --port 18124 || fail "恢复日志应成功"
+	assert_call "systemctl restart stander-agent"
+	cmp -s "$unit" "$ROOT/default.unit" && ok || fail "去掉 --no-log 应恢复默认 unit"
+	run_install rollback || fail "回滚应成功"
+	cmp -s "$unit" "$ROOT/quiet.unit" && ok || fail "回滚应恢复关闭日志的 unit"
+}
+
 # spec 0012 R5：不再支持 v1.0.3（只有旧资产名 stander），不回退
 test_legacy_asset_unsupported() {
 	run_install 1.2.3.4:8123 KEY --version v1.0.3 && fail "v1.0.3 应失败" || ok
@@ -503,6 +553,8 @@ test_upgrade_same
 test_reinstall_same_noop
 test_version_pin
 test_console_options
+test_no_log_subcommand
+test_no_log_reinstall
 test_legacy_asset_unsupported
 test_missing_checksums
 test_checksum_mismatch
