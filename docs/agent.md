@@ -12,7 +12,7 @@ agent 和控制面是**同一个二进制** `stander`：不带 `-a` 启动是控
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/lvgj-stack/stander-forward/main/controller/scripts/install.sh) \
-  <控制面地址> <节点 key> [额外 agent 参数，如 --listen-ip / --manager-ip / --enable-gost]
+  <控制面地址> <节点 key> [--no-log] [额外 agent 参数，如 --listen-ip / --manager-ip / --enable-gost]
 ```
 
 脚本下载对应架构（linux amd64 / arm64）的**最新 release**，校验 `sha256sums.txt`，安装到 `/usr/local/bin/stander-agent`，
@@ -45,6 +45,69 @@ bash <(curl -fsSL https://raw.githubusercontent.com/lvgj-stack/stander-forward/m
 > 不能改名、改字段或改语义；需要新能力时新增 action。
 
 生产环境的 agent 经 `stander-gateway` 接入，网关只放行 `RegisterNode` 和 `ReportNetworkTraffic` 两个接口（见 [deploy.md「自己部署要点」](deploy.md#自己部署要点)）。
+
+## 小磁盘节点的日志设置
+
+agent 默认把日志写到标准错误，按本仓库脚本安装时通常由 systemd 的 journal 收集。agent 自身不创建日志文件。
+运行时 `--log-level` 默认为 `3`（Notice），内置 gost 的 `--gost-log-level` 默认为 `warn`。
+上游不可达时，频繁的转发连接失败可能产生大量告警。先在节点上以 root 查看最近的报错和磁盘占用：
+
+```bash
+journalctl -u stander-agent -n 30 --no-pager
+journalctl --disk-usage
+du -ah /var/log | sort -rh | head
+```
+
+`--disk-usage` 统计整机 journal。也要检查 `/var/log/syslog` 或 `/var/log/messages` 等文件。
+**关闭日志只影响之后的输出，不会释放已有日志占用的空间。**
+若确认 journal 占用过大且可以删除**所有服务**的旧日志，可运行
+[`journalctl --rotate --vacuum-size=100M`](https://man7.org/linux/man-pages/man1/journalctl.1.html)。
+这会轮转并清理最旧的归档，100 MiB 是本次归档清理目标，不限制后续增长。
+
+### 安装时关闭
+
+在控制台「节点 → 安装」勾选「关闭日志」，或使用支持该选项的新版安装脚本（自定义脚本地址也需更新）：
+
+```bash
+bash install.sh "$CONTROLLER_ADDR" "$NODE_KEY" --no-log
+```
+
+使用 `install` 子命令时，开关放在 `--extra` 之外，例如 `bash install.sh install -a "$CONTROLLER_ADDR" -k "$NODE_KEY" --no-log --extra "--enable-gost"`。
+
+`--no-log` 由安装脚本处理。它在 `stander-agent.service` 中设置
+[`StandardOutput=null` 和 `StandardError=null`](https://man7.org/linux/man-pages/man5/systemd.exec.5.html)，
+丢弃 agent 及内置 gost 的输出，**包括启动错误和崩溃信息**。systemd 仍可记录服务启停，流量上报和健康检查照常运行。
+
+`upgrade` 保留当前日志设置。要恢复输出，取消勾选或去掉 `--no-log`，保留原有版本和其他所需参数，重新执行安装命令。
+覆盖安装会重写服务文件，重启会断开已有转发连接。
+
+### 已安装节点直接关闭，无需下载或升级
+
+磁盘空间紧张时，可单独给该服务添加[覆盖配置](https://man7.org/linux/man-pages/man5/systemd.unit.5.html)。
+以下命令会重启 agent，建议在可中断转发时执行：
+
+```bash
+mkdir -p /etc/systemd/system/stander-agent.service.d
+cat > /etc/systemd/system/stander-agent.service.d/90-no-log.conf <<'EOF'
+[Service]
+StandardOutput=null
+StandardError=null
+EOF
+systemctl daemon-reload
+systemctl restart stander-agent
+systemctl show stander-agent -p ActiveState -p StandardOutput -p StandardError
+```
+
+确认 `ActiveState=active` 且两项输出均为 `null`。手工添加的覆盖配置在重新安装后仍生效。
+要撤销上面的配置，只移除刚创建的文件并重启：
+
+```bash
+rm /etc/systemd/system/stander-agent.service.d/90-no-log.conf
+systemctl daemon-reload
+systemctl restart stander-agent
+```
+
+如果安装时也使用了 `--no-log`，还需按上一节恢复服务文件中的日志设置。
 
 ## 转发引擎
 

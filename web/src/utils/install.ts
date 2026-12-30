@@ -8,9 +8,11 @@ export interface InstallOptions {
   disableUdp: boolean
   /** 节点网络调优（BBR + TCP 窗口，spec 0010）：--tune-net，由安装脚本执行，不写进 agent 参数 */
   tuneNet: boolean
+  /** 由 systemd 丢弃 agent 的标准输出和标准错误（spec 0023）：--no-log */
+  noLog: boolean
   /** 安装指定 release（如 v1.2.0），空为 latest：--version */
   version: string
-  /** 其他 agent 参数，原样追加 */
+  /** 其他 agent 参数 */
   extra: string
 }
 
@@ -19,6 +21,7 @@ export const defaultInstallOptions = (): InstallOptions => ({
   preferIpv6: false,
   disableUdp: false,
   tuneNet: false,
+  noLog: false,
   version: '',
   extra: '',
 })
@@ -56,8 +59,12 @@ export function buildInstallArgs(o: InstallOptions): InstallArgs {
     install.push('--tune-net')
     upgrade.push('--tune-net')
   }
+  if (o.noLog) install.push('--no-log')
 
-  const extra = o.extra.trim().replace(/\s+/g, ' ')
+  const words = o.extra.trim().split(/\s+/)
+  const agentArgs = words.filter(word => !/^--no-log(=|$)/.test(word))
+  if (agentArgs.length !== words.length) errors.push('已忽略其他参数中的 --no-log，请使用「关闭日志」选项')
+  const extra = agentArgs.join(' ')
   if (extra) {
     if (RESERVED_RE.test(extra)) errors.push('其他参数里不要再写 -a / -k，控制端地址和节点密钥已包含在命令中')
     else install.push(extra)

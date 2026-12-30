@@ -45,3 +45,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0020](0020-node-allowed-exits.md) | 入口可选出口：管理员限制节点可以使用哪些出口 | 已完成 |
 | [0021](0021-rule-pause-resume.md) | 规则暂停 / 启动 | 已完成 |
 | [0022](0022-node-chain-grants.md) | 节点与隧道授权：控制台按角色授权节点和隧道 | 已完成 |
+| [0023](0023-agent-no-log.md) | 安装时可关闭 agent 日志 | 已完成 |

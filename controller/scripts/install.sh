@@ -2,14 +2,15 @@
 # stander agent 安装 / 升级脚本（spec 0004）
 #
 # 用法：
-#   install.sh <控制端地址> <节点密钥> [额外 agent 参数…]   安装；已安装时覆盖安装（升级二进制 + 按新参数重写 unit）
-#   install.sh install -a <地址> -k <密钥> [--extra "<额外 agent 参数>"]
+#   install.sh <控制端地址> <节点密钥> [--no-log] [额外 agent 参数…]   安装；已安装时覆盖安装（升级二进制 + 按新参数重写 unit）
+#   install.sh install -a <地址> -k <密钥> [--no-log] [--extra "<额外 agent 参数>"]
 #   install.sh upgrade                                   只升级二进制，保留现有 systemd unit
 #   install.sh rollback                                  恢复上一次安装 / 升级之前的二进制、unit 与 gost 状态
 #   install.sh uninstall                                 停用并删除 agent（不动 gost），并撤销网络调优
 #   install.sh tune-net                                  只做节点网络调优（BBR + fq + TCP 窗口等 sysctl，spec 0010）
 #   install.sh untune-net                                撤销网络调优，按记录的原值恢复
 #
+# 安装选项：--no-log  让 systemd 丢弃 agent 的标准输出和标准错误（含内置 gost）
 # 通用选项：
 #   --version vX.Y.Z   安装指定 release（默认 latest）
 #   --base-url URL     release 地址前缀（默认 https://github.com/lvgj-stack/stander-forward/releases，可换镜像）
@@ -39,6 +40,7 @@ VERSION="latest"
 FORCE=0
 NO_ROLLBACK=0
 TUNE_NET=0
+NO_LOG=0
 CONTROLLER_ADDR=""
 NODE_KEY=""
 EXTRA_ARGS=""
@@ -54,13 +56,14 @@ die() {
 usage() {
 	cat <<'USAGE'
 用法：
-  install.sh <控制端地址> <节点密钥> [额外 agent 参数…]   安装；已安装时覆盖安装（升级 + 按新参数重写 unit）
-  install.sh install -a <地址> -k <密钥> [--extra "<额外 agent 参数>"]
+  install.sh <控制端地址> <节点密钥> [--no-log] [额外 agent 参数…]   安装；已安装时覆盖安装（升级 + 按新参数重写 unit）
+  install.sh install -a <地址> -k <密钥> [--no-log] [--extra "<额外 agent 参数>"]
   install.sh upgrade                                   只升级二进制，保留现有 systemd unit
   install.sh rollback                                  恢复上一次安装 / 升级之前的状态
   install.sh uninstall                                 停用并删除 agent（不动 gost），并撤销网络调优
   install.sh tune-net                                  只做节点网络调优（BBR + fq + TCP 窗口）
   install.sh untune-net                                撤销网络调优
+安装选项：--no-log（丢弃 agent 和内置 gost 的输出，含错误日志；去掉该选项覆盖安装可恢复）
 通用选项：--version vX.Y.Z（默认 latest）  --base-url URL  --force  --no-rollback
           --tune-net（安装 / 升级成功后同时做网络调优）
 USAGE
@@ -75,7 +78,7 @@ append_extra() {
 	if [ -z "$EXTRA_ARGS" ]; then EXTRA_ARGS="$1"; else EXTRA_ARGS="$EXTRA_ARGS $1"; fi
 }
 
-# 解析通用选项；返回 0 表示已消费（SHIFT_N 个参数）
+# 解析脚本选项；返回 0 表示已消费（SHIFT_N 个参数）
 SHIFT_N=0
 parse_common() {
 	SHIFT_N=1
@@ -95,6 +98,7 @@ parse_common() {
 	--force) FORCE=1 ;;
 	--no-rollback) NO_ROLLBACK=1 ;;
 	--tune-net) TUNE_NET=1 ;;
+	--no-log) NO_LOG=1 ;;
 	*) return 1 ;;
 	esac
 	return 0
@@ -178,6 +182,12 @@ WorkingDirectory=/root
 Restart=always
 RestartSec=10
 LimitNOFILE=1048576
+EOF
+	if [ "$NO_LOG" = "1" ]; then
+		echo "StandardOutput=null"
+		echo "StandardError=null"
+	fi
+	cat <<EOF
 
 [Install]
 WantedBy=multi-user.target
@@ -194,6 +204,14 @@ gost_active() {
 
 main_pid() {
 	systemctl show -p MainPID "$SERVICE_NAME" 2>/dev/null | cut -d= -f2
+}
+
+show_failure_logs() {
+	# 升级和回滚沿用已有 unit，不能只看本次命令行的 --no-log。
+	if grep -qxF 'StandardError=null' "$UNIT"; then
+		warn "当前服务已关闭 agent 日志，下方可能只有服务事件和历史日志。排查时可去掉 --no-log 覆盖安装。"
+	fi
+	journalctl -u "$SERVICE_NAME" -n 30 --no-pager 2>/dev/null || true
 }
 
 # 服务需在 HEALTH_SECONDS 内持续 active 且主进程不变
@@ -272,7 +290,7 @@ deploy() {
 		log "完成，当前版本: $(version_of "$BIN")"
 		return 0
 	fi
-	journalctl -u "$SERVICE_NAME" -n 30 --no-pager 2>/dev/null || true
+	show_failure_logs
 	if [ "$NO_ROLLBACK" = "1" ]; then
 		die "新版本启动失败（--no-rollback，未回滚），请查看上方日志"
 	fi
@@ -395,6 +413,9 @@ cmd_install() {
 	[ -n "$CONTROLLER_ADDR" ] || die "缺少控制端地址"
 	[ -n "$NODE_KEY" ] || die "缺少节点密钥"
 	case "$CONTROLLER_ADDR$NODE_KEY" in *[[:space:]]*) die "控制端地址 / 节点密钥不能包含空白字符" ;; esac
+	if [[ $EXTRA_ARGS =~ (^|[[:space:]])--no-log([[:space:]]|=|$) ]]; then
+		die "请将 --no-log 作为独立安装选项传入，不能放在 agent 参数中"
+	fi
 	check_env
 	download
 	render_unit >"$TMP_DIR/unit"
@@ -432,7 +453,7 @@ cmd_rollback() {
 	if health_check; then
 		log "回滚完成，当前版本: $(version_of "$BIN")"
 	else
-		journalctl -u "$SERVICE_NAME" -n 30 --no-pager 2>/dev/null || true
+		show_failure_logs
 		die "回滚后服务仍未正常运行，请查看上方日志"
 	fi
 }
@@ -500,6 +521,7 @@ main() {
 			parse_common "$@" || die "未知参数: $1"
 			shift "$SHIFT_N"
 		done
+		[ "$NO_LOG" = "0" ] || die "--no-log 仅适用于安装，要修改日志设置请按原参数覆盖安装"
 		case "$cmd" in
 		tune-net) cmd_tune_net ;;
 		untune-net) cmd_untune_net ;;
