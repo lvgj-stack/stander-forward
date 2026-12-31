@@ -19,6 +19,7 @@ var (
 	Q                    = new(Query)
 	Chain                *chain
 	ChainGroup           *chainGroup
+	Domain               *domain
 	Node                 *node
 	NodeChainMapping     *nodeChainMapping
 	Rule                 *rule
@@ -33,6 +34,7 @@ func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 	*Q = *Use(db, opts...)
 	Chain = &Q.Chain
 	ChainGroup = &Q.ChainGroup
+	Domain = &Q.Domain
 	Node = &Q.Node
 	NodeChainMapping = &Q.NodeChainMapping
 	Rule = &Q.Rule
@@ -48,6 +50,7 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 		db:                   db,
 		Chain:                newChain(db, opts...),
 		ChainGroup:           newChainGroup(db, opts...),
+		Domain:               newDomain(db, opts...),
 		Node:                 newNode(db, opts...),
 		NodeChainMapping:     newNodeChainMapping(db, opts...),
 		Rule:                 newRule(db, opts...),
@@ -64,6 +67,7 @@ type Query struct {
 
 	Chain                chain
 	ChainGroup           chainGroup
+	Domain               domain
 	Node                 node
 	NodeChainMapping     nodeChainMapping
 	Rule                 rule
@@ -81,6 +85,7 @@ func (q *Query) clone(db *gorm.DB) *Query {
 		db:                   db,
 		Chain:                q.Chain.clone(db),
 		ChainGroup:           q.ChainGroup.clone(db),
+		Domain:               q.Domain.clone(db),
 		Node:                 q.Node.clone(db),
 		NodeChainMapping:     q.NodeChainMapping.clone(db),
 		Rule:                 q.Rule.clone(db),
@@ -105,6 +110,7 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 		db:                   db,
 		Chain:                q.Chain.replaceDB(db),
 		ChainGroup:           q.ChainGroup.replaceDB(db),
+		Domain:               q.Domain.replaceDB(db),
 		Node:                 q.Node.replaceDB(db),
 		NodeChainMapping:     q.NodeChainMapping.replaceDB(db),
 		Rule:                 q.Rule.replaceDB(db),
@@ -119,6 +125,7 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 type queryCtx struct {
 	Chain                *chainDo
 	ChainGroup           *chainGroupDo
+	Domain               *domainDo
 	Node                 *nodeDo
 	NodeChainMapping     *nodeChainMappingDo
 	Rule                 *ruleDo
@@ -133,6 +140,7 @@ func (q *Query) WithContext(ctx context.Context) *queryCtx {
 	return &queryCtx{
 		Chain:                q.Chain.WithContext(ctx),
 		ChainGroup:           q.ChainGroup.WithContext(ctx),
+		Domain:               q.Domain.WithContext(ctx),
 		Node:                 q.Node.WithContext(ctx),
 		NodeChainMapping:     q.NodeChainMapping.WithContext(ctx),
 		Rule:                 q.Rule.WithContext(ctx),

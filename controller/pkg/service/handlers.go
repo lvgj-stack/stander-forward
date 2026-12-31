@@ -20,6 +20,16 @@ func ControllerHandlers() rpc.Handlers {
 		"node/GetNodePermissions":         rpc.H(getNodePermissions),
 		"node/RegisterNode":               rpc.H(registerNode),
 
+		"domain/ListDomains":     rpc.H(listDomains),
+		"domain/AddDomain":       rpc.H(addDomain),
+		"domain/EditDomain":      rpc.H(editDomain),
+		"domain/DeleteDomain":    rpc.H(deleteDomain),
+		"domain/ResolveDomain":   rpc.H(resolveDomain),
+		"domain/ListDNSRecords":  rpc.H(listDNSRecords),
+		"domain/AddDNSRecord":    rpc.H(addDNSRecord),
+		"domain/EditDNSRecord":   rpc.H(editDNSRecord),
+		"domain/DeleteDNSRecord": rpc.H(deleteDNSRecord),
+
 		"chain/ListChains":          rpc.H(listChain),
 		"chain/AddChain":            rpc.H(addChain),
 		"chain/EditChain":           rpc.H(editChain),
