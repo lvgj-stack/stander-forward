@@ -3,6 +3,7 @@ import type {
   AdminUser, Chain, ChainGroup, ChainGroupMember, NodeRuleTraffic, NodeStatus, NodeTraffic, PageData, PlanInfo, Role, Rule, RuleStats,
   StanderNode, StanderUser, TestRuleResult, TrafficPlan, TrafficPoint, UserDetail, NodeType, NodeExits, Grant,
   Domain, DomainMode, DNSLookup, DNSRecord, DNSRecordInput, NginxChange, NginxSnapshot,
+  RuleDomain, RuleDomainInput, RuleDomainPlan,
 } from './types'
 
 export const authApi = {
@@ -60,6 +61,10 @@ export const nodeApi = {
 }
 
 export const domainApi = {
+  bindings: () => http.action<{ Bindings: RuleDomain[]; EdgeIP: string; Domains: string[] | null }>('domain', 'ListRuleDomains'),
+  preview: (body: RuleDomainInput) => http.action<RuleDomainPlan>('domain', 'PreviewRuleDomain', body, 60000),
+  bind: (body: RuleDomainInput & { Revision: string }) => http.action<RuleDomain>('domain', 'BindRuleDomain', body, 60000),
+  unbind: (ID: number) => http.action('domain', 'UnbindRuleDomain', { ID }, 60000),
   nginx: () => http.action<NginxSnapshot>('domain', 'ListNginxConfigs'),
   checkNginx: (body: NginxChange) => http.action('domain', 'CheckNginxConfig', body),
   publishNginx: (body: NginxChange) => http.action<NginxSnapshot>('domain', 'PublishNginxConfig', body),
@@ -110,6 +115,7 @@ export const ruleApi = {
     body: {
       PageNo?: number
       PageSize?: number
+      RuleId?: number
       RuleName?: string
       OrderBy?: string
       Asc?: boolean
@@ -124,7 +130,7 @@ export const ruleApi = {
     } = {},
   ) => http.action<PageData<Rule>>('rule', 'ListRules', body),
   add: (body: { RuleName: string; ListenPort: number; RemoteAddr: string; NodeId: number; ChainId?: number; ChainType?: string }) =>
-    http.action('rule', 'AddRule', body),
+    http.action<{ RuleId: number }>('rule', 'AddRule', body),
   modify: (body: { ID: number; RuleName?: string; ListenPort?: number; RemoteAddr?: string; ChainId?: number; ChainType?: string }) =>
     http.action('rule', 'ModifyRule', body),
   remove: (ID: number) => http.action('rule', 'DeleteRule', { ID }),

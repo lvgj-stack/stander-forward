@@ -40,6 +40,10 @@
 | domain | [ListNginxConfigs](#listnginxconfigs-controller) | web → controller | `Result` | 读取边缘 Nginx 配置原文、可写范围及最近一次备份。Version 为空表示未接入（仅超级管理员）。 |
 | domain | [CheckNginxConfig](#checknginxconfig-controller) | web → controller | `null` | 按 Version 预检单个站点文件的变更，对完整候选配置执行 nginx -t，不写入（仅超级管理员）。 |
 | domain | [PublishNginxConfig](#publishnginxconfig-controller) | web → controller | `Result` | 复检并按 Version 提交一个 zz-*.conf 文件，Delete 为 true 时删除整个文件。返回新版本，边缘异步热重载（仅超级管理员）。 |
+| domain | [ListRuleDomains](#listruledomains-controller) | web → controller | `Result` | 列出转发规则绑定、HTTPS 入口地址及可用泛域名（仅超级管理员）。 |
+| domain | [PreviewRuleDomain](#previewruledomain-controller) | web → controller | `Result` | 预检规则绑定，Host 为一级子域，Mode 为 http、https（回源协议）或 dns（仅解析）。返回配置和确认版本，不写入（仅超级管理员）。 |
+| domain | [BindRuleDomain](#bindruledomain-controller) | web → controller | `Result` | 提交预览返回的 Revision，按需创建 HTTPS 站点并创建或复用同址解析。未完成可重新预览重试（仅超级管理员）。 |
+| domain | [UnbindRuleDomain](#unbindruledomain-controller) | web → controller | `null` | 按绑定 ID 解除关联，仅清理本绑定创建且仍匹配的资源，保留原有解析（仅超级管理员）。 |
 | chain | [ListChains](#listchains-controller) | web → controller | `{pageData: Result.Chains, total: Result.TotalCount}` | 分页查询当前用户可见的中转链。 |
 | chain | [AddChain](#addchain-controller) | web → controller | `Result` | 在节点上新建中转链（同节点同端口首次创建时通知 agent 监听）。 |
 | chain | [EditChain](#editchain-controller) | web → controller | `null` | 修改中转链名称（需要中转链权限）。 |
@@ -52,8 +56,8 @@
 | chain-group | [ListChainGroups](#listchaingroups-controller) | web → controller | `{pageData: Result.ChainGroups, total: 0}` | 列出中转链组（仅超级管理员可见）。 |
 | chain-group | [AddChainGroup](#addchaingroup-controller) | web → controller | `Result` | 用若干中转链创建一个中转链组。 |
 | chain-group | [DeleteChainGroup](#deletechaingroup-controller) | web → controller | `Result` | 删除中转链组。 |
-| rule | [ListRules](#listrules-controller) | web → controller | `{pageData: Result.Rules, total: Result.TotalCount}` | 分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）、Status（running 运行中 / paused 已暂停）组合筛选，零值不筛。OrderBy 为 range_traffic 时按 [From, To) 时间段内的计费流量排序（时间段规则同 stats/GetTrafficSeries，都为 0 时为最近 24 小时）。 |
-| rule | [AddRule](#addrule-controller) | web → controller | `Result` | 新建转发规则：先下发到入口节点 agent，成功后落库；非超级管理员只能使用自己可见的节点（本人 / 当前角色被授权）和可用的中转链（同 ListNodeChainRelationShips）；中转链所在出口不在入口的可选出口内（SetNodeExits）时拒绝；端口已被同节点其他规则（含已暂停的）占用时拒绝。 |
+| rule | [ListRules](#listrules-controller) | web → controller | `{pageData: Result.Rules, total: Result.TotalCount}` | 分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleId（精确匹配）、RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）、Status（running 运行中 / paused 已暂停）组合筛选，零值不筛。OrderBy 为 range_traffic 时按 [From, To) 时间段内的计费流量排序（时间段规则同 stats/GetTrafficSeries，都为 0 时为最近 24 小时）。 |
+| rule | [AddRule](#addrule-controller) | web → controller | `Result` | 新建转发规则，返回 RuleId：先下发到入口节点 agent，成功后落库；非超级管理员只能使用自己可见的节点（本人 / 当前角色被授权）和可用的中转链（同 ListNodeChainRelationShips）；中转链所在出口不在入口的可选出口内（SetNodeExits）时拒绝；端口已被同节点其他规则（含已暂停的）占用时拒绝。 |
 | rule | [ModifyRule](#modifyrule-controller) | web → controller | `Result` | 修改转发规则；端口 / 目标 / 中转链变化时重新下发到 agent（已暂停的规则只改记录，启动时按新配置生效）；改中转链时，非超级管理员只能改为自己可用的中转链，新中转链所在出口须在入口的可选出口内（SetNodeExits）；新端口已被同节点其他规则（含已暂停的）占用时拒绝。非超级管理员只能修改自己的规则。 |
 | rule | [DeleteRule](#deleterule-controller) | web → controller | `Result` | 删除转发规则；agent 不可达（connection refused）时仍删除记录；已暂停的规则只删记录、不下发 agent。 |
 | rule | [TestRule](#testrule-controller) | web → controller | `Result` | 测试规则连通性：入口 → 中转链、出口 → 目标地址的 TCP 延迟（毫秒）。 |
@@ -561,6 +565,106 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 | `Previous` | `*nginx.Backup` |  |
 | `Writable` | `bool` |  |
 
+### ListRuleDomains (controller)
+
+`POST /api/v1/domain?Action=ListRuleDomains` · web → controller
+
+列出转发规则绑定、HTTPS 入口地址及可用泛域名（仅超级管理员）。
+
+前端返回：`Result`
+
+**请求** `req.EmptyReq`
+
+
+**响应 Result** `resp.ListRuleDomainsResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Bindings` | `[]resp.RuleDomainVO` |  |
+| `EdgeIP` | `string` |  |
+| `Domains` | `[]string` |  |
+
+### PreviewRuleDomain (controller)
+
+`POST /api/v1/domain?Action=PreviewRuleDomain` · web → controller
+
+预检规则绑定，Host 为一级子域，Mode 为 http、https（回源协议）或 dns（仅解析）。返回配置和确认版本，不写入（仅超级管理员）。
+
+前端返回：`Result`
+
+**请求** `req.RuleDomainReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `RuleId` | `int64` | 必填 |
+| `DomainId` | `int64` | 必填 |
+| `Host` | `string` | 必填 |
+| `Mode` | `string` | 必填 |
+| `Revision` | `string` |  |
+
+**响应 Result** `resp.RuleDomainPlan`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Binding` | `resp.RuleDomainVO` |  |
+| `RemoteAddr` | `string` |  |
+| `ChainName` | `string` |  |
+| `CreateSite` | `bool` |  |
+| `CreateRecord` | `bool` |  |
+| `Config` | `string` |  |
+| `Revision` | `string` |  |
+
+### BindRuleDomain (controller)
+
+`POST /api/v1/domain?Action=BindRuleDomain` · web → controller
+
+提交预览返回的 Revision，按需创建 HTTPS 站点并创建或复用同址解析。未完成可重新预览重试（仅超级管理员）。
+
+前端返回：`Result`
+
+**请求** `req.RuleDomainReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `RuleId` | `int64` | 必填 |
+| `DomainId` | `int64` | 必填 |
+| `Host` | `string` | 必填 |
+| `Mode` | `string` | 必填 |
+| `Revision` | `string` |  |
+
+**响应 Result** `resp.RuleDomainVO`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `ID` | `int64` |  |
+| `RuleId` | `int64` |  |
+| `DomainId` | `int64` |  |
+| `Name` | `string` |  |
+| `Mode` | `string` |  |
+| `Address` | `string` |  |
+| `Target` | `string` |  |
+| `File` | `string` |  |
+| `State` | `string` |  |
+| `Reused` | `bool` |  |
+| `Stale` | `bool` |  |
+
+### UnbindRuleDomain (controller)
+
+`POST /api/v1/domain?Action=UnbindRuleDomain` · web → controller
+
+按绑定 ID 解除关联，仅清理本绑定创建且仍匹配的资源，保留原有解析（仅超级管理员）。
+
+前端返回：`null`
+
+**请求** `req.UnbindRuleDomainReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `ID` | `int64` | 必填 |
+
+**响应 Result** `resp.EmptyResp`
+
+
 ## chain
 
 ### ListChains (controller)
@@ -794,7 +898,7 @@ agent：关闭 Port 上的中转监听。
 
 `POST /api/v1/rule?Action=ListRules` · web → controller
 
-分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）、Status（running 运行中 / paused 已暂停）组合筛选，零值不筛。OrderBy 为 range_traffic 时按 [From, To) 时间段内的计费流量排序（时间段规则同 stats/GetTrafficSeries，都为 0 时为最近 24 小时）。
+分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleId（精确匹配）、RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）、Status（running 运行中 / paused 已暂停）组合筛选，零值不筛。OrderBy 为 range_traffic 时按 [From, To) 时间段内的计费流量排序（时间段规则同 stats/GetTrafficSeries，都为 0 时为最近 24 小时）。
 
 前端返回：`{pageData: Result.Rules, total: Result.TotalCount}`
 
@@ -807,6 +911,7 @@ agent：关闭 Port 上的中转监听。
 | `RuleName` | `string` |  |
 | `OrderBy` | `string` |  |
 | `Asc` | `bool` |  |
+| `RuleId` | `int64` |  |
 | `NodeId` | `int64` |  |
 | `ChainId` | `int64` |  |
 | `ListenPort` | `int32` |  |
@@ -827,7 +932,7 @@ agent：关闭 Port 上的中转监听。
 
 `POST /api/v1/rule?Action=AddRule` · web → controller
 
-新建转发规则：先下发到入口节点 agent，成功后落库；非超级管理员只能使用自己可见的节点（本人 / 当前角色被授权）和可用的中转链（同 ListNodeChainRelationShips）；中转链所在出口不在入口的可选出口内（SetNodeExits）时拒绝；端口已被同节点其他规则（含已暂停的）占用时拒绝。
+新建转发规则，返回 RuleId：先下发到入口节点 agent，成功后落库；非超级管理员只能使用自己可见的节点（本人 / 当前角色被授权）和可用的中转链（同 ListNodeChainRelationShips）；中转链所在出口不在入口的可选出口内（SetNodeExits）时拒绝；端口已被同节点其他规则（含已暂停的）占用时拒绝。
 
 前端返回：`Result`
 
@@ -843,10 +948,11 @@ agent：关闭 Port 上的中转监听。
 | `NodeId` | `int64` | 必填 |
 | `ChainId` | `int64` |  |
 
-**响应 Result** `resp.AddRuleResp`
+**响应 Result** `resp.CreatedRuleResp`
 
 | 字段 | 类型 | 约束 |
 | --- | --- | --- |
+| `RuleId` | `int64` |  |
 | `ListenPort` | `string` |  |
 | `RemoteAddr` | `string` |  |
 | `ChainId` | `string` |  |

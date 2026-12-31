@@ -59,6 +59,6 @@ export const http = {
   patch: <T>(url: string, data?: unknown) => request<T>({ url, method: 'PATCH', data }),
   delete: <T>(url: string) => request<T>({ url, method: 'DELETE' }),
   /** stander 风格接口：POST /stander/{group}?Action=xxx；group / action 必须在 spec 中（actions.gen.ts） */
-  action: <T = unknown, G extends StanderGroup = StanderGroup>(group: G, action: StanderAction<G>, data: unknown = {}) =>
-    request<T>({ url: `/stander/${group}`, method: 'POST', params: { Action: action }, data }),
+  action: <T = unknown, G extends StanderGroup = StanderGroup>(group: G, action: StanderAction<G>, data: unknown = {}, timeout?: number) =>
+    request<T>({ url: `/stander/${group}`, method: 'POST', params: { Action: action }, data, timeout }),
 }

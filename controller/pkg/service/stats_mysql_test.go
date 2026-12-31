@@ -29,7 +29,7 @@ func setupMySQL(t *testing.T) {
 	}
 	model.InitMysql(&config.Database{Username: "root", Password: "test", Addr: addr, DBName: "stander"})
 	db := model.GetDb()
-	for _, tbl := range []string{"rules", "chains", "nodes", "user_daily_traffic", "user_role_node_mappings",
+	for _, tbl := range []string{"rule_domains", "rules", "chains", "nodes", "user_daily_traffic", "user_role_node_mappings",
 		"rule_traffic_hourly", "rule_status", "node_status", "stats_batches", "`user`", "traffic_plan",
 		"user_role_chain_mappings", "node_chain_mappings", "node_allowed_exits"} {
 		db.Exec("DROP TABLE IF EXISTS " + tbl)
@@ -40,6 +40,9 @@ func setupMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := model.EnsureNodeExitTables(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.EnsureRuleDomains(db); err != nil {
 		t.Fatal(err)
 	}
 	ConfigurePlanUsage(true, false)

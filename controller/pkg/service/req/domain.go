@@ -4,6 +4,18 @@ import "github.com/Mr-LvGJ/stander/pkg/nginx"
 
 type NginxConfigReq nginx.Change
 
+type RuleDomainReq struct {
+	RuleId   int64  `json:"RuleId,required"`
+	DomainId int64  `json:"DomainId,required"`
+	Host     string `json:"Host,required"`
+	Mode     string `json:"Mode,required"`
+	Revision string `json:"Revision"`
+}
+
+type UnbindRuleDomainReq struct {
+	ID int64 `json:"ID,required"`
+}
+
 type AddDomainReq struct {
 	Name   string `json:"Name,required"`
 	Remark string `json:"Remark"`

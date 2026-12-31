@@ -78,6 +78,15 @@ var Actions = []Action{
 	{Group: "domain", Name: "PublishNginxConfig", From: Web, Req: req.NginxConfigReq{}, Resp: resp.ListNginxConfigsResp{},
 		Doc: "复检并按 Version 提交一个 zz-*.conf 文件，Delete 为 true 时删除整个文件。返回新版本，边缘异步热重载（仅超级管理员）。"},
 
+	{Group: "domain", Name: "ListRuleDomains", From: Web, Req: req.EmptyReq{}, Resp: resp.ListRuleDomainsResp{},
+		Doc: "列出转发规则绑定、HTTPS 入口地址及可用泛域名（仅超级管理员）。"},
+	{Group: "domain", Name: "PreviewRuleDomain", From: Web, Req: req.RuleDomainReq{}, Resp: resp.RuleDomainPlan{},
+		Doc: "预检规则绑定，Host 为一级子域，Mode 为 http、https（回源协议）或 dns（仅解析）。返回配置和确认版本，不写入（仅超级管理员）。"},
+	{Group: "domain", Name: "BindRuleDomain", From: Web, Req: req.RuleDomainReq{}, Resp: resp.RuleDomainVO{},
+		Doc: "提交预览返回的 Revision，按需创建 HTTPS 站点并创建或复用同址解析。未完成可重新预览重试（仅超级管理员）。"},
+	{Group: "domain", Name: "UnbindRuleDomain", From: Web, Req: req.UnbindRuleDomainReq{}, Resp: resp.EmptyResp{}, View: Empty(),
+		Doc: "按绑定 ID 解除关联，仅清理本绑定创建且仍匹配的资源，保留原有解析（仅超级管理员）。"},
+
 	// ---- chain ----
 	{Group: "chain", Name: "ListChains", From: Web, Req: req.ListChainReq{}, Resp: resp.ListChainResp{},
 		View: Page("Chains", "TotalCount"),
@@ -114,9 +123,9 @@ var Actions = []Action{
 	// ---- rule ----
 	{Group: "rule", Name: "ListRules", From: Web, Req: req.ListRuleReq{}, Resp: resp.ListRuleResp{},
 		View: Page("Rules", "TotalCount"),
-		Doc:  "分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）、Status（running 运行中 / paused 已暂停）组合筛选，零值不筛。OrderBy 为 range_traffic 时按 [From, To) 时间段内的计费流量排序（时间段规则同 stats/GetTrafficSeries，都为 0 时为最近 24 小时）。"},
-	{Group: "rule", Name: "AddRule", From: Web, Req: req.AddRuleReq{}, Resp: resp.AddRuleResp{},
-		Doc: "新建转发规则：先下发到入口节点 agent，成功后落库；非超级管理员只能使用自己可见的节点（本人 / 当前角色被授权）和可用的中转链（同 ListNodeChainRelationShips）；中转链所在出口不在入口的可选出口内（SetNodeExits）时拒绝；端口已被同节点其他规则（含已暂停的）占用时拒绝。"},
+		Doc:  "分页查询转发规则；非超级管理员只能看到自己的规则。可按 RuleId（精确匹配）、RuleName / RemoteAddr（包含匹配）、NodeId（入口节点）、ChainId（隧道，-1 为只看直连）、ListenPort、UserId（仅超级管理员生效）、Status（running 运行中 / paused 已暂停）组合筛选，零值不筛。OrderBy 为 range_traffic 时按 [From, To) 时间段内的计费流量排序（时间段规则同 stats/GetTrafficSeries，都为 0 时为最近 24 小时）。"},
+	{Group: "rule", Name: "AddRule", From: Web, Req: req.AddRuleReq{}, Resp: resp.CreatedRuleResp{},
+		Doc: "新建转发规则，返回 RuleId：先下发到入口节点 agent，成功后落库；非超级管理员只能使用自己可见的节点（本人 / 当前角色被授权）和可用的中转链（同 ListNodeChainRelationShips）；中转链所在出口不在入口的可选出口内（SetNodeExits）时拒绝；端口已被同节点其他规则（含已暂停的）占用时拒绝。"},
 	{Group: "rule", Name: "ModifyRule", From: Web, Req: req.ModifyRuleReq{}, Resp: resp.ModifyRuleResp{},
 		Doc: "修改转发规则；端口 / 目标 / 中转链变化时重新下发到 agent（已暂停的规则只改记录，启动时按新配置生效）；改中转链时，非超级管理员只能改为自己可用的中转链，新中转链所在出口须在入口的可选出口内（SetNodeExits）；新端口已被同节点其他规则（含已暂停的）占用时拒绝。非超级管理员只能修改自己的规则。"},
 	{Group: "rule", Name: "DeleteRule", From: Web, Req: req.DelRuleReq{}, Resp: resp.DelRuleResp{},

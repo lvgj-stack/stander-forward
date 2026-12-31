@@ -55,6 +55,7 @@ func main() {
 	g.UseDB(DB)
 	node := g.GenerateModel("nodes")
 	domain := g.GenerateModel("domains")
+	ruleDomain := g.GenerateModel("rule_domains")
 	trafficPlan := g.GenerateModel("traffic_plan")
 	udt := g.GenerateModel("user_daily_traffic")
 	ncm := g.GenerateModel("node_chain_mappings")
@@ -92,6 +93,7 @@ func main() {
 		chain,
 		node,
 		domain,
+		ruleDomain,
 		rule,
 		urcm,
 		urnm,

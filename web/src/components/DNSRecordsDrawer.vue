@@ -6,12 +6,13 @@ import {
 } from 'naive-ui'
 import { Plus, Refresh, Search } from '@vicons/tabler'
 import { domainApi } from '@/api'
-import type { Domain, DNSRecord } from '@/api/types'
+import type { Domain, DNSRecord, RuleDomain } from '@/api/types'
+import { RouterLink } from 'vue-router'
 import { useTable } from '@/composables/useTable'
 import CopyText from './CopyText.vue'
 import DNSRecordEditor, { recordTypes } from './DNSRecordEditor.vue'
 
-const props = defineProps<{ domain: Domain; narrow: boolean }>()
+const props = defineProps<{ domain: Domain; bindings: RuleDomain[]; narrow: boolean }>()
 const emit = defineEmits<{ close: []; lookup: [domain: Domain, host: string] }>()
 const message = useMessage()
 const dialog = useDialog()
@@ -60,6 +61,10 @@ function confirmDeletion(record: DNSRecord) {
 }
 
 function renderActions(r: DNSRecord) {
+  const binding = props.bindings.find(b => b.Name === r.name && b.Address === r.content && ['A', 'AAAA'].includes(r.type))
+  if (binding) {
+    return h(RouterLink, { to: { name: 'rules', query: { bindRule: binding.RuleId } } }, () => '转发规则 #' + binding.RuleId)
+  }
   return h(NSpace, { size: 2, wrap: false }, () => [
     h(NButton, { size: 'small', quaternary: true, onClick: () => emit('lookup', props.domain, hostOf(r.name)) }, () => '查询'),
     recordTypes.includes(r.type)

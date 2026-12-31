@@ -64,7 +64,7 @@ func testRule(ctx context.Context, _ *app.RequestContext, r *req.TestRuleReq) (*
 	return res, nil
 }
 
-func addRule(ctx context.Context, c *app.RequestContext, r *req.AddRuleReq) (*resp.AddRuleResp, error) {
+func addRule(ctx context.Context, c *app.RequestContext, r *req.AddRuleReq) (*resp.CreatedRuleResp, error) {
 	if r.ChainType == "" {
 		r.ChainType = string(common.TCPConnector)
 	}
@@ -99,7 +99,7 @@ func addRule(ctx context.Context, c *app.RequestContext, r *req.AddRuleReq) (*re
 	}
 
 	uid := who.UserID
-	if err := dal.Rule.WithContext(ctx).Create(&entity.Rule{
+	created := &entity.Rule{
 		RuleName:   &r.RuleName,
 		ListenPort: &r.ListenPort,
 		RemoteAddr: &r.RemoteAddr,
@@ -107,13 +107,14 @@ func addRule(ctx context.Context, c *app.RequestContext, r *req.AddRuleReq) (*re
 		ChainID:    &r.ChainId,
 		Protocol:   &r.ChainType,
 		UserID:     &uid,
-	}); err != nil {
+	}
+	if err := dal.Rule.WithContext(ctx).Create(created); err != nil {
 		if isDuplicate(err) {
 			return nil, errors.New("the specified rule already exist")
 		}
 		return nil, err
 	}
-	return &resp.AddRuleResp{}, nil
+	return &resp.CreatedRuleResp{RuleId: created.ID}, nil
 }
 
 // ownRule 取当前用户可操作的规则（非超级管理员只能取到自己的），预加载入口节点与隧道。
@@ -159,8 +160,13 @@ func portClosedOnAgent(err error) bool {
 }
 
 func delRule(ctx context.Context, c *app.RequestContext, r *req.DelRuleReq) (*resp.DelRuleResp, error) {
+	bindingMu.RLock()
+	defer bindingMu.RUnlock()
 	rule, err := ownRule(ctx, c, r.ID)
 	if err != nil {
+		return nil, err
+	}
+	if err := rejectBound(ctx, "rule_id = ?", r.ID); err != nil {
 		return nil, err
 	}
 
@@ -189,6 +195,9 @@ func listRule(ctx context.Context, c *app.RequestContext, r *req.ListRuleReq) (*
 		q = append(q, dal.Rule.UserID.Eq(who.UserID))
 	} else if r.UserId != 0 {
 		q = append(q, dal.Rule.UserID.Eq(r.UserId))
+	}
+	if r.RuleId != 0 {
+		q = append(q, dal.Rule.ID.Eq(r.RuleId))
 	}
 	if r.RuleName != "" {
 		q = append(q, dal.Rule.RuleName.Like(likeContains(r.RuleName)))
@@ -308,6 +317,8 @@ func agentRuleOf(rule *entity.Rule) req.ModifyRuleReq {
 }
 
 func modifyRule(ctx context.Context, c *app.RequestContext, r *req.ModifyRuleReq) (*resp.ModifyRuleResp, error) {
+	bindingMu.RLock()
+	defer bindingMu.RUnlock()
 	rule, err := ownRule(ctx, c, r.ID)
 	if err != nil {
 		return nil, err
@@ -333,6 +344,9 @@ func modifyRule(ctx context.Context, c *app.RequestContext, r *req.ModifyRuleReq
 		changed = true
 	}
 	if r.ListenPort != 0 && r.ListenPort != *rule.ListenPort {
+		if err := rejectBound(ctx, "rule_id = ?", r.ID); err != nil {
+			return nil, err
+		}
 		if err := checkPortFree(ctx, *rule.NodeID, r.ListenPort, rule.ID); err != nil {
 			return nil, err
 		}
@@ -348,6 +362,11 @@ func modifyRule(ctx context.Context, c *app.RequestContext, r *req.ModifyRuleReq
 	if r.RuleName != "" {
 		update.RuleName = &r.RuleName
 	}
+	if changed && !callerOf(c).superAdmin() {
+		if err := rejectBound(ctx, "rule_id = ?", r.ID); err != nil {
+			return nil, err
+		}
+	}
 
 	if changed && !rule.Paused { // 已暂停的规则只改记录，启动时按新配置下发（spec 0021）
 		if _, err := callAgent[resp.ModifyRuleResp](&rule.Node, "rule", "ModifyRule", agentReq); err != nil {
@@ -361,6 +380,8 @@ func modifyRule(ctx context.Context, c *app.RequestContext, r *req.ModifyRuleReq
 }
 
 func modifyRules(ctx context.Context, _ *app.RequestContext, r *req.ModifyRulesReq) (*resp.EmptyResp, error) {
+	bindingMu.RLock()
+	defer bindingMu.RUnlock()
 	rules, err := dal.Rule.WithContext(ctx).Where(dal.Rule.ID.In(r.RuleIDs...)).Preload(dal.Rule.Node, dal.Rule.Chain).Find()
 	if err != nil {
 		return nil, err
@@ -423,6 +444,8 @@ func setRulePaused(ctx context.Context, id int64, paused bool) error {
 
 // pauseRule 暂停规则（spec 0021）：先让 agent 关闭监听端口，确认端口已不在监听后再标记为已暂停。
 func pauseRule(ctx context.Context, c *app.RequestContext, r *req.PauseRuleReq) (*resp.EmptyResp, error) {
+	bindingMu.RLock()
+	defer bindingMu.RUnlock()
 	rule, err := ownRule(ctx, c, r.ID)
 	if err != nil {
 		return nil, err

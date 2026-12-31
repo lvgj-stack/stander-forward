@@ -23,6 +23,7 @@ var (
 	Node                 *node
 	NodeChainMapping     *nodeChainMapping
 	Rule                 *rule
+	RuleDomain           *ruleDomain
 	TrafficPlan          *trafficPlan
 	User                 *user
 	UserDailyTraffic     *userDailyTraffic
@@ -38,6 +39,7 @@ func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 	Node = &Q.Node
 	NodeChainMapping = &Q.NodeChainMapping
 	Rule = &Q.Rule
+	RuleDomain = &Q.RuleDomain
 	TrafficPlan = &Q.TrafficPlan
 	User = &Q.User
 	UserDailyTraffic = &Q.UserDailyTraffic
@@ -54,6 +56,7 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 		Node:                 newNode(db, opts...),
 		NodeChainMapping:     newNodeChainMapping(db, opts...),
 		Rule:                 newRule(db, opts...),
+		RuleDomain:           newRuleDomain(db, opts...),
 		TrafficPlan:          newTrafficPlan(db, opts...),
 		User:                 newUser(db, opts...),
 		UserDailyTraffic:     newUserDailyTraffic(db, opts...),
@@ -71,6 +74,7 @@ type Query struct {
 	Node                 node
 	NodeChainMapping     nodeChainMapping
 	Rule                 rule
+	RuleDomain           ruleDomain
 	TrafficPlan          trafficPlan
 	User                 user
 	UserDailyTraffic     userDailyTraffic
@@ -89,6 +93,7 @@ func (q *Query) clone(db *gorm.DB) *Query {
 		Node:                 q.Node.clone(db),
 		NodeChainMapping:     q.NodeChainMapping.clone(db),
 		Rule:                 q.Rule.clone(db),
+		RuleDomain:           q.RuleDomain.clone(db),
 		TrafficPlan:          q.TrafficPlan.clone(db),
 		User:                 q.User.clone(db),
 		UserDailyTraffic:     q.UserDailyTraffic.clone(db),
@@ -114,6 +119,7 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 		Node:                 q.Node.replaceDB(db),
 		NodeChainMapping:     q.NodeChainMapping.replaceDB(db),
 		Rule:                 q.Rule.replaceDB(db),
+		RuleDomain:           q.RuleDomain.replaceDB(db),
 		TrafficPlan:          q.TrafficPlan.replaceDB(db),
 		User:                 q.User.replaceDB(db),
 		UserDailyTraffic:     q.UserDailyTraffic.replaceDB(db),
@@ -129,6 +135,7 @@ type queryCtx struct {
 	Node                 *nodeDo
 	NodeChainMapping     *nodeChainMappingDo
 	Rule                 *ruleDo
+	RuleDomain           *ruleDomainDo
 	TrafficPlan          *trafficPlanDo
 	User                 *userDo
 	UserDailyTraffic     *userDailyTrafficDo
@@ -144,6 +151,7 @@ func (q *Query) WithContext(ctx context.Context) *queryCtx {
 		Node:                 q.Node.WithContext(ctx),
 		NodeChainMapping:     q.NodeChainMapping.WithContext(ctx),
 		Rule:                 q.Rule.WithContext(ctx),
+		RuleDomain:           q.RuleDomain.WithContext(ctx),
 		TrafficPlan:          q.TrafficPlan.WithContext(ctx),
 		User:                 q.User.WithContext(ctx),
 		UserDailyTraffic:     q.UserDailyTraffic.WithContext(ctx),

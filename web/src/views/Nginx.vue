@@ -26,6 +26,7 @@ const filtered = computed(() => {
 })
 const previous = computed(() => snapshot.value?.Previous)
 const selected = ref('')
+const managedRuleId = computed(() => /^zz-stander-rule-(\d+)-/.exec(selected.value)?.[1])
 const file = computed(() => files.value.find((f) => f.name === selected.value))
 const content = ref('')
 const revision = ref(0)
@@ -229,7 +230,8 @@ async function copy() {
           </div>
           <NginxEditor ref="editor" :key="revision" :initial="content" :readonly="!editable || !!busy" @change="(v) => { content = v; resetStatus() }" />
           <div class="foot">
-            <span v-if="!editable">{{ snapshot.Writable ? '公共配置只读，由部署仓库维护。' : '当前入口为只读模式。' }}</span>
+            <RouterLink v-if="managedRuleId" :to="{ name: 'rules', query: { bindRule: managedRuleId } }">由转发规则 #{{ managedRuleId }} 管理，查看域名绑定</RouterLink>
+            <span v-else-if="!editable">{{ snapshot.Writable ? '公共配置只读，由部署仓库维护。' : '当前入口为只读模式。' }}</span>
             <span v-else>发布将更新整个文件，入口通过校验后自动热重载。</span>
             <NButton v-if="file && editable" size="small" quaternary type="error" :disabled="dirty || !!busy" @click="check(true, true)">删除文件</NButton>
           </div>
@@ -255,7 +257,7 @@ async function copy() {
       <template #footer>
         <NSpace justify="end">
           <NButton :disabled="!!busy" @click="preview = undefined; history = false">取消</NButton>
-          <NButton v-if="history && snapshot?.Writable" :disabled="!diff?.length" @click="restore">{{ previous?.existed ? '将旧版载入草稿' : '预览撤销新增' }}</NButton>
+          <NButton v-if="history && snapshot?.Writable && !previous?.name.startsWith('zz-stander-rule-')" :disabled="!diff?.length" @click="restore">{{ previous?.existed ? '将旧版载入草稿' : '预览撤销新增' }}</NButton>
           <NButton v-if="preview" :type="preview.Delete ? 'error' : 'primary'" :loading="busy === 'publish'" :disabled="!diff?.length" @click="publish">
             {{ preview.Delete ? '确认删除' : '确认发布' }}
           </NButton>
