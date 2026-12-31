@@ -1,6 +1,7 @@
 // 本地演示用 mock 后端：模拟控制面的控制台接口，便于在无数据库环境下预览前端
 // 用法：node mock/server.mjs  然后 pnpm dev（默认代理到 :8123）
 import http from 'node:http'
+import { createHash } from 'node:crypto'
 import { isIP } from 'node:net'
 import { domainToASCII } from 'node:url'
 
@@ -219,6 +220,7 @@ server {
   ],
 }
 function nginxChange(b, publish) {
+  if (b.Name.startsWith('zz-stander-rule-')) throw new Error('请从转发规则管理该站点')
   if (b.Version !== nginx.Version) throw new Error('入口配置已变更，请刷新后重新核对')
   if (!/^zz-[a-z0-9.-]+\.conf$/.test(b.Name)) throw new Error('配置只读')
   const prev = nginx.Files.find((f) => f.name === b.Name)
@@ -233,8 +235,67 @@ function nginxChange(b, publish) {
   return nginx
 }
 
+const bindings = []
+const edgeIP = '192.0.2.10'
+const hash = data => createHash('sha256').update(data).digest('hex')
+function bound(predicate) {
+  if (bindings.some(predicate)) throw new Error('已有域名绑定，请先在转发规则中解绑')
+}
+function previewBinding({ DomainId, RuleId, Mode, Host }) {
+  const d = domainOf(DomainId)
+  const rule = rules.find(r => r.id === RuleId)
+  if (!rule || rule.paused) throw new Error('请先启动转发规则')
+  const { node, chain } = withRel.rule(rule)
+  const ip = node.ipv4 || node.ip
+  if (!ip || rule.listenPort === node.port) throw new Error('入口地址或端口不可用')
+  if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(Host)) throw new Error('请填写一个子域名，例如 files')
+  const Name = recordName(d.name, Host)
+  bound(b => b.Name === Name)
+  const web = Mode !== 'dns'
+  if (web && !nginx.Domains.includes(d.name)) throw new Error('当前域名仅支持 DNS')
+  if (web && nginx.Files.some(f => f.hosts.includes(Name))) throw new Error('域名已在其他站点中使用')
+  const Target = ip + ':' + rule.listenPort
+  const Address = web ? edgeIP : ip
+  const matches = recordsOf(DomainId).filter(r => r.name === Name && ['A', 'AAAA', 'CNAME'].includes(r.type))
+  if (matches.length > 1 || matches.some(r => r.proxied || r.type !== 'A' || r.content !== Address)) throw new Error('同名解析冲突，未覆盖原记录')
+  const File = web ? 'zz-stander-rule-' + RuleId + '-' + hash(Name).slice(0, 20) + '.conf' : ''
+  const Binding = { ID: 0, DomainId, RuleId, Name, Mode, Address, Target, File, Reused: !!matches.length, State: 'pending', Stale: false }
+  const tls = Mode === 'https' ? '        proxy_ssl_server_name on;\n        proxy_ssl_name $host;\n        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;\n        proxy_ssl_verify on;\n' : ''
+  const Config = web ? 'server {\n    listen 443 ssl;\n    http2 on;\n    server_name ' + Name +
+    ';\n    location / {\n        include /etc/nginx/conf.d/proxy_headers.inc;\n' + tls + '        proxy_pass ' + Mode + '://' + Target + ';\n    }\n}\n' : ''
+  const plan = { Binding, Config, RemoteAddr: rule.remoteAddr, ChainName: chain.chainName || '', CreateSite: web, CreateRecord: !matches.length }
+  return { ...plan, Revision: hash(JSON.stringify([plan, nginx.Version, matches])) }
+}
 const handlers = {
   domain: {
+    ListRuleDomains: () => ({ Bindings: bindings, EdgeIP: edgeIP, Domains: nginx.Domains }),
+    PreviewRuleDomain: previewBinding,
+    BindRuleDomain: (b) => {
+      const { Binding: item, Config, Revision } = previewBinding(b)
+      if (Revision !== b.Revision) throw new Error('规则、解析或入口已变更，请重新预览')
+      item.ID = ++seq
+      item.State = 'active'
+      if (!item.Reused) recordsOf(item.DomainId).unshift({ id: 'bind' + item.ID, name: item.Name, type: 'A', content: item.Address, proxied: false, ttl: 1 })
+      if (item.File) {
+        nginx.Files.unshift({ name: item.File, content: Config, hosts: [item.Name], editable: false })
+        nginx.Version = String(Number(nginx.Version) + 1)
+      }
+      bindings.unshift(item)
+      return item
+    },
+    UnbindRuleDomain: ({ ID }) => {
+      const item = bindings.find(b => b.ID === ID)
+      if (!item) throw new Error('绑定不存在')
+      const records = recordsOf(item.DomainId)
+      const i = records.findIndex(r => r.id === 'bind' + ID)
+      if (i >= 0) records.splice(i, 1)
+      if (item.File) {
+        nginx.Files = nginx.Files.filter(f => f.name !== item.File)
+        nginx.Version = String(Number(nginx.Version) + 1)
+      }
+      bindings.splice(bindings.indexOf(item), 1)
+      return null
+    },
     ListNginxConfigs: () => nginx,
     CheckNginxConfig: (b) => nginxChange(b, false),
     PublishNginxConfig: (b) => nginxChange(b, true),
@@ -251,10 +312,12 @@ const handlers = {
       return seq
     },
     EditDomain: (b) => {
+      if (b.Mode !== 'cloudflare') bound(item => item.DomainId === b.ID)
       Object.assign(domainOf(b.ID), { remark: b.Remark, mode: b.Mode })
       return null
     },
     DeleteDomain: (b) => {
+      bound(item => item.DomainId === b.ID)
       const index = domains.findIndex((d) => d.id === b.ID)
       if (index !== -1) domains.splice(index, 1)
       return null
@@ -276,18 +339,21 @@ const handlers = {
       return { pageData: page(rows, b.PageNo, b.PageSize), total: rows.length }
     },
     AddDNSRecord: (b) => {
+      if (['A', 'AAAA', 'CNAME'].includes(b.Type)) bound(item => item.Name === recordData(b).name)
       recordsOf(b.DomainId).unshift({ id: String(++seq), ...recordData(b) })
       return null
     },
     EditDNSRecord: (b) => {
       const record = recordsOf(b.DomainId).find((r) => r.id === b.RecordId)
       if (!record) throw new Error('记录不存在')
+      bound(item => item.Name === record.name || item.Name === recordData(b).name)
       Object.assign(record, recordData(b))
       return null
     },
     DeleteDNSRecord: (b) => {
       const rows = recordsOf(b.DomainId)
       const index = rows.findIndex((r) => r.id === b.RecordId)
+      bound(item => item.Name === rows[index]?.name)
       if (index !== -1) rows.splice(index, 1)
       return null
     },
@@ -342,6 +408,7 @@ const handlers = {
     ListRules: (b) => {
       // 筛选与控制面一致（spec 0014）：零值不筛，ChainId -1 只看直连，UserId 仅超管生效（mock 当前用户即超管）
       let l = rules.filter((r) =>
+        (!b.RuleId || r.id === b.RuleId) &&
         (!b.RuleName || r.ruleName.includes(b.RuleName)) &&
         (!b.NodeId || r.nodeId === b.NodeId) &&
         (!(b.ChainId > 0) || r.chainId === b.ChainId) && (b.ChainId !== -1 || !r.chainId) &&
@@ -357,9 +424,9 @@ const handlers = {
       }
       return { pageData: page(l, b.PageNo || 1, b.PageSize || 10).map(withRel.rule), total: l.length }
     },
-    AddRule: (b) => { if (!exitAllowed(b.NodeId, b.ChainId)) throw exitDenied(b.NodeId, b.ChainId); rules.unshift({ id: ++seq, ruleName: b.RuleName, nodeId: b.NodeId, chainId: b.ChainId, listenPort: b.ListenPort, remoteAddr: b.RemoteAddr, traffic: 0, protocol: b.ChainType, createdAt: iso(), updatedAt: iso() }); return {} },
-    ModifyRule: (b) => { const r = rules.find((x) => x.id === b.ID); if (b.ChainId && b.ChainId !== r.chainId && !exitAllowed(r.nodeId, b.ChainId)) throw exitDenied(r.nodeId, b.ChainId); Object.assign(r, { ruleName: b.RuleName || r.ruleName, listenPort: b.ListenPort || r.listenPort, remoteAddr: b.RemoteAddr || r.remoteAddr, chainId: b.ChainId || r.chainId }); return {} },
-    DeleteRule: (b) => { rules = rules.filter((r) => r.id !== b.ID); return { RuleId: b.ID } },
+    AddRule: (b) => { if (!exitAllowed(b.NodeId, b.ChainId)) throw exitDenied(b.NodeId, b.ChainId); rules.unshift({ id: ++seq, ruleName: b.RuleName, nodeId: b.NodeId, chainId: b.ChainId, listenPort: b.ListenPort, remoteAddr: b.RemoteAddr, traffic: 0, protocol: b.ChainType, createdAt: iso(), updatedAt: iso() }); return { RuleId: seq } },
+    ModifyRule: (b) => { const r = rules.find((x) => x.id === b.ID); if (b.ListenPort && b.ListenPort !== r.listenPort) bound(item => item.RuleId === b.ID); if (b.ChainId && b.ChainId !== r.chainId && !exitAllowed(r.nodeId, b.ChainId)) throw exitDenied(r.nodeId, b.ChainId); Object.assign(r, { ruleName: b.RuleName || r.ruleName, listenPort: b.ListenPort || r.listenPort, remoteAddr: b.RemoteAddr || r.remoteAddr, chainId: b.ChainId || r.chainId }); return {} },
+    DeleteRule: (b) => { bound(item => item.RuleId === b.ID); rules = rules.filter((r) => r.id !== b.ID); return { RuleId: b.ID } },
     // 暂停 / 启动（spec 0021）
     PauseRule: (b) => { rules.find((x) => x.id === b.ID).paused = true; return {} },
     ResumeRule: (b) => { rules.find((x) => x.id === b.ID).paused = false; return {} },

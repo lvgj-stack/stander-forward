@@ -20,6 +20,14 @@ type AddRuleResp struct {
 	ChainId string
 }
 
+// CreatedRuleResp is web-only. The agent's AddRuleResp stays unchanged.
+type CreatedRuleResp struct {
+	RuleId     int64
+	ListenPort string
+	RemoteAddr string
+	ChainId    string
+}
+
 type TestRuleResp struct {
 	InboundName string `json:"inboundName,omitempty"`
 	InboundTo   string `json:"inboundTo,omitempty"`

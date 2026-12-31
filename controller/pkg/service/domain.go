@@ -104,6 +104,8 @@ func addDomain(ctx context.Context, c *app.RequestContext, r *req.AddDomainReq) 
 }
 
 func editDomain(ctx context.Context, c *app.RequestContext, r *req.EditDomainReq) (*resp.EmptyResp, error) {
+	bindingMu.RLock()
+	defer bindingMu.RUnlock()
 	row, err := domainByID(ctx, c, r.ID)
 	if err != nil {
 		return nil, err
@@ -114,6 +116,11 @@ func editDomain(ctx context.Context, c *app.RequestContext, r *req.EditDomainReq
 	}
 	if oldZone == row.ZoneID && oldRemark == row.Remark {
 		return &resp.EmptyResp{}, nil
+	}
+	if oldZone != row.ZoneID {
+		if err := rejectBound(ctx, "domain_id = ?", r.ID); err != nil {
+			return nil, err
+		}
 	}
 	// 匹配区域需要网络请求，期间可能有其他管理员修改或移除了登记。
 	d := dal.Domain
@@ -129,8 +136,13 @@ func editDomain(ctx context.Context, c *app.RequestContext, r *req.EditDomainReq
 }
 
 func deleteDomain(ctx context.Context, c *app.RequestContext, r *req.DeleteDomainReq) (*resp.EmptyResp, error) {
+	bindingMu.RLock()
+	defer bindingMu.RUnlock()
 	if !callerOf(c).superAdmin() {
 		return nil, permissionDenyError
+	}
+	if err := rejectBound(ctx, "domain_id = ?", r.ID); err != nil {
+		return nil, err
 	}
 	_, err := dal.Domain.WithContext(ctx).Where(dal.Domain.ID.Eq(r.ID)).Delete()
 	return &resp.EmptyResp{}, err
@@ -184,6 +196,8 @@ func editDNSRecord(ctx context.Context, c *app.RequestContext, r *req.DNSRecordR
 }
 
 func writeDNSRecord(ctx context.Context, c *app.RequestContext, r *req.DNSRecordReq, write func(context.Context, string, dns.Record) error) (*resp.EmptyResp, error) {
+	bindingMu.RLock()
+	defer bindingMu.RUnlock()
 	row, err := managedDomain(ctx, c, r.DomainId)
 	if err != nil {
 		return nil, err
@@ -191,6 +205,16 @@ func writeDNSRecord(ctx context.Context, c *app.RequestContext, r *req.DNSRecord
 	name, err := dns.RecordName(row.Name, r.Host)
 	if err != nil {
 		return nil, err
+	}
+	if r.RecordId != "" {
+		if err := rejectBound(ctx, "domain_id = ? AND record_id = ?", row.ID, r.RecordId); err != nil {
+			return nil, err
+		}
+	}
+	if r.Type == "A" || r.Type == "AAAA" || r.Type == "CNAME" {
+		if err := rejectBound(ctx, "name = ?", name); err != nil {
+			return nil, err
+		}
 	}
 	record := dns.Record{
 		ID: r.RecordId, Name: name, Type: r.Type, Content: r.Content,
@@ -200,8 +224,13 @@ func writeDNSRecord(ctx context.Context, c *app.RequestContext, r *req.DNSRecord
 }
 
 func deleteDNSRecord(ctx context.Context, c *app.RequestContext, r *req.DeleteDNSRecordReq) (*resp.EmptyResp, error) {
+	bindingMu.RLock()
+	defer bindingMu.RUnlock()
 	row, err := managedDomain(ctx, c, r.DomainId)
 	if err != nil {
+		return nil, err
+	}
+	if err := rejectBound(ctx, "domain_id = ? AND record_id = ?", row.ID, r.RecordId); err != nil {
 		return nil, err
 	}
 	return &resp.EmptyResp{}, cloudflare().Delete(ctx, row.ZoneID, r.RecordId)

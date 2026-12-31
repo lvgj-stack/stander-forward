@@ -70,6 +70,7 @@ type Record struct {
 	TTL      int    `json:"ttl"`
 	Priority *int   `json:"priority,omitempty"`
 	Proxied  bool   `json:"proxied"`
+	Comment  string `json:"comment,omitempty"`
 }
 
 func (r *Record) normalize() error {

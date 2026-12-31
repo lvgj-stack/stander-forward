@@ -84,6 +84,34 @@ export interface Domain {
   createdAt: string
 }
 
+export interface RuleDomainInput {
+  RuleId: number
+  DomainId: number
+  Host: string
+  Mode: 'http' | 'https' | 'dns'
+}
+
+export interface RuleDomain extends Omit<RuleDomainInput, 'Host'> {
+  ID: number
+  Name: string
+  Address: string
+  Target: string
+  File: string
+  State: 'pending' | 'active' | 'removing'
+  Reused: boolean
+  Stale: boolean
+}
+
+export interface RuleDomainPlan {
+  Binding: RuleDomain
+  Config: string
+  Revision: string
+  RemoteAddr: string
+  ChainName: string
+  CreateSite: boolean
+  CreateRecord: boolean
+}
+
 export interface DNSLookup {
   Name: string
   Results: { type: string; values: string[]; error?: string }[]

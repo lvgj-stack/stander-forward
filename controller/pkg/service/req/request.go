@@ -96,6 +96,7 @@ type ListRuleReq struct {
 	Asc      bool
 
 	// 筛选（spec 0014），零值表示不筛。
+	RuleId     int64  `json:"RuleId,omitempty"`     // 域名绑定跳转，精确匹配
 	NodeId     int64  `json:"NodeId,omitempty"`     // 入口节点
 	ChainId    int64  `json:"ChainId,omitempty"`    // 隧道；-1 表示只看直连（不经隧道）
 	ListenPort int32  `json:"ListenPort,omitempty"` // 监听端口，精确匹配

@@ -96,6 +96,8 @@ func addChain(ctx context.Context, c *app.RequestContext, r *req.AddChainReq) (*
 }
 
 func delChain(ctx context.Context, c *app.RequestContext, r *req.DelChainReq) (*resp.DelChainResp, error) {
+	bindingMu.RLock()
+	defer bindingMu.RUnlock()
 	who := callerOf(c)
 	if !who.superAdmin() {
 		_, err := dal.UserRoleChainMapping.WithContext(ctx).
@@ -108,6 +110,9 @@ func delChain(ctx context.Context, c *app.RequestContext, r *req.DelChainReq) (*
 		}
 	}
 
+	if err := rejectBound(ctx, "rule_id IN (SELECT id FROM rules WHERE chain_id = ? AND deleted_at IS NULL)", r.ID); err != nil {
+		return nil, err
+	}
 	chain, err := dal.Chain.WithContext(ctx).Where(dal.Chain.ID.Eq(r.ID)).Preload(dal.Chain.Node).First()
 	if err != nil {
 		return nil, err

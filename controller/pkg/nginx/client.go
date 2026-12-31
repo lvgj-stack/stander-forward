@@ -152,7 +152,7 @@ func (c *Client) snapshot(cm *configMap) *Snapshot {
 		if !configFile.MatchString(name) {
 			continue
 		}
-		file := File{Name: name, Content: content, Editable: s.Writable && siteFile.MatchString(name), Hosts: []string{}}
+		file := File{Name: name, Content: content, Editable: s.Writable && siteFile.MatchString(name) && !IsRuleFile(name), Hosts: []string{}}
 		for _, match := range names.FindAllStringSubmatch(content, -1) {
 			for _, host := range strings.Fields(match[1]) {
 				if host != "_" && !slices.Contains(file.Hosts, host) {
@@ -194,6 +194,13 @@ type Change struct {
 
 // Apply always builds and tests the full candidate, even after a successful preview.
 func (c *Client) Apply(ctx context.Context, r Change, userID int32, publish bool) (*Snapshot, error) {
+	if IsRuleFile(r.Name) {
+		return nil, errors.New("此文件由转发规则维护，请从规则管理域名绑定")
+	}
+	return c.apply(ctx, r, userID, publish)
+}
+
+func (c *Client) apply(ctx context.Context, r Change, userID int32, publish bool) (*Snapshot, error) {
 	if !c.policy.writable() || !siteFile.MatchString(r.Name) {
 		return nil, errors.New("该配置不可编辑，仅允许管理 zz-*.conf 站点文件")
 	}

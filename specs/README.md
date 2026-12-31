@@ -48,3 +48,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0023](0023-agent-no-log.md) | 安装时可关闭 agent 日志 | 已完成 |
 | [0024](0024-domain-dns.md) | 域名管理与 DNS 解析 | 已完成 |
 | [0025](0025-nginx.md) | 边缘 Nginx 配置管理 | 已完成 |
+| [0026](0026-rule-domains.md) | 从转发规则绑定域名 | 已完成 |

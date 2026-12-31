@@ -7,7 +7,7 @@ import {
 } from 'naive-ui'
 import { Plus, Refresh, Search, World } from '@vicons/tabler'
 import { domainApi } from '@/api'
-import type { Domain, DomainMode } from '@/api/types'
+import type { Domain, DomainMode, RuleDomain } from '@/api/types'
 import CopyText from '@/components/CopyText.vue'
 import DNSLookupModal from '@/components/DNSLookupModal.vue'
 import DNSRecordsDrawer from '@/components/DNSRecordsDrawer.vue'
@@ -24,6 +24,16 @@ narrowQuery.addEventListener('change', onNarrow)
 onBeforeUnmount(() => narrowQuery.removeEventListener('change', onNarrow))
 
 const domains = ref<Domain[]>([])
+const bindings = ref<RuleDomain[]>([])
+function domainName(d: Domain) {
+  const links = bindings.value.filter(b => b.DomainId === d.id)
+  return h('div', [h(CopyText, { text: d.name }), ...links.map(b =>
+    h('div', h(NButton, {
+      text: true, size: 'tiny', type: b.Stale || b.State !== 'active' ? 'warning' : 'primary',
+      onClick: () => router.push({ name: 'rules', query: { bindRule: b.RuleId } }),
+    }, () => b.Name.split('.')[0] + ' → 规则 #' + b.RuleId)),
+  )])
+}
 const configured = ref(false)
 const loading = ref(false)
 const keyword = ref('')
@@ -39,8 +49,9 @@ async function load() {
   const current = ++sequence
   loading.value = true
   try {
-    const res = await domainApi.list()
+    const [res, linked] = await Promise.all([domainApi.list(), domainApi.bindings().catch(() => null)])
     if (current !== sequence) return
+    bindings.value = linked?.Bindings || []
     domains.value = res.Domains
     configured.value = res.CloudflareConfigured
   } catch (e: any) {
@@ -124,7 +135,7 @@ function renderActions(d: Domain) {
 const compactColumns: DataTableColumns<Domain> = [{
   key: 'domain',
   render: (d) => h('div', { class: 'compact' }, [
-    h(CopyText, { text: d.name }),
+    domainName(d),
     h('div', { class: 'text-2' }, [d.mode === 'lookup' ? '仅查询' : 'Cloudflare', d.remark && ` · ${d.remark}`]),
     renderActions(d),
   ]),
@@ -133,7 +144,7 @@ const compactColumns: DataTableColumns<Domain> = [{
 const columns: DataTableColumns<Domain> = [
   {
     title: '域名', key: 'name', minWidth: 210, ellipsis: true,
-    render: (d) => h(CopyText, { text: d.name }),
+    render: domainName,
   },
   {
     title: '接入方式', key: 'mode', width: 145,
@@ -207,7 +218,7 @@ onMounted(load)
         </NSpace>
       </template>
     </NModal>
-    <DNSRecordsDrawer v-if="records" :domain="records" :narrow="narrow" @close="records = null" @lookup="openLookup" />
+    <DNSRecordsDrawer v-if="records" :domain="records" :bindings="bindings" :narrow="narrow" @close="records = null" @lookup="openLookup" />
     <DNSLookupModal v-if="lookup" :domain="lookup.domain" :host="lookup.host" @close="lookup = null" />
   </div>
 </template>

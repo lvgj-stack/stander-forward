@@ -25,6 +25,8 @@ var (
 type Policy struct {
 	Domains []string
 	Targets []string
+	// 只在 ApplyRule 的副本上设置。普通原文编辑永远不能选择这一目标。
+	ruleTarget string
 }
 
 func (p Policy) writable() bool { return len(p.Domains) > 0 && len(p.Targets) > 0 }
@@ -32,6 +34,9 @@ func (p Policy) writable() bool { return len(p.Domains) > 0 && len(p.Targets) > 
 // Only accept literal destinations. A wildcard may match a single service in
 // an explicitly trusted Kubernetes namespace, never an arbitrary DNS suffix.
 func (p Policy) allows(target string) bool {
+	if target != "" && target == p.ruleTarget {
+		return true
+	}
 	if !endpoint.MatchString(target) {
 		return false
 	}

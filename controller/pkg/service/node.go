@@ -66,6 +66,8 @@ func addNode(ctx context.Context, c *app.RequestContext, r *req.AddNodeReq) (*re
 }
 
 func delNode(ctx context.Context, c *app.RequestContext, r *req.DelNodeReq) (*resp.DelNodeResp, error) {
+	bindingMu.RLock()
+	defer bindingMu.RUnlock()
 	who := callerOf(c)
 	if !who.superAdmin() {
 		_, err := dal.UserRoleNodeMapping.WithContext(ctx).
@@ -76,6 +78,9 @@ func delNode(ctx context.Context, c *app.RequestContext, r *req.DelNodeReq) (*re
 		if err != nil {
 			return nil, err
 		}
+	}
+	if err := rejectBound(ctx, "node_id = ? OR rule_id IN (SELECT r.id FROM rules r JOIN chains c ON r.chain_id = c.id WHERE c.node_id = ? AND r.deleted_at IS NULL)", r.ID, r.ID); err != nil {
+		return nil, err
 	}
 	if _, err := dal.Node.WithContext(ctx).Where(dal.Node.ID.Eq(r.ID)).Delete(&entity.Node{}); err != nil {
 		return nil, err

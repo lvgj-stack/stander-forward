@@ -32,6 +32,10 @@ func ControllerHandlers() rpc.Handlers {
 		"domain/ListNginxConfigs":   rpc.H(listNginxConfigs),
 		"domain/CheckNginxConfig":   rpc.H(checkNginxConfig),
 		"domain/PublishNginxConfig": rpc.H(publishNginxConfig),
+		"domain/ListRuleDomains":    rpc.H(listRuleDomains),
+		"domain/PreviewRuleDomain":  rpc.H(previewRuleDomain),
+		"domain/BindRuleDomain":     rpc.H(bindRuleDomain),
+		"domain/UnbindRuleDomain":   rpc.H(unbindRuleDomain),
 
 		"chain/ListChains":          rpc.H(listChain),
 		"chain/AddChain":            rpc.H(addChain),

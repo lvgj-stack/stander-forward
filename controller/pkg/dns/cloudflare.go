@@ -124,6 +124,9 @@ func (cf *Cloudflare) List(ctx context.Context, zoneID, filter string, page, siz
 	}
 	var records []Record
 	total, err := cf.request(ctx, http.MethodGet, "/"+zoneID+"/dns_records?"+params.Encode(), nil, &records)
+	for i := range records {
+		records[i].Comment = "" // 编辑器只展示原有记录字段。
+	}
 	return records, total, err
 }
 
@@ -136,6 +139,46 @@ func (cf *Cloudflare) Add(ctx context.Context, zoneID string, record Record) err
 	}
 	_, err := cf.request(ctx, http.MethodPost, "/"+zoneID+"/dns_records", &record, nil)
 	return err
+}
+
+// Exact 只按完整域名查找，不能拿模糊匹配的第一页判断记录是否存在。
+func (cf *Cloudflare) Exact(ctx context.Context, zoneID, name string) ([]Record, error) {
+	if !cloudflareID.MatchString(zoneID) || name == "" {
+		return nil, errors.New("区域 ID 或域名无效")
+	}
+	var rows []Record
+	total, err := cf.request(ctx, http.MethodGet, "/"+zoneID+"/dns_records?name="+url.QueryEscape(name)+"&per_page=100", nil, &rows)
+	if err != nil {
+		return nil, err
+	}
+	if total > len(rows) {
+		return nil, errors.New("同名解析记录过多，请先在域名管理核对")
+	}
+	for _, r := range rows {
+		if !strings.EqualFold(r.Name, name) || !cloudflareID.MatchString(r.ID) {
+			return nil, errors.New("Cloudflare 返回的记录与域名不符")
+		}
+	}
+	return rows, nil
+}
+
+// CreateBinding 保留 Cloudflare 返回的记录 ID。响应丢失时可用预先持久化的 comment 识别。
+func (cf *Cloudflare) CreateBinding(ctx context.Context, zoneID string, record Record) (string, error) {
+	if !cloudflareID.MatchString(zoneID) || record.ID != "" || record.Comment == "" {
+		return "", errors.New("绑定记录信息不完整")
+	}
+	if err := record.normalize(); err != nil {
+		return "", err
+	}
+	var created Record
+	if _, err := cf.request(ctx, http.MethodPost, "/"+zoneID+"/dns_records", &record, &created); err != nil {
+		return "", err
+	}
+	if !cloudflareID.MatchString(created.ID) || created.Comment != record.Comment || created.Name != record.Name ||
+		created.Type != record.Type || created.Content != record.Content || created.Proxied {
+		return "", errors.New("Cloudflare 未确认绑定记录，请重试核对")
+	}
+	return created.ID, nil
 }
 
 func (cf *Cloudflare) Edit(ctx context.Context, zoneID string, record Record) error {

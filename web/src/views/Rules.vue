@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   NButton, NDataTable, NDatePicker, NIcon, NInput, NInputGroup, NInputGroupLabel, NInputNumber, NModal, NForm, NFormItem, NSelect, NPopconfirm, NSpace,
   NTag, NTooltip, NSpin, NAlert, NResult, useMessage, type DataTableColumns, type FormInst, type FormRules, type SelectOption,
 } from 'naive-ui'
-import { Plus, Search, Refresh, Pencil, Trash, Bolt, Route, FilterOff, PlayerPause, PlayerPlay } from '@vicons/tabler'
+import { Plus, Search, Refresh, Pencil, Trash, Bolt, Route, FilterOff, PlayerPause, PlayerPlay, World } from '@vicons/tabler'
 import dayjs, { type Dayjs } from 'dayjs'
-import { chainApi, nodeApi, RULE_DIRECT, RULE_ORDER_RANGE_TRAFFIC, ruleApi, standerUserApi, statsApi, type RuleStatus } from '@/api'
-import type { Chain, Rule, RuleStats, StanderNode, StanderUser, TestRuleResult } from '@/api/types'
+import { chainApi, domainApi, nodeApi, RULE_DIRECT, RULE_ORDER_RANGE_TRAFFIC, ruleApi, standerUserApi, statsApi, type RuleStatus } from '@/api'
+import type { Chain, Rule, RuleDomain, RuleStats, StanderNode, StanderUser, TestRuleResult } from '@/api/types'
+import RuleDomains from '@/components/RuleDomains.vue'
 import { useUserStore } from '@/stores/user'
 import { useTable } from '@/composables/useTable'
 import { failRate, formatBytes, formatRate, formatTime, fromNow, nodeAddress } from '@/utils/format'
@@ -19,7 +20,42 @@ import CopyText from '@/components/CopyText.vue'
 
 const message = useMessage()
 const route = useRoute()
+const router = useRouter()
 const user = useUserStore()
+const bindingRule = ref<Rule | null>(null)
+const bindings = ref<RuleDomain[]>([])
+const narrow = window.matchMedia('(max-width: 650px)')
+const compact = ref(narrow.matches)
+const syncWidth = () => { compact.value = narrow.matches }
+narrow.addEventListener('change', syncWidth)
+onBeforeUnmount(() => narrow.removeEventListener('change', syncWidth))
+
+function closeBinding() {
+  bindingRule.value = null
+  if (route.query.bindRule) router.replace({ name: 'rules', query: { ...route.query, bindRule: undefined } })
+}
+
+function bindingButton(r: Rule) {
+  if (!user.isAdmin) return null
+  const list = bindings.value.filter(b => b.RuleId === r.id)
+  const label = list.length ? list[0].Name + (list.length > 1 ? ' +' + (list.length - 1) : '') : '绑定域名'
+  return h(NButton, {
+    text: true, size: 'tiny', class: 'bind-domain', title: label,
+    type: list.some(b => b.Stale || b.State !== 'active') ? 'warning' : 'primary',
+    onClick: () => { bindingRule.value = r },
+  }, { icon: () => h(NIcon, { component: World }), default: () => label })
+}
+
+async function openBinding(id: number) {
+  try {
+    const result = await ruleApi.list({ RuleId: id })
+    const rule = result.pageData?.find(r => r.id === id)
+    if (!rule) return message.warning('未找到关联规则，请刷新后重试')
+    if (user.isAdmin) bindingRule.value = rule
+  } catch (e: any) {
+    message.error(e.message)
+  }
+}
 const sort = ref<{ OrderBy?: string; Asc?: boolean }>({})
 
 /* ---------- 筛选（spec 0014） ---------- */
@@ -95,7 +131,7 @@ const { rows, loading, pagination, load, search } = useTable<Rule>(async (PageNo
   const my = ++statsSeq
   const span = rangeSpan()
   const label = rangeLabel.value
-  const [page, stats] = await Promise.all([
+  const [page, stats, domains] = await Promise.all([
     ruleApi.list({
       PageNo,
       PageSize,
@@ -110,8 +146,10 @@ const { rows, loading, pagination, load, search } = useTable<Rule>(async (PageNo
       Status: filter.status ?? undefined,
     }),
     statsApi.rules(span).catch(() => null),
+    user.isAdmin ? domainApi.bindings().catch(() => null) : null,
   ])
   if (my === statsSeq) {
+    bindings.value = domains?.Bindings || []
     ruleStats.value = stats ? new Map(stats.map((s) => [s.RuleId, s])) : null
     shownRange.value = label
   }
@@ -268,7 +306,8 @@ function openEdit(r: Rule) {
   loadRuleNodes()
 }
 
-async function submit() {
+async function submit(bind = false) {
+  if (saving.value) return
   try { await formRef.value?.validate() } catch { return }
   saving.value = true
   try {
@@ -282,7 +321,7 @@ async function submit() {
       })
       message.success('规则已更新')
     } else {
-      await ruleApi.add({
+      const created = await ruleApi.add({
         RuleName: form.RuleName,
         NodeId: form.NodeId!,
         ListenPort: form.ListenPort!,
@@ -291,6 +330,7 @@ async function submit() {
         ChainType: selectedChain.value?.protocol || 'TCP',
       })
       message.success('规则已创建，转发已生效')
+      if (bind && created?.RuleId && user.isAdmin) openBinding(created.RuleId)
     }
     show.value = false
     load()
@@ -340,7 +380,7 @@ async function test(r: Rule) {
 
 const entryAddr = (r: Rule) => nodeAddress(r.node)
 
-const columns: DataTableColumns<Rule> = [
+const columns = computed<DataTableColumns<Rule>>(() => [
   {
     title: '规则',
     key: 'ruleName',
@@ -356,6 +396,7 @@ const columns: DataTableColumns<Rule> = [
             ? h(CopyText, { text: `${entryAddr(r)}:${r.listenPort}`, display: `${entryAddr(r)}:${r.listenPort}` })
             : `端口 ${r.listenPort}`,
         ]),
+        bindingButton(r),
       ]),
   },
   {
@@ -457,7 +498,7 @@ const columns: DataTableColumns<Rule> = [
     title: '操作',
     key: 'actions',
     width: 292, // 测速 / 暂停或启动 / 编辑 / 删除，内容约 266px + 单元格左右内边距
-    fixed: 'right',
+    fixed: compact.value ? undefined : 'right',
     render: (r) =>
       h(NSpace, { size: 4, wrap: false }, () => [
         h(NButton, { size: 'small', quaternary: true, type: 'primary', onClick: () => test(r) }, { icon: () => h(NIcon, { component: Bolt }), default: () => '测速' }),
@@ -481,13 +522,14 @@ const columns: DataTableColumns<Rule> = [
         }),
       ]),
   },
-]
+])
 
 onMounted(() => {
   load()
   loadRuleNodes()
   loadFilterOptions()
   if (route.query.create) openCreate()
+  else if (user.isAdmin && Number(route.query.bindRule)) openBinding(Number(route.query.bindRule))
 })
 </script>
 
@@ -553,6 +595,8 @@ onMounted(() => {
       </NDataTable>
     </div>
 
+    <RuleDomains v-if="user.isAdmin && bindingRule" :rule="bindingRule" @close="closeBinding" @change="load" />
+
     <!-- 新建 / 编辑 -->
     <NModal v-model:show="show" preset="card" :title="editing ? '编辑转发规则' : '新建转发规则'" style="width: 600px; max-width: 94vw" :mask-closable="!saving">
       <NForm ref="formRef" :model="form" :rules="formRules" label-placement="top">
@@ -593,7 +637,8 @@ onMounted(() => {
       <template #footer>
         <NSpace justify="end">
           <NButton @click="show = false">取消</NButton>
-          <NButton type="primary" :loading="saving" @click="submit">{{ editing ? '保存' : '创建并生效' }}</NButton>
+          <NButton v-if="!editing && user.isAdmin" type="primary" secondary :disabled="saving" @click="submit(true)">创建并绑定域名</NButton>
+          <NButton type="primary" :loading="saving" @click="submit()">{{ editing ? '保存' : '创建并生效' }}</NButton>
         </NSpace>
       </template>
     </NModal>
@@ -644,6 +689,8 @@ onMounted(() => {
 .panel :deep(.rule-title) { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .panel :deep(.rule-name) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel :deep(.rule-title .n-tag) { flex: none; }
+.panel :deep(.bind-domain) { max-width: 100%; margin-top: 5px; }
+.panel :deep(.bind-domain .n-button__content) { display: block; overflow: hidden; text-overflow: ellipsis; }
 .panel :deep(.row-paused td:not(:first-child):not(:last-child) > *) { opacity: 0.5; }
 .panel :deep(.traffic-th-range) { font-weight: 500; color: var(--text-3); }
 .row2 { display: grid; grid-template-columns: 1fr 160px; gap: 12px; }
