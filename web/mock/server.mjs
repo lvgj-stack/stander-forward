@@ -181,8 +181,63 @@ function recordData(b) {
   return { name, type: b.Type, content, ttl: b.TTL, priority: b.Priority, proxied: b.Proxied }
 }
 
+const nginx = {
+  Version: '101', Writable: true, Previous: null,
+  Domains: ['example.com'], Targets: ['files:8080', 'notes:3000'],
+  Files: [
+    { name: 'zz-files.conf', editable: true, hosts: ['files.example.com', 'login.example.com'], content: `upstream files_app {
+    server files:8080;
+    keepalive 8;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name files.example.com;
+
+    # 只开放分享链接
+    location /share/ {
+        include /etc/nginx/conf.d/proxy_headers.inc;
+        proxy_pass http://files_app;
+    }
+    location / { return 404; }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name login.example.com;
+    location / {
+        include /etc/nginx/conf.d/proxy_headers.inc;
+        proxy_pass http://files_app;
+    }
+}
+` },
+    { name: 'zz-notes.conf', editable: true, hosts: ['notes.example.com'], content: 'server {\n    listen 443 ssl;\n    server_name notes.example.com;\n    location / { proxy_pass http://notes:3000; }\n}\n' },
+    { name: 'edge.conf', editable: false, hosts: ['www.example.com'], content: 'ssl_certificate /etc/nginx/tls/tls.crt;\nssl_certificate_key /etc/nginx/tls/tls.key;\nserver {\n    listen 443 ssl default_server;\n    server_name www.example.com;\n    return 404;\n}\n' },
+    { name: 'proxy_headers.inc', editable: false, hosts: [], content: 'proxy_http_version 1.1;\nproxy_set_header Host $host;\n' },
+  ],
+}
+function nginxChange(b, publish) {
+  if (b.Version !== nginx.Version) throw new Error('入口配置已变更，请刷新后重新核对')
+  if (!/^zz-[a-z0-9.-]+\.conf$/.test(b.Name)) throw new Error('配置只读')
+  const prev = nginx.Files.find((f) => f.name === b.Name)
+  const hosts = [...b.Content.matchAll(/\bserver_name\s+([^;]+);/g)].flatMap((v) => v[1].split(/\s+/))
+  if (!b.Delete && (!hosts.length || !b.Content.includes('listen 443 ssl;') || !b.Content.trim().endsWith('}'))) throw new Error('请检查 server 块')
+  if (nginx.Files.some((f) => f !== prev && f.hosts.some((h) => hosts.includes(h)))) throw new Error('站点域名重复')
+  if (!publish) return null
+  nginx.Previous = { name: b.Name, content: prev?.content || '', existed: !!prev, userId: 1, time: iso() }
+  nginx.Version = String(Number(nginx.Version) + 1)
+  nginx.Files = nginx.Files.filter((f) => f !== prev)
+  if (!b.Delete) nginx.Files.unshift({ name: b.Name, content: b.Content, hosts, editable: true })
+  return nginx
+}
+
 const handlers = {
   domain: {
+    ListNginxConfigs: () => nginx,
+    CheckNginxConfig: (b) => nginxChange(b, false),
+    PublishNginxConfig: (b) => nginxChange(b, true),
     ListDomains: () => ({ Domains: domains, CloudflareConfigured: true }),
     AddDomain: (b) => {
       const input = b.Name.trim().replace(/\.$/, '')

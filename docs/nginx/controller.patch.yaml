@@ -1,0 +1,63 @@
+# Strategic merge patch. Use the same pinned controller image for the init container.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stander-controller
+  namespace: stander-forward
+spec:
+  template:
+    spec:
+      serviceAccountName: stander-nginx
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 101
+      initContainers:
+        - name: install-nginx-check
+          image: ghcr.io/lvgj-stack/stander-forward:REPLACE_WITH_CONTROLLER_TAG
+          command: ["cp", "/usr/local/bin/nginx-check", "/opt/check/nginx-check"]
+          volumeMounts:
+            - { name: check-bin, mountPath: /opt/check }
+      containers:
+        - name: controller
+          env:
+            - { name: STANDER_NGINX_CONFIGMAP, value: edge/edge-nginx }
+            - { name: STANDER_NGINX_DOMAINS, value: example.com }
+            - { name: STANDER_NGINX_TARGETS, value: "files.apps.svc.cluster.local.:8080,*.sites.svc.cluster.local.:3000" }
+          volumeMounts:
+            - { name: ingress-auth, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+        - name: nginx-check
+          image: nginx:1.27-alpine
+          command: ["/opt/check/nginx-check"]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            runAsGroup: 101
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 500m, memory: 128Mi }
+          volumeMounts:
+            - { name: check-bin, mountPath: /opt/check, readOnly: true }
+            - { name: check-conf, mountPath: /etc/nginx/conf.d }
+            - { name: check-tls, mountPath: /etc/nginx/tls }
+            - { name: check-log, mountPath: /var/log/nginx }
+            - { name: check-cache, mountPath: /var/cache/nginx }
+            - { name: check-run, mountPath: /run }
+      volumes:
+        - name: ingress-auth
+          projected:
+            sources:
+              - serviceAccountToken: { path: token, expirationSeconds: 3600 }
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - { key: ca.crt, path: ca.crt }
+        - { name: check-bin, emptyDir: { sizeLimit: 32Mi } }
+        - { name: check-conf, emptyDir: { sizeLimit: 8Mi } }
+        - { name: check-tls, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
+        - { name: check-log, emptyDir: { sizeLimit: 4Mi } }
+        - { name: check-cache, emptyDir: { sizeLimit: 8Mi } }
+        - { name: check-run, emptyDir: { sizeLimit: 1Mi } }

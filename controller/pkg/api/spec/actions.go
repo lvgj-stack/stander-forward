@@ -70,6 +70,14 @@ var Actions = []Action{
 		View: Empty(),
 		Doc:  "按 RecordId 删除 Cloudflare 的线上解析记录（仅超级管理员）。"},
 
+	{Group: "domain", Name: "ListNginxConfigs", From: Web, Req: req.EmptyReq{}, Resp: resp.ListNginxConfigsResp{},
+		Doc: "读取边缘 Nginx 配置原文、可写范围及最近一次备份。Version 为空表示未接入（仅超级管理员）。"},
+	{Group: "domain", Name: "CheckNginxConfig", From: Web, Req: req.NginxConfigReq{}, Resp: resp.EmptyResp{},
+		View: Empty(),
+		Doc:  "按 Version 预检单个站点文件的变更，对完整候选配置执行 nginx -t，不写入（仅超级管理员）。"},
+	{Group: "domain", Name: "PublishNginxConfig", From: Web, Req: req.NginxConfigReq{}, Resp: resp.ListNginxConfigsResp{},
+		Doc: "复检并按 Version 提交一个 zz-*.conf 文件，Delete 为 true 时删除整个文件。返回新版本，边缘异步热重载（仅超级管理员）。"},
+
 	// ---- chain ----
 	{Group: "chain", Name: "ListChains", From: Web, Req: req.ListChainReq{}, Resp: resp.ListChainResp{},
 		View: Page("Chains", "TotalCount"),
