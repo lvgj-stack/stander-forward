@@ -26,6 +26,7 @@ import {
   ShieldCheck,
 } from '@vicons/tabler'
 import { ApiError } from '@/api/http'
+import { makeUUID } from '@/utils/uuid'
 import { openStream } from '@/api/stream'
 import { assistantApi } from '@/api'
 import type { AssistantEvent, AssistantRun, Rule } from '@/api/types'
@@ -291,16 +292,6 @@ let syncEpoch = 0
 let requestId = ''
 let previousInput = ''
 let expiredSynced = false
-
-function makeUUID() {
-  return (
-    crypto.randomUUID?.() ??
-    'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-      const n = crypto.getRandomValues(new Uint8Array(1))[0] & 15
-      return (c === 'x' ? n : (n & 3) | 8).toString(16)
-    })
-  )
-}
 
 function formatClock(at: number) {
   return new Date(at * 1000).toLocaleTimeString('zh-CN', { hour12: false })

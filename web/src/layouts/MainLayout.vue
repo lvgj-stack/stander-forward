@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NLayout, NLayoutSider, NLayoutHeader, NLayoutContent, NButton, NIcon, NDropdown, NTooltip, NDrawer, NDrawerContent, useMessage,
@@ -9,7 +9,9 @@ import {
 } from '@vicons/tabler'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
+import { getToken } from '@/utils/auth'
 import { renderIcon } from '@/components/AppIcon'
+import FloatingAssistant from '@/components/FloatingAssistant.vue'
 import SideNav from '@/components/SideNav.vue'
 
 const app = useAppStore()
@@ -18,6 +20,13 @@ const route = useRoute()
 const router = useRouter()
 const message = useMessage()
 const mobileOpen = ref(false)
+// Requests read localStorage. Drop the previous conversation if another tab signs in.
+const sessionMatches = ref(getToken() === user.token)
+function checkSession() {
+  sessionMatches.value = getToken() === user.token
+}
+onMounted(() => window.addEventListener('storage', checkSession))
+onBeforeUnmount(() => window.removeEventListener('storage', checkSession))
 
 const title = computed(() => route.meta.title || '')
 
@@ -152,6 +161,11 @@ const avatarText = computed(() => (user.displayName || 'U').slice(0, 1).toUpperC
       </NLayoutContent>
     </NLayout>
   </NLayout>
+  <FloatingAssistant
+    v-if="user.detail?.assistant && sessionMatches"
+    :key="JSON.stringify([user.detail.id, user.detail.currentRole?.code])"
+    v-show="!route.query.assistant && !mobileOpen"
+  />
 </template>
 
 <style scoped>
