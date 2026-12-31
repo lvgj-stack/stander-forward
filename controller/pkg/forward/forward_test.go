@@ -350,8 +350,12 @@ func TestRuleStatsUDP(t *testing.T) {
 	port := freePort(t)
 	st := new(PortStats)
 	src := startRuleOn(t, "127.0.0.1:"+strconv.Itoa(port), &RelayDialer{Addr: startRelay(t, nil)}, echo, st)
-	assertUDPEcho(t, src)
-	waitFor(t, func() bool { return st.udpDown.Load() > 0 })
+	const small, large = 11, 8000
+	assertUDPEchoSizes(t, src, small, large)
+	// 两个方向均在写入后异步计数，收到回包时上行计数可能仍未更新。
+	waitFor(t, func() bool {
+		return st.udpUp.Load() >= small+large && st.udpDown.Load() >= small+large
+	})
 	p := st.snapshot(int32(port))
 	// assertUDPEcho 收不到回包会重发，上行可能多于下行
 	if p.UDPUp == 0 || p.UDPDown == 0 || p.UDPDown > p.UDPUp {

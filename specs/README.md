@@ -49,3 +49,6 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0024](0024-domain-dns.md) | 域名管理与 DNS 解析 | 已完成 |
 | [0025](0025-nginx.md) | 边缘 Nginx 配置管理 | 已完成 |
 | [0026](0026-rule-domains.md) | 从转发规则绑定域名 | 已完成 |
+| [0027](0027-assistant-harness.md) | 控制台 AI 运维助手：故障诊断、审批变更与执行复核 | 已完成 |
+| [0028](0028-agent-runtime.md) | 运维 Agent Runtime、技能、工具与多节点巡检 | 已完成 |
+| [0029](0029-runtime-reliability.md) | 运维助手审查修复与规则写入可靠性 | 已完成 |

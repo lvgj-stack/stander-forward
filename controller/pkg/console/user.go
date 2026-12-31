@@ -8,11 +8,14 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"gorm.io/gorm"
+
+	"github.com/Mr-LvGJ/stander/pkg/assistant"
 )
 
 var errPermissionDeny = errors.New("permission deny")
 
 type userDetail struct {
+	Assistant string `json:"assistant,omitempty"`
 	userRow
 	Profile     *profileRow `json:"profile"`
 	Roles       []*roleRow  `json:"roles"`
@@ -23,6 +26,7 @@ func (s *Console) userDetail(ctx context.Context, c *app.RequestContext) {
 	claims := claimsOf(c)
 	db := s.db().WithContext(ctx)
 	var d userDetail
+	d.Assistant = assistant.Access(int64(claims.UID))
 	var p profileRow
 	err := errors.Join(
 		db.Where("id = ?", claims.UID).Limit(1).Find(&d.userRow).Error,

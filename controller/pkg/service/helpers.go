@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"regexp"
 	"strings"
@@ -52,7 +53,11 @@ func pageOf(no, size int32) (offset, limit int) {
 
 // callAgent 调用节点上 agent 的 action（控制面 → agent）。
 func callAgent[T any](node *entity.Node, group, action string, r any) (*T, error) {
-	return client.Call[T](utils.GenIpAndPort(node.ManagerIP, *node.Port), group, action, *node.Key, r)
+	return callAgentContext[T](context.Background(), node, group, action, r)
+}
+
+func callAgentContext[T any](ctx context.Context, node *entity.Node, group, action string, r any) (*T, error) {
+	return client.CallContext[T](ctx, utils.GenIpAndPort(node.ManagerIP, *node.Port), group, action, *node.Key, r)
 }
 
 // chainAddrOf 返回中转链入口地址，chain 为空时返回 ""。

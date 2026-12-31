@@ -530,6 +530,148 @@ const handlers = {
       return { NodeId: n.id, Status: 'online', LastReportAt: iso(-20000), AgentUptime: 86400 * (i + 2) + 7200, CPUs: 2 + i * 2, CPUPercent: [23.4, 0, 78.2][i], Load1: [0.41, 0, 2.7][i], MemTotal: 2 * GB * (i + 1), MemUsed: 1.1 * GB * (i + 1), RxRate: [6.2e6, 0, 1.8e7][i], TxRate: [5.9e6, 0, 1.7e7][i], ActiveConns: [42, 0, 131][i], UDPSessions: [6, 0, 0][i], Goroutines: 180 + i * 40 }
     }),
   },
+  // 运维 Agent（spec 0027）：模拟事实采集、模型推理、人工审批、执行与复核状态机
+  assistant: {
+    ListAssistantSkills: () => ({ Rules: ['diagnose', 'traffic'], Fleet: ['fleet'] }),
+    StartRun: (b) => startMockAssistantRun(b),
+    GetRun: (b) => getMockAssistantRun(b),
+    DecideRun: (b) => decideMockAssistantRun(b),
+    CancelRun: (b) => cancelMockAssistantRun(b),
+  },
+}
+
+const assistantRuns = new Map()
+const assistantByReq = new Map()
+function pushAssistantEvent(run, state, kind, text, evidence = null) {
+  run.State = state
+  run.Version += 1
+  run.Events.push({ Seq: run.Version, AtUnix: Math.floor(Date.now() / 1000), Kind: kind, Text: text, Evidence: evidence })
+}
+function snapshotAssistantRun(run, after = 0) {
+  return {
+    RunID: run.RunID,
+    RuleID: run.RuleID,
+    State: run.State,
+    Version: run.Version,
+    Events: run.Events.filter((e) => e.Seq > after),
+    HasMore: false,
+    Proposal: run.State === 'waiting' ? run.Proposal : null,
+  }
+}
+function startMockAssistantRun(b) {
+  const reqKey = String(b.RequestID || '')
+  if (reqKey && assistantByReq.has(reqKey)) return snapshotAssistantRun(assistantByReq.get(reqKey), 0)
+  const fleet = b.Mode === 'fleet' && b.RuleID === 0
+  const rule = fleet ? { id: 0 } : rules.find((r) => r.id === b.RuleID)
+  if (!rule) throw new Error('任务或规则不可用')
+  const mode = b.Mode || 'diagnose'
+  const modeLabels = { fleet: '只读巡检', diagnose: '仅诊断', pause: '申请暂停', resume: '申请恢复' }
+  const run = {
+    RunID: crypto.randomUUID(),
+    RuleID: rule.id,
+    Mode: mode,
+    State: 'queued',
+    Version: 1,
+    Proposal: null,
+    Timers: [],
+    Events: [{ Seq: 1, AtUnix: Math.floor(Date.now() / 1000), Kind: 'queued', Text: `已提交规则诊断 · ${modeLabels[mode] || mode}`, Evidence: null }],
+  }
+  assistantRuns.set(run.RunID, run)
+  if (reqKey) assistantByReq.set(reqKey, run)
+  const schedule = (ms, fn) => {
+    const id = setTimeout(() => {
+      if (['cancelled', 'rejected', 'expired', 'failed', 'done', 'uncertain'].includes(run.State)) return
+      fn()
+    }, ms)
+    run.Timers.push(id)
+  }
+  if (fleet) {
+    schedule(300, () => pushAssistantEvent(run, 'running', 'plan', 'fleet · nodes → drops'))
+    schedule(650, () => pushAssistantEvent(run, 'running', 'fleet_nodes', '示例节点 6 个，其中 1 个离线'))
+    schedule(900, () => pushAssistantEvent(run, 'running', 'fleet_drops', '示例规则 #1 流量下降 60%'))
+    schedule(1200, () => pushAssistantEvent(run, 'running', 'analysis', '建议先核对节点上报，再检查规则 #1 的入口与连接情况。', [3, 4]))
+    schedule(1400, () => pushAssistantEvent(run, 'done', 'done', '只读巡检完成'))
+    return snapshotAssistantRun(run, 0)
+  }
+  const routeText = rule.chainId ? '隧道' : '直连'
+  const ruleText = rule.paused ? `控制面已暂停，重新注册时不会下发 · ${routeText}` : `控制面记录为运行中 · ${routeText}`
+  const trafficText = rule.paused
+    ? '最近 24 个小时桶（含本小时）无流量样本'
+    : '最近 24 个小时桶（含本小时）原始流量 1489203200 字节，连接 1248 次，拨号失败 3 次'
+  schedule(250, () => pushAssistantEvent(run, 'running', 'running', '开始核对规则与上报数据'))
+  schedule(500, () => pushAssistantEvent(run, 'running', 'rule', ruleText))
+  schedule(750, () => pushAssistantEvent(run, 'running', 'node', '入口节点 online，最近完整上报距今 18 秒'))
+  schedule(1000, () => pushAssistantEvent(run, 'running', 'traffic', trafficText))
+  schedule(1250, () => pushAssistantEvent(run, 'running', 'model', '正在分析观测结果'))
+  schedule(1650, () => {
+    const analysisText = rule.paused
+      ? '【事实】入口节点在线且上报正常，但控制面已将该规则标记为暂停，最近 24 小时无流量样本。\n【推断】规则处于暂停状态足以解释当前无法接入和无流量的现象。\n【未知项】未直接探测客户端到入口端口的端到端连通性。\n【下一步】如需恢复转发，请确认下方恢复方案。'
+      : '【事实】控制面显示该规则正在运行，入口节点在线（18 秒前完成完整上报），近 24 小时有持续连接与极低拨号失败率。\n【推断】转发链路与入口节点当前处于健康工作状态，未见控制面侧异常。\n【未知项】未验证远端目标业务层应用状态。\n【下一步】如仍需下线维护，可通过「申请暂停」生成审批方案。'
+    pushAssistantEvent(run, 'running', 'analysis', analysisText, [3, 4, 5])
+    if (mode === 'diagnose') {
+      pushAssistantEvent(run, 'done', 'done', '诊断完成，未执行变更')
+      return
+    }
+    if (Boolean(rule.paused) === (mode === 'pause')) {
+      pushAssistantEvent(run, 'done', 'done', '已处于目标状态，无需变更')
+      return
+    }
+    const expiresUnix = Math.floor(Date.now() / 1000) + 300
+    run.Proposal = {
+      ProposalID: crypto.randomUUID(),
+      RuleID: rule.id,
+      Action: mode,
+      OwnerID: rule.userId || 1,
+      Port: rule.listenPort,
+      Before: rule.paused ? '已暂停' : '运行中',
+      After: mode === 'pause' ? '已暂停' : '运行中',
+      Impact: mode === 'pause' ? '将关闭监听端口，现有连接可能中断' : '将重新开放监听端口，可能产生计费流量',
+      ExpiresUnix: expiresUnix,
+    }
+    pushAssistantEvent(run, 'waiting', 'waiting', `等待确认 · ${run.Proposal.Before} → ${run.Proposal.After} · 端口 ${rule.listenPort}`)
+  })
+  return snapshotAssistantRun(run, 0)
+}
+function getMockAssistantRun(b) {
+  const run = assistantRuns.get(b.RunID)
+  if (!run) throw new Error('任务或规则不可用')
+  return snapshotAssistantRun(run, b.After || 0)
+}
+function decideMockAssistantRun(b) {
+  const run = assistantRuns.get(b.RunID)
+  if (!run || !run.Proposal || run.Proposal.ProposalID !== b.ProposalID) throw new Error('任务状态已变化，请刷新')
+  if (run.State === 'waiting') {
+    if (b.Decision === 'reject') {
+      pushAssistantEvent(run, 'rejected', 'rejected', '已拒绝变更')
+    } else if (b.Decision === 'approve') {
+      const p = run.Proposal
+      pushAssistantEvent(run, 'approved', 'approved', `用户已确认 · ${p.Before} → ${p.After}`)
+      setTimeout(() => {
+        if (run.State !== 'approved') return
+        pushAssistantEvent(run, 'executing', 'executing', `开始执行 ${p.Action} · ${crypto.randomUUID().slice(0, 8)}`)
+        const rule = rules.find((r) => r.id === run.RuleID)
+        if (rule) rule.paused = p.Action === 'pause'
+        setTimeout(() => {
+          pushAssistantEvent(run, 'verifying', 'verifying', '控制面调用成功，正在复核')
+          setTimeout(() => {
+            const msg = p.Action === 'pause'
+              ? '已记录暂停，节点监听状态未独立验证 · 入口节点 online，最近完整上报距今 12 秒'
+              : '控制面显示运行中，端到端连通性待验证 · 入口节点 online，最近完整上报距今 12 秒'
+            pushAssistantEvent(run, 'done', 'done', msg)
+          }, 450)
+        }, 450)
+      }, 350)
+    }
+  }
+  return snapshotAssistantRun(run, 0)
+}
+function cancelMockAssistantRun(b) {
+  const run = assistantRuns.get(b.RunID)
+  if (!run) throw new Error('任务或规则不可用')
+  if (!['queued', 'running', 'waiting', 'approved'].includes(run.State)) throw new Error('任务状态已变化，请刷新')
+  run.Timers.forEach((id) => clearTimeout(id))
+  pushAssistantEvent(run, 'cancelled', 'cancelled', '用户已取消任务')
+  return snapshotAssistantRun(run, 0)
 }
 
 /* ---------- 流量统计（spec 0011 / 0015）：按小时确定性生成，同一小时多次请求结果一致 ---------- */
@@ -624,7 +766,7 @@ http.createServer(async (req, res) => {
   if (!req.headers.authorization) return err(res, '请求未携带token，无权限访问', 401)
   if (p === '/auth/logout') return ok(res, true, p)
   if (p.startsWith('/auth/current-role/switch/')) { currentRole = decodeURIComponent(p.split('/').pop()); return ok(res, { accessToken: 'mock-token' }, p) }
-  if (p === '/user/detail') { const u = users[0]; return ok(res, { id: 1, username: u.username, enable: true, createTime: u.createTime, profile: { id: 1, nickName: 'Admin', email: '', address: '', gender: 0, avatar: '' }, roles: u.roles, currentRole: roles.find((r) => r.code === currentRole) || roles[0] }, p) }
+  if (p === '/user/detail') { const u = users[0]; return ok(res, { id: 1, username: u.username, enable: true, createTime: u.createTime, assistant: 'propose', profile: { id: 1, nickName: 'Admin', email: '', address: '', gender: 0, avatar: '' }, roles: u.roles, currentRole: roles.find((r) => r.code === currentRole) || roles[0] }, p) }
   if (p === '/user' && req.method === 'GET') return ok(res, { pageData: users.filter((u) => !url.searchParams.get('username') || u.username.includes(url.searchParams.get('username'))), total: users.length }, p)
   if (p === '/user' && req.method === 'POST') { users.push({ id: users.length + 1, username: b.username, enable: b.enable, createTime: iso(), roles: roles.filter((r) => b.roleIds.includes(r.id)), planId: b.planId || 0, expirationTime: b.planId ? afterPeriod(plans.find((x) => x.id === b.planId)?.period) : null, resetTrafficTime: b.planId ? afterPeriod(plans.find((x) => x.id === b.planId)?.period) : null, used: 0 }); return ok(res, '', p) }
   if (p.startsWith('/user') && req.method === 'PATCH') { const u = users.find((x) => x.id === b.id); if (u && b.enable !== undefined) u.enable = b.enable; return ok(res, null, p) }

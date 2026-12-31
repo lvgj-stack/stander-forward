@@ -90,6 +90,8 @@ func main() {
 			GORMTag: field.GormTag{"references": []string{"ChainID"}, "foreignKey": []string{"ID"}},
 		}), gen.FieldType("backup", "bool"), gen.FieldGenType("backup", "Bool"))
 	g.ApplyBasic(
+		g.GenerateModel("assistant_run"),
+		g.GenerateModel("assistant_event"),
 		chain,
 		node,
 		domain,

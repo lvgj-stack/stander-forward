@@ -5,10 +5,11 @@ import {
   NButton, NDataTable, NDatePicker, NIcon, NInput, NInputGroup, NInputGroupLabel, NInputNumber, NModal, NForm, NFormItem, NSelect, NPopconfirm, NSpace,
   NTag, NTooltip, NSpin, NAlert, NResult, useMessage, type DataTableColumns, type FormInst, type FormRules, type SelectOption,
 } from 'naive-ui'
-import { Plus, Search, Refresh, Pencil, Trash, Bolt, Route, FilterOff, PlayerPause, PlayerPlay, World } from '@vicons/tabler'
+import { Plus, Search, Refresh, Pencil, Trash, Bolt, Route, FilterOff, PlayerPause, PlayerPlay, World, Robot } from '@vicons/tabler'
 import dayjs, { type Dayjs } from 'dayjs'
 import { chainApi, domainApi, nodeApi, RULE_DIRECT, RULE_ORDER_RANGE_TRAFFIC, ruleApi, standerUserApi, statsApi, type RuleStatus } from '@/api'
 import type { Chain, Rule, RuleDomain, RuleStats, StanderNode, StanderUser, TestRuleResult } from '@/api/types'
+import RuleAssistant from '@/components/RuleAssistant.vue'
 import RuleDomains from '@/components/RuleDomains.vue'
 import { useUserStore } from '@/stores/user'
 import { useTable } from '@/composables/useTable'
@@ -497,11 +498,18 @@ const columns = computed<DataTableColumns<Rule>>(() => [
   {
     title: '操作',
     key: 'actions',
-    width: 292, // 测速 / 暂停或启动 / 编辑 / 删除，内容约 266px + 单元格左右内边距
+    width: user.detail?.assistant ? 372 : 292, // 诊断 / 测速 / 暂停或启动 / 编辑 / 删除，内容约 266px + 单元格左右内边距
     fixed: compact.value ? undefined : 'right',
     render: (r) =>
       h(NSpace, { size: 4, wrap: false }, () => [
         h(NButton, { size: 'small', quaternary: true, type: 'primary', onClick: () => test(r) }, { icon: () => h(NIcon, { component: Bolt }), default: () => '测速' }),
+        user.detail?.assistant
+          ? h(
+              NButton,
+              { size: 'small', quaternary: true, type: 'info', onClick: () => router.replace({ query: { ...route.query, assistant: r.id, run: undefined } }) },
+              { icon: () => h(NIcon, { component: Robot }), default: () => 'AI 诊断' },
+            )
+          : null,
         r.paused
           ? h(NButton, { size: 'small', quaternary: true, type: 'success', loading: toggling.has(r.id), onClick: () => setPaused(r, false) }, {
               icon: () => h(NIcon, { component: PlayerPlay }),
@@ -540,7 +548,12 @@ onMounted(() => {
         <h1>转发规则</h1>
         <p>入口节点监听端口，可经隧道中转后转发到目标地址。流量按链路上节点倍率计费。</p>
       </div>
-      <NButton type="primary" @click="openCreate"><template #icon><NIcon :component="Plus" /></template>新建转发</NButton>
+      <NSpace>
+        <NButton v-if="user.detail?.assistant" @click="router.replace({ query: { ...route.query, assistant: 'fleet', run: undefined } })">
+          AI 巡检
+        </NButton>
+        <NButton type="primary" @click="openCreate"><template #icon><NIcon :component="Plus" /></template>新建转发</NButton>
+      </NSpace>
     </div>
 
     <div class="panel">
@@ -580,7 +593,7 @@ onMounted(() => {
         :row-key="(r: Rule) => r.id"
         :row-class-name="(r: Rule) => (r.paused ? 'row-paused' : '')"
         :bordered="false"
-        :scroll-x="1482"
+        :scroll-x="user.detail?.assistant ? 1562 : 1482"
         table-layout="fixed"
         @update:sorter="onSorter"
       >
@@ -660,6 +673,8 @@ onMounted(() => {
         </NSpace>
       </template>
     </NModal>
+    <RuleAssistant v-if="user.detail?.assistant && (route.query.assistant === 'fleet' || Number(route.query.assistant) > 0)" :writable="route.query.assistant !== 'fleet' && user.detail.assistant === 'propose'" :key="String(route.query.assistant)"
+      :rule-id="route.query.assistant === 'fleet' ? 0 : Number(route.query.assistant)" :rule="rows.find((r) => r.id === Number(route.query.assistant)) ?? null" @changed="load" />
   </div>
 </template>
 

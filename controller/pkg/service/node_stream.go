@@ -37,7 +37,7 @@ const (
 
 // ConsoleStreams 是控制台的 SSE 流（console.Options.Streams）。
 func ConsoleStreams() map[string]console.StreamFunc {
-	return map[string]console.StreamFunc{"node-status": nodeStatusStream}
+	return map[string]console.StreamFunc{"node-status": nodeStatusStream, "assistant": assistantStream}
 }
 
 func nodeStatusStream(ctx context.Context, c *app.RequestContext, w *sse.Writer) error {

@@ -10,6 +10,12 @@ import (
 // 兼容性约束：From == Agent / Controller 的 action 是控制面与已部署 agent（最低 release v1.1.0）
 // 之间的线上协议，不要修改它们的名字、字段名与语义；需要新能力时新增 action。
 var Actions = []Action{
+	{Group: "assistant", Name: "ListAssistantSkills", From: Web, Req: req.EmptyReq{}, Resp: resp.AssistantSkillsResp{}, Doc: "列出可选的单规则和巡检技能名称，不返回技能正文。"},
+	{Group: "assistant", Name: "StartRun", From: Web, Req: req.StartRunReq{}, Resp: resp.RunResp{}, Doc: "提交单规则运维任务或只读巡检（Mode=fleet，RuleID=0）。Skill 可选，默认自动匹配。"},
+	{Group: "assistant", Name: "GetRun", From: Web, Req: req.GetRunReq{}, Resp: resp.RunResp{}, Doc: "读取任务及增量事件"},
+	{Group: "assistant", Name: "DecideRun", From: Web, Req: req.DecideRunReq{}, Resp: resp.RunResp{}, Doc: "确认或拒绝指定版本的提案"},
+	{Group: "assistant", Name: "CancelRun", From: Web, Req: req.CancelRunReq{}, Resp: resp.RunResp{}, Doc: "取消尚未执行的任务"},
+
 	// ---- node ----
 	{Group: "node", Name: "ListNodes", From: Web, Req: req.ListNodeReq{}, Resp: resp.ListNodeResp{},
 		View: Page("Nodes", "TotalCount"),

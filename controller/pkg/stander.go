@@ -69,6 +69,7 @@ func RunController(c *config.Config) {
 			defer mgr.Shutdown()
 		}()
 	}
+	service.StartAssistant()
 	server.InitController(c)
 }
 

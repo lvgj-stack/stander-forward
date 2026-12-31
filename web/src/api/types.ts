@@ -29,6 +29,7 @@ export interface Profile {
 }
 
 export interface UserDetail {
+  assistant?: 'diagnose' | 'propose'
   id: number
   username: string
   enable: boolean
@@ -358,4 +359,31 @@ export interface TestRuleResult {
   outboundName?: string
   outboundTo?: string
   outboundPing?: number
+}
+
+export interface AssistantEvent {
+  Seq: number
+  AtUnix: number
+  Kind: string
+  Text: string
+  Evidence: number[] | null
+}
+export interface AssistantRun {
+  RunID: string
+  RuleID: number
+  State: string
+  Version: number
+  Events: AssistantEvent[]
+  HasMore: boolean
+  Proposal: {
+    ProposalID: string
+    Action: string
+    Before: string
+    After: string
+    Impact: string
+    OwnerID: number
+    Port: number
+    RuleID: number
+    ExpiresUnix: number
+  } | null
 }

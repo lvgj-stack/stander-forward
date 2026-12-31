@@ -17,6 +17,11 @@
 
 | Group | Action | 调用方 → 实现方 | 前端返回 | 说明 |
 | --- | --- | --- | --- | --- |
+| assistant | [ListAssistantSkills](#listassistantskills-controller) | web → controller | `Result` | 列出可选的单规则和巡检技能名称，不返回技能正文。 |
+| assistant | [StartRun](#startrun-controller) | web → controller | `Result` | 提交单规则运维任务或只读巡检（Mode=fleet，RuleID=0）。Skill 可选，默认自动匹配。 |
+| assistant | [GetRun](#getrun-controller) | web → controller | `Result` | 读取任务及增量事件 |
+| assistant | [DecideRun](#deciderun-controller) | web → controller | `Result` | 确认或拒绝指定版本的提案 |
+| assistant | [CancelRun](#cancelrun-controller) | web → controller | `Result` | 取消尚未执行的任务 |
 | node | [ListNodes](#listnodes-controller) | web → controller | `{pageData: Result.Nodes, total: Result.TotalCount}` | 分页查询当前用户可见的节点；Scene=AddChainScene 时只返回自己创建的节点，PageNo=-1 返回全部。 |
 | node | [AddNode](#addnode-controller) | web → controller | `Result.Key` | 新建节点，返回 agent 注册用的节点 key；超级管理员按角色授权，其余用户按本人授权。 |
 | node | [EditNode](#editnode-controller) | web → controller | `null` | 修改节点名称与流量倍率（需要节点权限）。 |
@@ -84,6 +89,138 @@
 | stats | [ListNodeTraffic](#listnodetraffic-controller) | web → controller | `Result.Nodes` | 可见节点最近 N 小时（默认 24）的转发流量：作为入口 + 作为出口（隧道所在节点），原始字节不乘倍率；普通用户只含本人规则。 |
 | stats | [GetNodeTraffic](#getnodetraffic-controller) | web → controller | `Result` | 某个可见节点最近 N 小时（默认 24）的逐小时流量（入口 + 出口合计，缺失补 0）与按规则的拆分；普通用户只含本人规则，节点不可见时无权限。 |
 | system | [GetVersion](#getversion-controller) | web → controller | `Result` | 返回控制面构建版本（release 为 tag，镜像为 sha-xxx，本地构建为 dev）。 |
+
+## assistant
+
+### ListAssistantSkills (controller)
+
+`POST /api/v1/assistant?Action=ListAssistantSkills` · web → controller
+
+列出可选的单规则和巡检技能名称，不返回技能正文。
+
+前端返回：`Result`
+
+**请求** `req.EmptyReq`
+
+
+**响应 Result** `resp.AssistantSkillsResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Rules` | `[]string` |  |
+| `Fleet` | `[]string` |  |
+
+### StartRun (controller)
+
+`POST /api/v1/assistant?Action=StartRun` · web → controller
+
+提交单规则运维任务或只读巡检（Mode=fleet，RuleID=0）。Skill 可选，默认自动匹配。
+
+前端返回：`Result`
+
+**请求** `req.StartRunReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `RequestID` | `string` |  |
+| `Question` | `string` |  |
+| `Mode` | `string` |  |
+| `Skill` | `string` |  |
+| `RuleID` | `int64` |  |
+
+**响应 Result** `resp.RunResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `RunID` | `string` |  |
+| `State` | `string` |  |
+| `RuleID` | `int64` |  |
+| `Version` | `int64` |  |
+| `Events` | `[]resp.RunEvent` |  |
+| `Proposal` | `*resp.ChangeProposal` |  |
+| `HasMore` | `bool` |  |
+
+### GetRun (controller)
+
+`POST /api/v1/assistant?Action=GetRun` · web → controller
+
+读取任务及增量事件
+
+前端返回：`Result`
+
+**请求** `req.GetRunReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `RunID` | `string` |  |
+| `After` | `int64` |  |
+
+**响应 Result** `resp.RunResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `RunID` | `string` |  |
+| `State` | `string` |  |
+| `RuleID` | `int64` |  |
+| `Version` | `int64` |  |
+| `Events` | `[]resp.RunEvent` |  |
+| `Proposal` | `*resp.ChangeProposal` |  |
+| `HasMore` | `bool` |  |
+
+### DecideRun (controller)
+
+`POST /api/v1/assistant?Action=DecideRun` · web → controller
+
+确认或拒绝指定版本的提案
+
+前端返回：`Result`
+
+**请求** `req.DecideRunReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `RunID` | `string` |  |
+| `ProposalID` | `string` |  |
+| `Decision` | `string` |  |
+| `Version` | `int64` |  |
+
+**响应 Result** `resp.RunResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `RunID` | `string` |  |
+| `State` | `string` |  |
+| `RuleID` | `int64` |  |
+| `Version` | `int64` |  |
+| `Events` | `[]resp.RunEvent` |  |
+| `Proposal` | `*resp.ChangeProposal` |  |
+| `HasMore` | `bool` |  |
+
+### CancelRun (controller)
+
+`POST /api/v1/assistant?Action=CancelRun` · web → controller
+
+取消尚未执行的任务
+
+前端返回：`Result`
+
+**请求** `req.CancelRunReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `RunID` | `string` |  |
+
+**响应 Result** `resp.RunResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `RunID` | `string` |  |
+| `State` | `string` |  |
+| `RuleID` | `int64` |  |
+| `Version` | `int64` |  |
+| `Events` | `[]resp.RunEvent` |  |
+| `Proposal` | `*resp.ChangeProposal` |  |
+| `HasMore` | `bool` |  |
 
 ## node
 

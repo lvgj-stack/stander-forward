@@ -1,6 +1,6 @@
 import { http, instance } from './http'
 import type {
-  AdminUser, Chain, ChainGroup, ChainGroupMember, NodeRuleTraffic, NodeStatus, NodeTraffic, PageData, PlanInfo, Role, Rule, RuleStats,
+  AssistantRun, AdminUser, Chain, ChainGroup, ChainGroupMember, NodeRuleTraffic, NodeStatus, NodeTraffic, PageData, PlanInfo, Role, Rule, RuleStats,
   StanderNode, StanderUser, TestRuleResult, TrafficPlan, TrafficPoint, UserDetail, NodeType, NodeExits, Grant,
   Domain, DomainMode, DNSLookup, DNSRecord, DNSRecordInput, NginxChange, NginxSnapshot,
   RuleDomain, RuleDomainInput, RuleDomainPlan,
@@ -180,4 +180,16 @@ export const statsApi = {
   node: (NodeId: number, Hours = 24) =>
     http.action<{ Points: TrafficPoint[] | null; Rules: NodeRuleTraffic[] | null } | null>('stats', 'GetNodeTraffic', { NodeId, Hours })
       .then((r) => ({ Points: r?.Points ?? [], Rules: r?.Rules ?? [] })),
+}
+
+export const assistantApi = {
+  skills: () => http.action<{ Rules: string[]; Fleet: string[] }>('assistant', 'ListAssistantSkills'),
+  start: (RuleID: number, Question: string, Mode: string, RequestID: string, Skill?: string) =>
+    http.action<AssistantRun>('assistant', 'StartRun', { RuleID, Question, Mode, RequestID, Skill }),
+  get: (RunID: string, After: number) => http.action<AssistantRun>('assistant', 'GetRun', { RunID, After }),
+  decide: (run: AssistantRun, Decision: 'approve' | 'reject') =>
+    http.action<AssistantRun>('assistant', 'DecideRun', {
+      RunID: run.RunID, ProposalID: run.Proposal?.ProposalID, Version: run.Version, Decision,
+    }),
+  cancel: (RunID: string) => http.action<AssistantRun>('assistant', 'CancelRun', { RunID }),
 }
