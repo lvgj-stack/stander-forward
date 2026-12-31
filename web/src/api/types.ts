@@ -53,6 +53,29 @@ export interface AdminUser {
 
 export type DomainMode = 'lookup' | 'cloudflare'
 
+export interface NginxFile {
+  name: string
+  content: string
+  editable: boolean
+  hosts: string[]
+}
+
+export interface NginxSnapshot {
+  Version: string
+  Files: NginxFile[] | null
+  Domains: string[] | null
+  Targets: string[] | null
+  Writable: boolean
+  Previous: { name: string; content: string; existed: boolean; userId: number; time: string } | null
+}
+
+export interface NginxChange {
+  Version: string
+  Name: string
+  Content: string
+  Delete: boolean
+}
+
 export interface Domain {
   id: number
   name: string

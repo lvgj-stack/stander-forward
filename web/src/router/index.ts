@@ -19,6 +19,7 @@ export const menuRoutes: RouteRecordRaw[] = [
   { path: '/rules', name: 'rules', component: () => import('@/views/Rules.vue'), meta: { title: '转发规则', icon: 'route', group: '转发' } },
   { path: '/nodes', name: 'nodes', component: () => import('@/views/Nodes.vue'), meta: { title: '节点', icon: 'server', group: '转发' } },
   { path: '/domains', name: 'domains', component: () => import('@/views/Domains.vue'), meta: { title: '域名管理', icon: 'world', admin: true, group: '转发' } },
+  { path: '/nginx', name: 'nginx', component: () => import('@/views/Nginx.vue'), meta: { title: 'Nginx 配置', icon: 'file-code', admin: true, group: '转发' } },
   { path: '/chains', name: 'chains', component: () => import('@/views/Chains.vue'), meta: { title: '隧道', icon: 'link', group: '转发' } },
   { path: '/chain-groups', name: 'chain-groups', component: () => import('@/views/ChainGroups.vue'), meta: { title: '隧道组', icon: 'stack', group: '转发' } },
   { path: '/users', name: 'users', component: () => import('@/views/Users.vue'), meta: { title: '用户与套餐', icon: 'users', admin: true, group: '系统' } },

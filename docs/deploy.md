@@ -42,6 +42,10 @@ docker build -t stander-web web
 
 「移除」清理本地登记，重新添加后可再次读取服务商记录。「删除线上记录」会直接调用 Cloudflare 删除该条记录。
 
+### 边缘 Nginx
+
+超级管理员可以从域名行的「Nginx」进入配置页，也可直接打开「转发 → Nginx 配置」。接入条件、读写范围、预检与回滚见 [Nginx 接入指南](nginx/README.md)。
+
 ## 部署清单
 
 作者自己的生产 / 测试环境清单、MySQL 备份、监控、边缘入口在私有仓库 k8s-deploy（`~/code/k8s-deploy`，2026-12 从本仓库

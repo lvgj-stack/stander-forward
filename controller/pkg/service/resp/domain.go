@@ -4,7 +4,10 @@ import (
 	"time"
 
 	"github.com/Mr-LvGJ/stander/pkg/dns"
+	"github.com/Mr-LvGJ/stander/pkg/nginx"
 )
+
+type ListNginxConfigsResp nginx.Snapshot
 
 type DomainVO struct {
 	ID        int64     `json:"id"`

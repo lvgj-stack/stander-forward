@@ -2,7 +2,7 @@ import { http, instance } from './http'
 import type {
   AdminUser, Chain, ChainGroup, ChainGroupMember, NodeRuleTraffic, NodeStatus, NodeTraffic, PageData, PlanInfo, Role, Rule, RuleStats,
   StanderNode, StanderUser, TestRuleResult, TrafficPlan, TrafficPoint, UserDetail, NodeType, NodeExits, Grant,
-  Domain, DomainMode, DNSLookup, DNSRecord, DNSRecordInput,
+  Domain, DomainMode, DNSLookup, DNSRecord, DNSRecordInput, NginxChange, NginxSnapshot,
 } from './types'
 
 export const authApi = {
@@ -60,6 +60,9 @@ export const nodeApi = {
 }
 
 export const domainApi = {
+  nginx: () => http.action<NginxSnapshot>('domain', 'ListNginxConfigs'),
+  checkNginx: (body: NginxChange) => http.action('domain', 'CheckNginxConfig', body),
+  publishNginx: (body: NginxChange) => http.action<NginxSnapshot>('domain', 'PublishNginxConfig', body),
   list: () => http.action<{ Domains: Domain[]; CloudflareConfigured: boolean }>('domain', 'ListDomains'),
   add: (body: { Name: string; Remark: string; Mode: DomainMode }) => http.action<number>('domain', 'AddDomain', body),
   edit: (body: { ID: number; Remark: string; Mode: DomainMode }) => http.action('domain', 'EditDomain', body),

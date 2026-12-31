@@ -1,5 +1,9 @@
 package req
 
+import "github.com/Mr-LvGJ/stander/pkg/nginx"
+
+type NginxConfigReq nginx.Change
+
 type AddDomainReq struct {
 	Name   string `json:"Name,required"`
 	Remark string `json:"Remark"`

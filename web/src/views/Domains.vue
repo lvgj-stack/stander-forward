@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   NButton, NDataTable, NFormItem, NIcon, NInput, NModal, NRadioButton, NRadioGroup, NSpace,
   useDialog, useMessage, type DataTableColumns,
@@ -14,6 +15,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import { formatTime } from '@/utils/format'
 
 const message = useMessage()
+const router = useRouter()
 const dialog = useDialog()
 const narrowQuery = window.matchMedia('(max-width: 760px)')
 const narrow = ref(narrowQuery.matches)
@@ -113,6 +115,7 @@ function renderActions(d: Domain) {
           onClick: () => { records.value = d },
         }, () => '解析记录')
       : null,
+    h(NButton, { size: 'small', quaternary: true, onClick: () => router.push({ name: 'nginx', query: { domain: d.name } }) }, () => 'Nginx'),
     h(NButton, { size: 'small', quaternary: true, onClick: () => openForm(d) }, () => '编辑'),
     h(NButton, { size: 'small', type: 'error', quaternary: true, onClick: () => confirmRemoval(d) }, () => '移除'),
   ])
@@ -140,7 +143,7 @@ const columns: DataTableColumns<Domain> = [
   },
   { title: '备注', key: 'remark', minWidth: 150, ellipsis: { tooltip: true }, render: (d) => d.remark || '—' },
   { title: '添加时间', key: 'createdAt', width: 165, render: (d) => h('span', { class: 'text-2' }, formatTime(d.createdAt)) },
-  { title: '操作', key: 'actions', width: 284, fixed: 'right', render: renderActions },
+  { title: '操作', key: 'actions', width: 348, fixed: 'right', render: renderActions },
 ]
 onMounted(load)
 </script>
@@ -167,7 +170,7 @@ onMounted(load)
         </NButton>
       </div>
       <NDataTable :columns="narrow ? compactColumns : columns" :data="filtered" :loading="loading" :bordered="false"
-        :row-key="(d: Domain) => d.id" :scroll-x="narrow ? undefined : 954" :pagination="{ pageSize: 10 }" :paginate-single-page="false">
+        :row-key="(d: Domain) => d.id" :scroll-x="narrow ? undefined : 1018" :pagination="{ pageSize: 10 }" :paginate-single-page="false">
         <template #empty>
           <EmptyState v-if="!loading" :icon="World" :title="keyword ? '没有匹配的域名' : '还没有域名'"
             :desc="keyword ? '尝试其他域名或备注' : '添加已有域名后，即可查询根域名和子域名。'" />
