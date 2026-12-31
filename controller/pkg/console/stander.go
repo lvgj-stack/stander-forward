@@ -22,6 +22,7 @@ func (s *Console) stander(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	setCaller(c)
+	c.Set("assistant.console", true)
 	result, err := rpc.Invoke(ctx, c, h)
 	if err != nil {
 		fail(c, codeFailed, err.Error())

@@ -17,6 +17,8 @@ import (
 
 var (
 	Q                    = new(Query)
+	AssistantEvent       *assistantEvent
+	AssistantRun         *assistantRun
 	Chain                *chain
 	ChainGroup           *chainGroup
 	Domain               *domain
@@ -33,6 +35,8 @@ var (
 
 func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 	*Q = *Use(db, opts...)
+	AssistantEvent = &Q.AssistantEvent
+	AssistantRun = &Q.AssistantRun
 	Chain = &Q.Chain
 	ChainGroup = &Q.ChainGroup
 	Domain = &Q.Domain
@@ -50,6 +54,8 @@ func SetDefault(db *gorm.DB, opts ...gen.DOOption) {
 func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 	return &Query{
 		db:                   db,
+		AssistantEvent:       newAssistantEvent(db, opts...),
+		AssistantRun:         newAssistantRun(db, opts...),
 		Chain:                newChain(db, opts...),
 		ChainGroup:           newChainGroup(db, opts...),
 		Domain:               newDomain(db, opts...),
@@ -68,6 +74,8 @@ func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 type Query struct {
 	db *gorm.DB
 
+	AssistantEvent       assistantEvent
+	AssistantRun         assistantRun
 	Chain                chain
 	ChainGroup           chainGroup
 	Domain               domain
@@ -87,6 +95,8 @@ func (q *Query) Available() bool { return q.db != nil }
 func (q *Query) clone(db *gorm.DB) *Query {
 	return &Query{
 		db:                   db,
+		AssistantEvent:       q.AssistantEvent.clone(db),
+		AssistantRun:         q.AssistantRun.clone(db),
 		Chain:                q.Chain.clone(db),
 		ChainGroup:           q.ChainGroup.clone(db),
 		Domain:               q.Domain.clone(db),
@@ -113,6 +123,8 @@ func (q *Query) WriteDB() *Query {
 func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 	return &Query{
 		db:                   db,
+		AssistantEvent:       q.AssistantEvent.replaceDB(db),
+		AssistantRun:         q.AssistantRun.replaceDB(db),
 		Chain:                q.Chain.replaceDB(db),
 		ChainGroup:           q.ChainGroup.replaceDB(db),
 		Domain:               q.Domain.replaceDB(db),
@@ -129,6 +141,8 @@ func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 }
 
 type queryCtx struct {
+	AssistantEvent       *assistantEventDo
+	AssistantRun         *assistantRunDo
 	Chain                *chainDo
 	ChainGroup           *chainGroupDo
 	Domain               *domainDo
@@ -145,6 +159,8 @@ type queryCtx struct {
 
 func (q *Query) WithContext(ctx context.Context) *queryCtx {
 	return &queryCtx{
+		AssistantEvent:       q.AssistantEvent.WithContext(ctx),
+		AssistantRun:         q.AssistantRun.WithContext(ctx),
 		Chain:                q.Chain.WithContext(ctx),
 		ChainGroup:           q.ChainGroup.WithContext(ctx),
 		Domain:               q.Domain.WithContext(ctx),

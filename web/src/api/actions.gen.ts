@@ -2,6 +2,7 @@
 
 /** 前端经控制台 /stander/{group} 可调用的 action（spec 中 From == web），文档见 docs/api.md */
 export const standerActions = {
+  'assistant': ['ListAssistantSkills', 'StartRun', 'GetRun', 'DecideRun', 'CancelRun'],
   'node': ['ListNodes', 'AddNode', 'EditNode', 'DeleteNode', 'ListNodeChainRelationShips', 'ListNodeExits', 'SetNodeExits', 'ListNodeGrants', 'SetNodeGrants', 'GetNodePermissions'],
   'domain': ['ListDomains', 'AddDomain', 'EditDomain', 'DeleteDomain', 'ResolveDomain', 'ListDNSRecords', 'AddDNSRecord', 'EditDNSRecord', 'DeleteDNSRecord', 'ListNginxConfigs', 'CheckNginxConfig', 'PublishNginxConfig', 'ListRuleDomains', 'PreviewRuleDomain', 'BindRuleDomain', 'UnbindRuleDomain'],
   'chain': ['ListChains', 'AddChain', 'EditChain', 'DeleteChain', 'ListChainGrants', 'SetChainGrants', 'GetChainPermissions'],

@@ -160,6 +160,13 @@ func portClosedOnAgent(err error) bool {
 }
 
 func delRule(ctx context.Context, c *app.RequestContext, r *req.DelRuleReq) (*resp.DelRuleResp, error) {
+	ctx, cancel := context.WithTimeout(ctx, ruleMutationTimeout)
+	defer cancel()
+	lock, lockErr := lockRules(ctx, r.ID)
+	if lockErr != nil {
+		return nil, lockErr
+	}
+	defer lock.release()
 	bindingMu.RLock()
 	defer bindingMu.RUnlock()
 	rule, err := ownRule(ctx, c, r.ID)
@@ -174,7 +181,10 @@ func delRule(ctx context.Context, c *app.RequestContext, r *req.DelRuleReq) (*re
 	// 已暂停的规则 agent 上没有监听，端口可能已被别的服务使用，不下发（spec 0021）。
 	if rule.Node.Key != nil && !rule.Paused {
 		r.Port = *rule.ListenPort
-		_, err := callAgent[resp.DelRuleResp](&rule.Node, "rule", "DeleteRule", r)
+		if err := lock.check(ctx, rule.ID); err != nil {
+			return nil, err
+		}
+		_, err := callAgentContext[resp.DelRuleResp](ctx, &rule.Node, "rule", "DeleteRule", r)
 		if !portClosedOnAgent(err) {
 			return nil, err
 		}
@@ -182,7 +192,7 @@ func delRule(ctx context.Context, c *app.RequestContext, r *req.DelRuleReq) (*re
 			hlog.Infof("del rule on agent failed, err: %s", err.Error())
 		}
 	}
-	if _, err := dal.Rule.WithContext(ctx).Where(dal.Rule.ID.Eq(r.ID)).Delete(&entity.Rule{}); err != nil {
+	if err := lock.row(ctx, r.ID).Delete(&entity.Rule{}).Error; err != nil {
 		return nil, err
 	}
 	return &resp.DelRuleResp{RuleId: r.ID}, nil
@@ -317,6 +327,13 @@ func agentRuleOf(rule *entity.Rule) req.ModifyRuleReq {
 }
 
 func modifyRule(ctx context.Context, c *app.RequestContext, r *req.ModifyRuleReq) (*resp.ModifyRuleResp, error) {
+	ctx, cancel := context.WithTimeout(ctx, ruleMutationTimeout)
+	defer cancel()
+	lock, lockErr := lockRules(ctx, r.ID)
+	if lockErr != nil {
+		return nil, lockErr
+	}
+	defer lock.release()
 	bindingMu.RLock()
 	defer bindingMu.RUnlock()
 	rule, err := ownRule(ctx, c, r.ID)
@@ -369,17 +386,27 @@ func modifyRule(ctx context.Context, c *app.RequestContext, r *req.ModifyRuleReq
 	}
 
 	if changed && !rule.Paused { // 已暂停的规则只改记录，启动时按新配置下发（spec 0021）
-		if _, err := callAgent[resp.ModifyRuleResp](&rule.Node, "rule", "ModifyRule", agentReq); err != nil {
+		if err := lock.check(ctx, rule.ID); err != nil {
+			return nil, err
+		}
+		if _, err := callAgentContext[resp.ModifyRuleResp](ctx, &rule.Node, "rule", "ModifyRule", agentReq); err != nil {
 			return nil, err
 		}
 	}
-	if _, err := dal.Rule.WithContext(ctx).Where(dal.Rule.ID.Eq(r.ID)).Updates(update); err != nil {
+	if err := lock.row(ctx, r.ID).Updates(update).Error; err != nil {
 		return nil, err
 	}
 	return &resp.ModifyRuleResp{}, nil
 }
 
 func modifyRules(ctx context.Context, _ *app.RequestContext, r *req.ModifyRulesReq) (*resp.EmptyResp, error) {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	lock, lockErr := lockRules(ctx, r.RuleIDs...)
+	if lockErr != nil {
+		return nil, lockErr
+	}
+	defer lock.release()
 	bindingMu.RLock()
 	defer bindingMu.RUnlock()
 	rules, err := dal.Rule.WithContext(ctx).Where(dal.Rule.ID.In(r.RuleIDs...)).Preload(dal.Rule.Node, dal.Rule.Chain).Find()
@@ -395,11 +422,17 @@ func modifyRules(ctx context.Context, _ *app.RequestContext, r *req.ModifyRulesR
 			update.RemoteAddr = &agentReq.RemoteAddr
 		}
 		if !rule.Paused { // 已暂停的规则只改记录（spec 0021）
-			if _, err := callAgent[resp.ModifyRuleResp](&rule.Node, "rule", "ModifyRule", agentReq); err != nil {
+			if err := lock.check(ctx, rule.ID); err != nil {
+				return nil, err
+			}
+			callCtx, stop := context.WithTimeout(ctx, ruleMutationTimeout)
+			_, err := callAgentContext[resp.ModifyRuleResp](callCtx, &rule.Node, "rule", "ModifyRule", agentReq)
+			stop()
+			if err != nil {
 				return nil, err
 			}
 		}
-		if _, err := dal.Rule.WithContext(ctx).Where(dal.Rule.ID.Eq(rule.ID)).Updates(update); err != nil {
+		if err := lock.row(ctx, rule.ID).Updates(update).Error; err != nil {
 			return nil, err
 		}
 	}
@@ -437,13 +470,30 @@ func agentRuleVOs(rules []*entity.Rule) []*resp.RuleVO {
 	return out
 }
 
-func setRulePaused(ctx context.Context, id int64, paused bool) error {
-	_, err := dal.Rule.WithContext(ctx).Where(dal.Rule.ID.Eq(id)).UpdateSimple(dal.Rule.Paused.Value(paused))
-	return err
+func (lock *ruleLock) setRulePaused(ctx context.Context, id int64, paused bool) error {
+	result := lock.row(ctx, id).Update("paused", paused)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return errLockLost
+	}
+	return nil
 }
 
 // pauseRule 暂停规则（spec 0021）：先让 agent 关闭监听端口，确认端口已不在监听后再标记为已暂停。
 func pauseRule(ctx context.Context, c *app.RequestContext, r *req.PauseRuleReq) (*resp.EmptyResp, error) {
+	ctx, cancel := context.WithTimeout(ctx, ruleMutationTimeout)
+	defer cancel()
+	lock, lockErr := lockRules(ctx, r.ID)
+	if lockErr != nil {
+		return nil, lockErr
+	}
+	defer lock.release()
+	return lock.pauseRuleLocked(ctx, c, r)
+}
+
+func (lock *ruleLock) pauseRuleLocked(ctx context.Context, c *app.RequestContext, r *req.PauseRuleReq) (*resp.EmptyResp, error) {
 	bindingMu.RLock()
 	defer bindingMu.RUnlock()
 	rule, err := ownRule(ctx, c, r.ID)
@@ -455,7 +505,10 @@ func pauseRule(ctx context.Context, c *app.RequestContext, r *req.PauseRuleReq) 
 	}
 	// 节点已不存在时直接标记。其他下发错误（超时等）不改状态，避免记录显示已暂停而 agent 仍在转发。
 	if rule.Node.Key != nil {
-		_, err := callAgent[resp.DelRuleResp](&rule.Node, "rule", "DeleteRule", req.DelRuleReq{ID: rule.ID, Port: *rule.ListenPort})
+		if err := lock.check(ctx, rule.ID); err != nil {
+			return nil, err
+		}
+		_, err := callAgentContext[resp.DelRuleResp](ctx, &rule.Node, "rule", "DeleteRule", req.DelRuleReq{ID: rule.ID, Port: *rule.ListenPort})
 		if !portClosedOnAgent(err) {
 			return nil, err
 		}
@@ -463,7 +516,7 @@ func pauseRule(ctx context.Context, c *app.RequestContext, r *req.PauseRuleReq) 
 			hlog.Infof("pause rule %d: agent port already closed: %s", rule.ID, err.Error())
 		}
 	}
-	if err := setRulePaused(ctx, rule.ID, true); err != nil {
+	if err := lock.setRulePaused(ctx, rule.ID, true); err != nil {
 		return nil, err
 	}
 	return &resp.EmptyResp{}, nil
@@ -472,6 +525,17 @@ func pauseRule(ctx context.Context, c *app.RequestContext, r *req.PauseRuleReq) 
 // resumeRule 启动已暂停的规则（spec 0021）：按当前配置下发 agent AddRule，成功后清除暂停标记。
 // 不用 agent 的 ModifyRule：它会先关闭该端口上的任何服务，暂停期间端口可能已被隧道占用。
 func resumeRule(ctx context.Context, c *app.RequestContext, r *req.ResumeRuleReq) (*resp.EmptyResp, error) {
+	ctx, cancel := context.WithTimeout(ctx, ruleMutationTimeout)
+	defer cancel()
+	lock, lockErr := lockRules(ctx, r.ID)
+	if lockErr != nil {
+		return nil, lockErr
+	}
+	defer lock.release()
+	return lock.resumeRuleLocked(ctx, c, r)
+}
+
+func (lock *ruleLock) resumeRuleLocked(ctx context.Context, c *app.RequestContext, r *req.ResumeRuleReq) (*resp.EmptyResp, error) {
 	rule, err := ownRule(ctx, c, r.ID)
 	if err != nil {
 		return nil, err
@@ -485,10 +549,13 @@ func resumeRule(ctx context.Context, c *app.RequestContext, r *req.ResumeRuleReq
 	if err := checkPortFree(ctx, *rule.NodeID, *rule.ListenPort, rule.ID); err != nil {
 		return nil, err
 	}
-	if _, err := callAgent[resp.AddRuleResp](&rule.Node, "rule", "AddRule", agentAddRuleOf(rule)); err != nil {
+	if err := lock.check(ctx, rule.ID); err != nil {
 		return nil, err
 	}
-	if err := setRulePaused(ctx, rule.ID, false); err != nil {
+	if _, err := callAgentContext[resp.AddRuleResp](ctx, &rule.Node, "rule", "AddRule", agentAddRuleOf(rule)); err != nil {
+		return nil, err
+	}
+	if err := lock.setRulePaused(ctx, rule.ID, false); err != nil {
 		return nil, err
 	}
 	return &resp.EmptyResp{}, nil

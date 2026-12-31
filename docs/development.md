@@ -33,6 +33,8 @@ README 里的截图就是这样生成的。
 
 `etc/stander.yaml` 和 `.env` 含密钥，已被忽略，不要提交。
 
+本地运维助手可在 `~/.config/stander/assistant.env` 中用 `export` 设置 `STANDER_ASSISTANT=1`、`STANDER_ASSISTANT_URL`（完整 Chat Completions 地址）、`STANDER_ASSISTANT_MODEL` 和 `STANDER_ASSISTANT_KEY`。仅在这四个变量均未设置时，`make dev-controller` 才会用 shell 加载该文件。只使用本人维护的配置，并将配置和密钥文件权限设为 `600`。默认仅开放诊断。临时关闭可运行 `STANDER_ASSISTANT=0 make dev-controller`。
+
 ## 接口只声明一次
 
 所有接口都登记在 [`controller/pkg/api/spec/actions.go`](../controller/pkg/api/spec/actions.go)，其余部分由它派生：

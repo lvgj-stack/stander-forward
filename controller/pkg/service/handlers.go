@@ -8,6 +8,12 @@ import (
 // （启动时与 TestHandlersMatchSpec 中由 rpc.Check 校验）。
 func ControllerHandlers() rpc.Handlers {
 	return rpc.Handlers{
+		"assistant/ListAssistantSkills": rpc.H(listAssistantSkills),
+		"assistant/StartRun":            rpc.H(startRun),
+		"assistant/GetRun":              rpc.H(getRun),
+		"assistant/DecideRun":           rpc.H(decideRun),
+		"assistant/CancelRun":           rpc.H(cancelRun),
+
 		"node/ListNodes":                  rpc.H(listNode),
 		"node/AddNode":                    rpc.H(addNode),
 		"node/EditNode":                   rpc.H(editNode),

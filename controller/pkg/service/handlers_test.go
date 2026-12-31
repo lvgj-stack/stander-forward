@@ -15,3 +15,12 @@ func TestHandlersMatchSpec(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestAssistantToolBoundary(t *testing.T) {
+	for _, tool := range [][2]string{{"rule", "ListRules"}, {"stats", "ListNodeStatus"}, {"stats", "ListRuleStats"}, {"rule", "PauseRule"}, {"rule", "ResumeRule"}} {
+		a, ok := spec.Lookup(spec.OnController, tool[0], tool[1])
+		if !ok || a.From != spec.Web {
+			t.Fatalf("assistant tool unavailable: %v", tool)
+		}
+	}
+}

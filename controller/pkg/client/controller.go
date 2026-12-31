@@ -2,6 +2,7 @@ package client
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,7 +19,7 @@ import (
 // DoRequest 调用另一端（控制面或 agent）的 action，返回原始响应体字符串。
 // 非 200 时返回包含响应体的错误。
 func DoRequest(addr, group, action, key string, req any) (any, error) {
-	bs, err := do(addr, group, action, key, req)
+	bs, err := do(context.Background(), addr, group, action, key, req)
 	if err != nil {
 		return nil, err
 	}
@@ -27,7 +28,11 @@ func DoRequest(addr, group, action, key string, req any) (any, error) {
 
 // Call 调用另一端的 action 并解析 {"Result": T}。
 func Call[T any](addr, group, action, key string, req any) (*T, error) {
-	bs, err := do(addr, group, action, key, req)
+	return CallContext[T](context.Background(), addr, group, action, key, req)
+}
+
+func CallContext[T any](ctx context.Context, addr, group, action, key string, req any) (*T, error) {
+	bs, err := do(ctx, addr, group, action, key, req)
 	if err != nil {
 		return nil, err
 	}
@@ -76,13 +81,13 @@ func actionURL(addr, group, action string) string {
 	return fmt.Sprintf("%s/api/v1/%s?Action=%s", strings.TrimRight(base, "/"), group, action)
 }
 
-func do(addr, group, action, key string, req any) ([]byte, error) {
+func do(ctx context.Context, addr, group, action, key string, req any) ([]byte, error) {
 	hlog.Debugf("do request, addr: %s, group: %s, action: %s, req: %v", addr, group, action, req)
 	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
 	}
-	request, err := http.NewRequest(http.MethodPost, actionURL(addr, group, action), bytes.NewBuffer(body))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, actionURL(addr, group, action), bytes.NewBuffer(body))
 	if err != nil {
 		return nil, err
 	}
