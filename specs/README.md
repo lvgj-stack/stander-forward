@@ -52,3 +52,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0027](0027-assistant-harness.md) | 控制台 AI 运维助手：故障诊断、审批变更与执行复核 | 已完成 |
 | [0028](0028-agent-runtime.md) | 运维 Agent Runtime、技能、工具与多节点巡检 | 已完成 |
 | [0029](0029-runtime-reliability.md) | 运维助手审查修复与规则写入可靠性 | 已完成 |
+| [0030](0030-floating-assistant.md) | 全局悬浮对话与节点离线提醒 | 已完成 |
