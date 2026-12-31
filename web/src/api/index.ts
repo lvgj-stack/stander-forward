@@ -2,6 +2,7 @@ import { http, instance } from './http'
 import type {
   AdminUser, Chain, ChainGroup, ChainGroupMember, NodeRuleTraffic, NodeStatus, NodeTraffic, PageData, PlanInfo, Role, Rule, RuleStats,
   StanderNode, StanderUser, TestRuleResult, TrafficPlan, TrafficPoint, UserDetail, NodeType, NodeExits, Grant,
+  Domain, DomainMode, DNSLookup, DNSRecord, DNSRecordInput,
 } from './types'
 
 export const authApi = {
@@ -56,6 +57,19 @@ export const nodeApi = {
   grants: () => http.action<Grant[] | null>('node', 'ListNodeGrants'),
   /** 整体替换节点的角色授权；RoleCodes 为空表示清除 */
   setGrants: (ID: number, RoleCodes: string[]) => http.action('node', 'SetNodeGrants', { ID, RoleCodes }),
+}
+
+export const domainApi = {
+  list: () => http.action<{ Domains: Domain[]; CloudflareConfigured: boolean }>('domain', 'ListDomains'),
+  add: (body: { Name: string; Remark: string; Mode: DomainMode }) => http.action<number>('domain', 'AddDomain', body),
+  edit: (body: { ID: number; Remark: string; Mode: DomainMode }) => http.action('domain', 'EditDomain', body),
+  remove: (ID: number) => http.action('domain', 'DeleteDomain', { ID }),
+  resolve: (DomainId: number, Host: string) => http.action<DNSLookup>('domain', 'ResolveDomain', { DomainId, Host }),
+  records: (body: { DomainId: number; Name: string; PageNo: number; PageSize: number }) =>
+    http.action<PageData<DNSRecord>>('domain', 'ListDNSRecords', body),
+  addRecord: (body: DNSRecordInput) => http.action('domain', 'AddDNSRecord', body),
+  editRecord: (body: DNSRecordInput & { RecordId: string }) => http.action('domain', 'EditDNSRecord', body),
+  removeRecord: (DomainId: number, RecordId: string) => http.action('domain', 'DeleteDNSRecord', { DomainId, RecordId }),
 }
 
 export const chainApi = {

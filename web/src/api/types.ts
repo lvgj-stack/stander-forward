@@ -51,6 +51,41 @@ export interface AdminUser {
   roles: Role[]
 }
 
+export type DomainMode = 'lookup' | 'cloudflare'
+
+export interface Domain {
+  id: number
+  name: string
+  remark: string
+  mode: DomainMode
+  createdAt: string
+}
+
+export interface DNSLookup {
+  Name: string
+  Results: { type: string; values: string[]; error?: string }[]
+}
+
+export interface DNSRecord {
+  id: string
+  name: string
+  type: string
+  content: string
+  ttl: number
+  priority?: number
+  proxied: boolean
+}
+
+export interface DNSRecordInput {
+  DomainId: number
+  Host: string
+  Type: string
+  Content: string
+  TTL: number
+  Priority?: number
+  Proxied: boolean
+}
+
 export type NodeType = 'inbound' | 'outbound'
 
 export interface StanderNode {

@@ -54,6 +54,7 @@ func main() {
 	// if you want to use GenerateModel/GenerateModelAs, UseDB is necessary, or it will panic
 	g.UseDB(DB)
 	node := g.GenerateModel("nodes")
+	domain := g.GenerateModel("domains")
 	trafficPlan := g.GenerateModel("traffic_plan")
 	udt := g.GenerateModel("user_daily_traffic")
 	ncm := g.GenerateModel("node_chain_mappings")
@@ -90,6 +91,7 @@ func main() {
 	g.ApplyBasic(
 		chain,
 		node,
+		domain,
 		rule,
 		urcm,
 		urnm,

@@ -29,6 +29,19 @@ docker build -t stander-web web
 - 前端走控制台接口（`/api/{auth,user,role,stander}`，JWT 鉴权，`JWT_SIGNING_KEY` 用随机值），web 镜像的 nginx 已拒绝 `/api/api/*`。
 - 控制面只能单副本运行（验证码存在进程内存里）。
 
+## 域名管理与 DNS
+
+控制面启动时会自动创建 `domains` 表。超级管理员打开「转发 → 域名管理」，添加已有域名，选择「仅查询」即可通过控制面所在主机的解析器查询 DNS。主机记录填 `@` 表示根域，填 `edge` 表示 `edge.example.com`。查询结果受该解析器缓存和所在网络影响。
+
+### 接入 Cloudflare
+
+1. 创建范围限定到目标区域的 API 令牌，授予区域读取（Zone Read）和 DNS 编辑（DNS Write）权限。
+2. 将令牌作为环境变量 `STANDER_CLOUDFLARE_API_TOKEN` 注入控制面并重启。令牌仅由控制面读取，各超级管理员共享其授权范围。
+3. 添加或编辑域名时选择「Cloudflare」。填写已有区域的完整名称，如 `example.com`。控制面会查找唯一同名区域并保存区域 ID。
+4. 打开「解析记录」添加、编辑或删除记录。A / AAAA 可从入口节点填入当前地址，节点换 IP 后需更新记录。普通 TCP / UDP 端口转发使用「仅 DNS」，客户端用域名和规则的监听端口连接。TTL 选择自动或填写 60–86400 秒。
+
+「移除」清理本地登记，重新添加后可再次读取服务商记录。「删除线上记录」会直接调用 Cloudflare 删除该条记录。
+
 ## 部署清单
 
 作者自己的生产 / 测试环境清单、MySQL 备份、监控、边缘入口在私有仓库 k8s-deploy（`~/code/k8s-deploy`，2026-12 从本仓库

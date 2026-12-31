@@ -1,11 +1,11 @@
 import { h, type Component } from 'vue'
 import { NIcon } from 'naive-ui'
 import {
-  Dashboard, ChartBar, Route, Server, Link, Stack2, Users, Settings,
+  Dashboard, ChartBar, Route, Server, World, Link, Stack2, Users, Settings,
 } from '@vicons/tabler'
 
 const map: Record<string, Component> = {
-  dashboard: Dashboard, chart: ChartBar, route: Route, server: Server, link: Link, stack: Stack2, users: Users, settings: Settings,
+  dashboard: Dashboard, chart: ChartBar, route: Route, server: Server, world: World, link: Link, stack: Stack2, users: Users, settings: Settings,
 }
 
 export const iconOf = (name: string): Component | undefined => map[name]

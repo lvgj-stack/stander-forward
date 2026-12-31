@@ -239,3 +239,13 @@ CREATE TABLE IF NOT EXISTS node_allowed_exits (
   PRIMARY KEY (node_id, exit_node_id),
   KEY idx_nae_exit (exit_node_id)
 ) DEFAULT CHARSET = utf8mb4;
+
+-- 域名登记（spec 0024），zone_id 为空表示仅查询。与 pkg/model/domains.go 保持一致。
+CREATE TABLE IF NOT EXISTS domains (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  name       VARCHAR(253) CHARACTER SET ascii NOT NULL,
+  remark     VARCHAR(255) NOT NULL DEFAULT '',
+  zone_id    VARCHAR(32) NOT NULL DEFAULT '',
+  created_at DATETIME(3) NOT NULL,
+  UNIQUE KEY uk_domains_name (name)
+) DEFAULT CHARSET = utf8mb4;

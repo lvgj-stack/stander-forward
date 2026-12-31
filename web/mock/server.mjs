@@ -1,6 +1,8 @@
 // 本地演示用 mock 后端：模拟控制面的控制台接口，便于在无数据库环境下预览前端
 // 用法：node mock/server.mjs  然后 pnpm dev（默认代理到 :8123）
 import http from 'node:http'
+import { isIP } from 'node:net'
+import { domainToASCII } from 'node:url'
 
 const now = Date.now()
 const iso = (offsetMs = 0) => new Date(now + offsetMs).toISOString()
@@ -141,7 +143,100 @@ function err(res, msg, code = 20001) {
   res.end(JSON.stringify({ code, message: msg, error: 'error some' }))
 }
 
+// 域名登记与模拟服务商分开存放，移除再登记时仍能看到原来的记录。
+const domains = [
+  { id: 1, name: 'example.com', remark: '亚太转发入口', mode: 'cloudflare', createdAt: iso(-3 * DAY) },
+  { id: 2, name: 'example.net', remark: '备用域名', mode: 'lookup', createdAt: iso(-10 * DAY) },
+]
+const zones = new Map([
+  ['example.com', [
+    { id: 'a1', name: 'example.com', type: 'A', content: nodes[0].ipv4, ttl: 300, proxied: false },
+    { id: 'a2', name: 'gz.example.com', type: 'AAAA', content: nodes[1].ipv6, ttl: 1, proxied: false },
+    { id: 'a3', name: 'www.example.com', type: 'CNAME', content: 'example.com', ttl: 1, proxied: true },
+  ]],
+  ['example.net', [{ id: 'b1', name: 'example.net', type: 'A', content: '192.0.2.1', ttl: 300, proxied: false }]],
+])
+function domainOf(id) {
+  const d = domains.find((item) => item.id === id)
+  if (!d) throw new Error('域名不存在')
+  return d
+}
+function recordsOf(id) {
+  const d = domainOf(id)
+  if (d.mode !== 'cloudflare') throw new Error('请先为该域名接入 Cloudflare')
+  return zones.get(d.name)
+}
+function recordName(domain, host) {
+  if (host === '@') return domain
+  if (!/^(\*|[\w-]+)(\.[\w-]+)*$/.test(host)) throw new Error('请输入有效的主机记录')
+  return host.toLowerCase() + '.' + domain
+}
+function recordData(b) {
+  const name = recordName(domainOf(b.DomainId).name, b.Host)
+  const content = b.Content.trim()
+  if ((b.Type === 'A' && isIP(content) !== 4) || (b.Type === 'AAAA' && isIP(content) !== 6)) {
+    throw new Error('A 记录需要 IPv4 地址，AAAA 记录需要 IPv6 地址')
+  }
+  if (b.Type === 'CNAME' && name === content.toLowerCase()) throw new Error('CNAME 不能指向自身')
+  return { name, type: b.Type, content, ttl: b.TTL, priority: b.Priority, proxied: b.Proxied }
+}
+
 const handlers = {
+  domain: {
+    ListDomains: () => ({ Domains: domains, CloudflareConfigured: true }),
+    AddDomain: (b) => {
+      const input = b.Name.trim().replace(/\.$/, '')
+      const name = domainToASCII(input)
+      if (!name.includes('.') || isIP(name) || /[\s/:@?#]/.test(input) || name.split('.').some((s) => !/^[a-z0-9-]+$/.test(s))) {
+        throw new Error('请输入有效域名，如 example.com')
+      }
+      if (domains.some((d) => d.name === name)) throw new Error('该域名已添加')
+      if (!zones.has(name)) zones.set(name, [])
+      domains.unshift({ id: ++seq, name, mode: b.Mode, remark: b.Remark, createdAt: new Date().toISOString() })
+      return seq
+    },
+    EditDomain: (b) => {
+      Object.assign(domainOf(b.ID), { remark: b.Remark, mode: b.Mode })
+      return null
+    },
+    DeleteDomain: (b) => {
+      const index = domains.findIndex((d) => d.id === b.ID)
+      if (index !== -1) domains.splice(index, 1)
+      return null
+    },
+    ResolveDomain: (b) => {
+      const d = domainOf(b.DomainId)
+      const Name = recordName(d.name, b.Host)
+      if (Name.startsWith('*.')) throw new Error('验证泛解析时，请将 * 替换为具体的子域名')
+      const records = zones.get(d.name)
+      const matches = records.filter((r) => r.name === Name)
+      const rows = matches.length ? matches : records.filter((r) => r.name === Name.replace(/^[^.]+\./, '*.'))
+      const Results = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'].map((type) => ({
+        type, values: rows.filter((r) => r.type === type).map((r) => type === 'MX' ? r.priority + ' ' + r.content : r.content),
+      }))
+      return { Name, Results }
+    },
+    ListDNSRecords: (b) => {
+      const rows = recordsOf(b.DomainId).filter((r) => r.name.includes((b.Name || '').toLowerCase()))
+      return { pageData: page(rows, b.PageNo, b.PageSize), total: rows.length }
+    },
+    AddDNSRecord: (b) => {
+      recordsOf(b.DomainId).unshift({ id: String(++seq), ...recordData(b) })
+      return null
+    },
+    EditDNSRecord: (b) => {
+      const record = recordsOf(b.DomainId).find((r) => r.id === b.RecordId)
+      if (!record) throw new Error('记录不存在')
+      Object.assign(record, recordData(b))
+      return null
+    },
+    DeleteDNSRecord: (b) => {
+      const rows = recordsOf(b.DomainId)
+      const index = rows.findIndex((r) => r.id === b.RecordId)
+      if (index !== -1) rows.splice(index, 1)
+      return null
+    },
+  },
   system: {
     GetVersion: () => ({ Version: 'mock' }),
   },
@@ -416,6 +511,7 @@ http.createServer(async (req, res) => {
   if (p === '/stream/node-status' && req.method === 'GET') return streamNodeStatus(req, res, url)
   const m = p.match(/^\/stander\/([\w-]+)$/)
   if (m) {
+    if (m[1] === 'domain' && !isAdmin()) return err(res, 'permission deny')
     const h = handlers[m[1]]?.[url.searchParams.get('Action')]
     if (!h) return err(res, 'action not found')
     try { return ok(res, await h(b), p) } catch (e) { return err(res, String(e)) }

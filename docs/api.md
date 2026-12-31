@@ -28,6 +28,15 @@
 | node | [SetNodeGrants](#setnodegrants-controller) | web → controller | `null` | 设置节点授权给哪些角色（仅超级管理员）：RoleCodes 整体替换，为空表示清除角色授权；角色须存在且不能是 SUPER_ADMIN。不影响节点所有者，不影响已有规则。 |
 | node | [GetNodePermissions](#getnodepermissions-controller) | web → controller | `Result` | 返回当前用户有权限的节点 ID 列表。 |
 | node | [RegisterNode](#registernode-controller) | agent → controller | — | agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该节点上应运行的中转链与规则，以及 relay+tls 隧道证书 RelayTLS（控制面有证书时总是返回；请求里的 WantRelayTLS 不再判断，agent 继续置 true 以兼容旧控制面）；agent 还会带 AgentVersion（可选，v1.1.0 不带），记到节点的 agentVersion。 |
+| domain | [ListDomains](#listdomains-controller) | web → controller | `Result` | 列出登记的域名及控制面是否配置 Cloudflare（仅超级管理员）。 |
+| domain | [AddDomain](#adddomain-controller) | web → controller | `Result.ID` | 登记域名，Mode 为 lookup 或 cloudflare，后者匹配已有区域（仅超级管理员）。 |
+| domain | [EditDomain](#editdomain-controller) | web → controller | `null` | 修改域名备注与接入方式（仅超级管理员）。 |
+| domain | [DeleteDomain](#deletedomain-controller) | web → controller | `null` | 移除本地登记，保留服务商的区域和解析记录（仅超级管理员）。 |
+| domain | [ResolveDomain](#resolvedomain-controller) | web → controller | `Result` | 从控制面查询指定域名的 A、AAAA、CNAME 最终规范名、MX、TXT、NS；Host 填相对主机名，@ 表示根域（仅超级管理员）。 |
+| domain | [ListDNSRecords](#listdnsrecords-controller) | web → controller | `{pageData: Result.Records, total: Result.TotalCount}` | 分页读取 Cloudflare 记录，可按完整域名中的关键词筛选（仅超级管理员）。 |
+| domain | [AddDNSRecord](#adddnsrecord-controller) | web → controller | `null` | 在 Cloudflare 新建 A、AAAA、CNAME、MX 或 TXT 记录。Host 填相对主机名，@ 表示根域，TTL 为 1 表示自动（仅超级管理员）。 |
+| domain | [EditDNSRecord](#editdnsrecord-controller) | web → controller | `null` | 按 RecordId 修改 Cloudflare 解析记录，字段同新建（仅超级管理员）。 |
+| domain | [DeleteDNSRecord](#deletednsrecord-controller) | web → controller | `null` | 按 RecordId 删除 Cloudflare 的线上解析记录（仅超级管理员）。 |
 | chain | [ListChains](#listchains-controller) | web → controller | `{pageData: Result.Chains, total: Result.TotalCount}` | 分页查询当前用户可见的中转链。 |
 | chain | [AddChain](#addchain-controller) | web → controller | `Result` | 在节点上新建中转链（同节点同端口首次创建时通知 agent 监听）。 |
 | chain | [EditChain](#editchain-controller) | web → controller | `null` | 修改中转链名称（需要中转链权限）。 |
@@ -288,6 +297,196 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 | `Chains` | `[]*resp.ChainVO` |  |
 | `Rules` | `[]*resp.RuleVO` |  |
 | `RelayTLS` | `*resp.RelayTLSVO` |  |
+
+## domain
+
+### ListDomains (controller)
+
+`POST /api/v1/domain?Action=ListDomains` · web → controller
+
+列出登记的域名及控制面是否配置 Cloudflare（仅超级管理员）。
+
+前端返回：`Result`
+
+**请求** `req.EmptyReq`
+
+
+**响应 Result** `resp.ListDomainsResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Domains` | `[]resp.DomainVO` |  |
+| `CloudflareConfigured` | `bool` |  |
+
+### AddDomain (controller)
+
+`POST /api/v1/domain?Action=AddDomain` · web → controller
+
+登记域名，Mode 为 lookup 或 cloudflare，后者匹配已有区域（仅超级管理员）。
+
+前端返回：`Result.ID`
+
+**请求** `req.AddDomainReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Name` | `string` | 必填 |
+| `Remark` | `string` |  |
+| `Mode` | `string` | 必填 |
+
+**响应 Result** `resp.AddDomainResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `ID` | `int64` |  |
+
+### EditDomain (controller)
+
+`POST /api/v1/domain?Action=EditDomain` · web → controller
+
+修改域名备注与接入方式（仅超级管理员）。
+
+前端返回：`null`
+
+**请求** `req.EditDomainReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `ID` | `int64` | 必填 |
+| `Remark` | `string` |  |
+| `Mode` | `string` | 必填 |
+
+**响应 Result** `resp.EmptyResp`
+
+
+### DeleteDomain (controller)
+
+`POST /api/v1/domain?Action=DeleteDomain` · web → controller
+
+移除本地登记，保留服务商的区域和解析记录（仅超级管理员）。
+
+前端返回：`null`
+
+**请求** `req.DeleteDomainReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `ID` | `int64` | 必填 |
+
+**响应 Result** `resp.EmptyResp`
+
+
+### ResolveDomain (controller)
+
+`POST /api/v1/domain?Action=ResolveDomain` · web → controller
+
+从控制面查询指定域名的 A、AAAA、CNAME 最终规范名、MX、TXT、NS；Host 填相对主机名，@ 表示根域（仅超级管理员）。
+
+前端返回：`Result`
+
+**请求** `req.ResolveDomainReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `DomainId` | `int64` | 必填 |
+| `Host` | `string` | 必填 |
+
+**响应 Result** `resp.ResolveDomainResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Name` | `string` |  |
+| `Results` | `[]dns.Answer` |  |
+
+### ListDNSRecords (controller)
+
+`POST /api/v1/domain?Action=ListDNSRecords` · web → controller
+
+分页读取 Cloudflare 记录，可按完整域名中的关键词筛选（仅超级管理员）。
+
+前端返回：`{pageData: Result.Records, total: Result.TotalCount}`
+
+**请求** `req.ListDNSRecordsReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `DomainId` | `int64` | 必填 |
+| `Name` | `string` |  |
+| `PageNo` | `int32` |  |
+| `PageSize` | `int32` |  |
+
+**响应 Result** `resp.ListDNSRecordsResp`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `Records` | `[]dns.Record` |  |
+| `TotalCount` | `int` |  |
+
+### AddDNSRecord (controller)
+
+`POST /api/v1/domain?Action=AddDNSRecord` · web → controller
+
+在 Cloudflare 新建 A、AAAA、CNAME、MX 或 TXT 记录。Host 填相对主机名，@ 表示根域，TTL 为 1 表示自动（仅超级管理员）。
+
+前端返回：`null`
+
+**请求** `req.DNSRecordReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `DomainId` | `int64` | 必填 |
+| `RecordId` | `string` |  |
+| `Host` | `string` | 必填 |
+| `Type` | `string` | 必填 |
+| `Content` | `string` | 必填 |
+| `TTL` | `int` | 必填 |
+| `Priority` | `*int` |  |
+| `Proxied` | `bool` |  |
+
+**响应 Result** `resp.EmptyResp`
+
+
+### EditDNSRecord (controller)
+
+`POST /api/v1/domain?Action=EditDNSRecord` · web → controller
+
+按 RecordId 修改 Cloudflare 解析记录，字段同新建（仅超级管理员）。
+
+前端返回：`null`
+
+**请求** `req.DNSRecordReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `DomainId` | `int64` | 必填 |
+| `RecordId` | `string` |  |
+| `Host` | `string` | 必填 |
+| `Type` | `string` | 必填 |
+| `Content` | `string` | 必填 |
+| `TTL` | `int` | 必填 |
+| `Priority` | `*int` |  |
+| `Proxied` | `bool` |  |
+
+**响应 Result** `resp.EmptyResp`
+
+
+### DeleteDNSRecord (controller)
+
+`POST /api/v1/domain?Action=DeleteDNSRecord` · web → controller
+
+按 RecordId 删除 Cloudflare 的线上解析记录（仅超级管理员）。
+
+前端返回：`null`
+
+**请求** `req.DeleteDNSRecordReq`
+
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `DomainId` | `int64` | 必填 |
+| `RecordId` | `string` | 必填 |
+
+**响应 Result** `resp.EmptyResp`
+
 
 ## chain
 
