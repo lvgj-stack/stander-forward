@@ -387,3 +387,6 @@ export interface AssistantRun {
     ExpiresUnix: number
   } | null
 }
+
+/** 登录时随账号密码提交的人机验证结果（spec 0032） */
+export type LoginProof = { captcha: string; captchaId: string } | { turnstileToken: string }

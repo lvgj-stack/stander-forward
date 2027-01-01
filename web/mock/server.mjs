@@ -749,6 +749,9 @@ function streamNodeStatus(req, res, url) {
 
 const CAPTCHA = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" fill="#f1f5f9"/><text x="60" y="27" font-family="monospace" font-size="22" text-anchor="middle" fill="#334155" letter-spacing="6">8K2M</text></svg>'
 
+// 设置后登录页走 Turnstile（spec 0032），本地预览用官方测试站点密钥 1x00000000000000000000AA
+const TURNSTILE_SITE_KEY = process.env.MOCK_TURNSTILE_SITE_KEY || ''
+
 http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Headers', 'Origin, Content-Type, Accept, Authorization')
@@ -761,7 +764,9 @@ http.createServer(async (req, res) => {
   const b = body ? JSON.parse(body) : {}
   const p = url.pathname
   if (p === '/auth/captcha') { res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'X-Captcha-Id': 'mock-' + Date.now() }); return res.end(CAPTCHA) }
-  if (p === '/auth/login' && !b.captchaId) return err(res, "Key: 'LoginReq.CaptchaId' Error:Field validation for 'CaptchaId' failed on the 'required' tag")
+  if (p === '/auth/options') return ok(res, { turnstileSiteKey: TURNSTILE_SITE_KEY }, p)
+  if (p === '/auth/login' && TURNSTILE_SITE_KEY && !b.turnstileToken) return err(res, '请先完成人机验证')
+  if (p === '/auth/login' && !TURNSTILE_SITE_KEY && !b.captchaId) return err(res, '验证码不正确')
   if (p === '/auth/login') return b.username === 'admin' && b.password === '123456' ? ok(res, { accessToken: 'mock-token' }, p) : err(res, '账号或密码不正确')
   if (!req.headers.authorization) return err(res, '请求未携带token，无权限访问', 401)
   if (p === '/auth/logout') return ok(res, true, p)

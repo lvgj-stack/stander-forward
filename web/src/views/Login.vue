@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NConfigProvider, darkTheme, NForm, NFormItem, NInput, NButton, NIcon, NCheckbox, useMessage, type FormInst, type FormRules } from 'naive-ui'
 import { User, Lock, ShieldLock } from '@vicons/tabler'
@@ -8,6 +8,7 @@ import { useUserStore } from '@/stores/user'
 import { darkOverrides } from '@/styles/theme'
 import RelayMap, { type MapRoute } from '@/components/RelayMap.vue'
 import CowCat from '@/components/CowCat.vue'
+import TurnstileWidget from '@/components/TurnstileWidget.vue'
 
 const user = useUserStore()
 const router = useRouter()
@@ -19,6 +20,11 @@ const loading = ref(false)
 const captchaSrc = ref('')
 const captchaId = ref('')
 const captchaLoading = ref(false)
+// 用哪种人机验证由控制面决定（spec 0032）；读到配置前为空，避免先闪一下验证码
+const check = ref<'' | 'captcha' | 'turnstile'>('')
+const siteKey = ref('')
+const turnstileToken = ref('')
+const turnstile = useTemplateRef<InstanceType<typeof TurnstileWidget>>('turnstile')
 const remember = ref(true)
 // 输密码时猫闭上眼，不偷看
 const secret = ref(false)
@@ -50,11 +56,36 @@ async function refreshCaptcha() {
 }
 onBeforeUnmount(() => captchaSrc.value && URL.revokeObjectURL(captchaSrc.value))
 
+// 进页面和每次登录失败后调用：重读配置并换一个新的验证（验证码和 Turnstile 令牌都只能用一次）
+async function renewCheck() {
+  // 先作废用过的值，免得配置还没读回来时又被提交一次
+  turnstileToken.value = ''
+  form.captcha = ''
+  try {
+    siteKey.value = (await authApi.options()).turnstileSiteKey || ''
+  } catch { /* 读不到就沿用上次的值；旧版控制面没有这个接口，一直为空，即图片验证码 */ }
+  if (siteKey.value) {
+    check.value = 'turnstile'
+    turnstile.value?.reset()
+  } else {
+    check.value = 'captcha'
+    await refreshCaptcha()
+  }
+}
+
 async function submit() {
+  if (loading.value || !check.value) return
   try { await formRef.value?.validate() } catch { return }
+  if (check.value === 'turnstile' && !turnstileToken.value) {
+    message.warning('请先完成人机验证')
+    return
+  }
   loading.value = true
   try {
-    await user.login(form.username.trim(), form.password, form.captcha.trim(), captchaId.value)
+    const proof = check.value === 'turnstile'
+      ? { turnstileToken: turnstileToken.value }
+      : { captcha: form.captcha.trim(), captchaId: captchaId.value }
+    await user.login(form.username.trim(), form.password, proof)
     try {
       if (remember.value) localStorage.setItem('stander_last_user', form.username.trim())
       else localStorage.removeItem('stander_last_user')
@@ -64,13 +95,13 @@ async function submit() {
     router.replace(redirect)
   } catch (e: any) {
     message.error(e.message || '登录失败')
-    refreshCaptcha()
+    renewCheck()
   } finally {
     loading.value = false
   }
 }
 
-onMounted(refreshCaptcha)
+onMounted(renewCheck)
 
 // 登录前没有真实数据，用示意线路（文档保留地址段）
 const demo: MapRoute[] = [
@@ -123,7 +154,7 @@ const demo: MapRoute[] = [
                 <template #prefix><NIcon :component="Lock" /></template>
               </NInput>
             </NFormItem>
-            <NFormItem path="captcha">
+            <NFormItem v-if="check === 'captcha'" path="captcha">
               <div class="captcha-row">
                 <NInput v-model:value="form.captcha" placeholder="验证码" :maxlength="8" :input-props="{ 'aria-label': '验证码' }">
                   <template #prefix><NIcon :component="ShieldLock" /></template>
@@ -132,9 +163,14 @@ const demo: MapRoute[] = [
                 <button v-else type="button" class="captcha captcha-retry" @click="refreshCaptcha">{{ captchaLoading ? '加载中…' : '加载验证码' }}</button>
               </div>
             </NFormItem>
+            <TurnstileWidget
+              v-else-if="check === 'turnstile'" :key="siteKey" ref="turnstile"
+              v-model:token="turnstileToken" :site-key="siteKey" class="check-slot"
+            />
+            <div v-else class="check-slot"></div>
             <div class="row-between">
               <NCheckbox v-model:checked="remember">记住用户名</NCheckbox>
-              <button type="button" class="link" @click="refreshCaptcha">换一张验证码</button>
+              <button v-if="check === 'captcha'" type="button" class="link" @click="refreshCaptcha">换一张验证码</button>
             </div>
             <NButton type="primary" block size="large" :loading="loading" class="submit" @click="submit">登录</NButton>
           </NForm>
@@ -168,6 +204,8 @@ const demo: MapRoute[] = [
 .box h2 { font-size: 24px; margin: 0 0 6px; font-weight: 800; text-align: center; }
 .box > p { margin: 0 0 26px; font-size: 13.5px; text-align: center; }
 .captcha-row { display: flex; gap: 10px; width: 100%; }
+/* 与验证码表单项等高，切换时不跳动 */
+.check-slot { min-height: 65px; margin-bottom: 18px; }
 .captcha { height: 40px; width: 120px; border-radius: 10px; cursor: pointer; border: 1px solid var(--line); background: #fff; object-fit: cover; flex-shrink: 0; }
 .captcha-retry { font-size: 12px; color: var(--ink); font-family: inherit; }
 .row-between { display: flex; justify-content: space-between; align-items: center; margin: -4px 0 20px; font-size: 13px; }

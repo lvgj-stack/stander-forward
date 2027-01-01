@@ -1,9 +1,11 @@
 package console
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"image/png"
 	"net/http"
 	"strings"
 	"testing"
@@ -221,6 +223,18 @@ func TestCaptcha(t *testing.T) {
 	id2, _, _, _ := newCaptcha()
 	if !verifyCaptcha(id2, strings.ToUpper(captchaStore.Get(id2, false))) || verifyCaptcha(id2, answer) {
 		t.Fatal("captcha should verify case-insensitively and only once")
+	}
+}
+
+// 登录页按 120×40 铺满显示验证码图片（web/src/views/Login.vue），比例不一致会被裁掉一截。
+func TestCaptchaImageSize(t *testing.T) {
+	_, _, img, err := newCaptcha()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(img))
+	if err != nil || cfg.Width != 120 || cfg.Height != 40 {
+		t.Fatalf("captcha image %dx%d, %v", cfg.Width, cfg.Height, err)
 	}
 }
 
