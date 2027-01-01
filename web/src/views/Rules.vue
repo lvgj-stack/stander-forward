@@ -2,10 +2,10 @@
 import { computed, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  NButton, NDataTable, NDatePicker, NIcon, NInput, NInputGroup, NInputGroupLabel, NInputNumber, NModal, NForm, NFormItem, NSelect, NPopconfirm, NSpace,
+  NButton, NDataTable, NDatePicker, NIcon, NInput, NInputGroup, NInputGroupLabel, NInputNumber, NModal, NForm, NFormItem, NSelect, NSpace,
   NTag, NTooltip, NSpin, NAlert, NResult, useMessage, type DataTableColumns, type FormInst, type FormRules, type SelectOption,
 } from 'naive-ui'
-import { Plus, Search, Refresh, Pencil, Trash, Bolt, Route, FilterOff, PlayerPause, PlayerPlay, World, Robot } from '@vicons/tabler'
+import { Plus, Search, Refresh, Pencil, Trash, Bolt, Route, FilterOff, PlayerPause, PlayerPlay, World } from '@vicons/tabler'
 import dayjs, { type Dayjs } from 'dayjs'
 import { chainApi, domainApi, nodeApi, RULE_DIRECT, RULE_ORDER_RANGE_TRAFFIC, ruleApi, standerUserApi, statsApi, type RuleStatus } from '@/api'
 import type { Chain, Rule, RuleDomain, RuleStats, StanderNode, StanderUser, TestRuleResult } from '@/api/types'
@@ -18,6 +18,8 @@ import RoutePath from '@/components/RoutePath.vue'
 import PingResult from '@/components/PingResult.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import CopyText from '@/components/CopyText.vue'
+import PawIcon from '@/components/PawIcon.vue'
+import RowMenu from '@/components/RowMenu.vue'
 
 const message = useMessage()
 const route = useRoute()
@@ -385,7 +387,7 @@ const columns = computed<DataTableColumns<Rule>>(() => [
   {
     title: '规则',
     key: 'ruleName',
-    width: 210,
+    width: 196,
     render: (r) =>
       h('div', [
         h('div', { class: 'cell-title rule-title' }, [
@@ -401,7 +403,7 @@ const columns = computed<DataTableColumns<Rule>>(() => [
       ]),
   },
   {
-    // 不设宽度：固定布局下吃掉剩余宽度（scroll-x 保证至少约 530px，放得下常见的「入口 ━ 隧道 ━ 目标」），超长目标地址截断
+    // 不设宽度：固定布局下吃掉剩余宽度；三站竖排，长名称各自截断
     title: '链路',
     key: 'path',
     render: (r) =>
@@ -412,13 +414,14 @@ const columns = computed<DataTableColumns<Rule>>(() => [
         chain: r.chain?.id ? r.chain.chainName : undefined,
         chainProto: r.chain?.id ? r.chain.protocol || r.protocol : undefined,
         target: r.remoteAddr,
+        stacked: true,
       }),
   },
   {
     // 所选时间段的计费流量（spec 0018），排序也按它；累计计费流量在悬浮提示里
     title: () => h('span', { class: 'traffic-th' }, ['流量', h('span', { class: 'traffic-th-range' }, ` · ${shownRange.value}`)]),
     key: 'traffic',
-    width: 210,
+    width: 180,
     sorter: true,
     render: (r) => {
       const stats = ruleStats.value
@@ -459,7 +462,7 @@ const columns = computed<DataTableColumns<Rule>>(() => [
   {
     title: '实时',
     key: 'live',
-    width: 140,
+    width: 128,
     render: (r) => {
       if (r.paused) {
         return h('div', { class: 'live idle' }, [h('span', { class: 'status-dot off' }), h('div', { class: 'live-conns' }, '已暂停')])
@@ -490,7 +493,7 @@ const columns = computed<DataTableColumns<Rule>>(() => [
   {
     title: '创建',
     key: 'createdAt',
-    width: 100,
+    width: 92,
     sorter: true,
     render: (r) =>
       h(NTooltip, null, { trigger: () => h('span', { class: 'muted' }, fromNow(r.createdAt)), default: () => formatTime(r.createdAt) }),
@@ -498,35 +501,39 @@ const columns = computed<DataTableColumns<Rule>>(() => [
   {
     title: '操作',
     key: 'actions',
-    width: user.detail?.assistant ? 372 : 292, // 诊断 / 测速 / 暂停或启动 / 编辑 / 删除，内容约 266px + 单元格左右内边距
+    width: user.detail?.assistant ? 232 : 140, // 测速 / 诊断留在外面，其余收进「⋯」（spec 0031）
     fixed: compact.value ? undefined : 'right',
     render: (r) =>
-      h(NSpace, { size: 4, wrap: false }, () => [
+      h(NSpace, { size: 2, wrap: false }, () => [
         h(NButton, { size: 'small', quaternary: true, type: 'primary', onClick: () => test(r) }, { icon: () => h(NIcon, { component: Bolt }), default: () => '测速' }),
         user.detail?.assistant
           ? h(
               NButton,
               { size: 'small', quaternary: true, type: 'info', onClick: () => router.replace({ query: { ...route.query, assistant: r.id, run: undefined } }) },
-              { icon: () => h(NIcon, { component: Robot }), default: () => 'AI 诊断' },
+              { icon: () => h(NIcon, null, () => h(PawIcon)), default: () => 'AI 诊断' },
             )
           : null,
-        r.paused
-          ? h(NButton, { size: 'small', quaternary: true, type: 'success', loading: toggling.has(r.id), onClick: () => setPaused(r, false) }, {
-              icon: () => h(NIcon, { component: PlayerPlay }),
-              default: () => '启动',
-            })
-          : h(NPopconfirm, { onPositiveClick: () => setPaused(r, true) }, {
-              trigger: () =>
-                h(NButton, { size: 'small', quaternary: true, loading: toggling.has(r.id) }, {
-                  icon: () => h(NIcon, { component: PlayerPause }),
-                  default: () => '暂停',
-                }),
-              default: () => `暂停规则「${r.ruleName}」？端口 ${r.listenPort} 将立即停止转发，配置与流量统计保留，可随时启动`,
-            }),
-        h(NButton, { size: 'small', quaternary: true, onClick: () => openEdit(r) }, { icon: () => h(NIcon, { component: Pencil }), default: () => '编辑' }),
-        h(NPopconfirm, { onPositiveClick: () => remove(r) }, {
-          trigger: () => h(NButton, { size: 'small', quaternary: true, type: 'error' }, { icon: () => h(NIcon, { component: Trash }) }),
-          default: () => (r.paused ? `删除已暂停的规则「${r.ruleName}」？` : `删除规则「${r.ruleName}」？端口 ${r.listenPort} 将立即停止转发`),
+        h(RowMenu, {
+          name: r.ruleName || `#${r.id}`,
+          loading: toggling.has(r.id),
+          actions: [
+            r.paused
+              ? { label: '启动', icon: PlayerPlay, run: () => setPaused(r, false) }
+              : {
+                  label: '暂停',
+                  icon: PlayerPause,
+                  run: () => setPaused(r, true),
+                  confirm: `暂停规则「${r.ruleName}」？端口 ${r.listenPort} 将立即停止转发，配置与流量统计保留，可随时启动`,
+                },
+            { label: '编辑', icon: Pencil, run: () => openEdit(r) },
+            {
+              label: '删除',
+              icon: Trash,
+              danger: true,
+              run: () => remove(r),
+              confirm: r.paused ? `删除已暂停的规则「${r.ruleName}」？` : `删除规则「${r.ruleName}」？端口 ${r.listenPort} 将立即停止转发`,
+            },
+          ],
         }),
       ]),
   },
@@ -593,7 +600,7 @@ onMounted(() => {
         :row-key="(r: Rule) => r.id"
         :row-class-name="(r: Rule) => (r.paused ? 'row-paused' : '')"
         :bordered="false"
-        :scroll-x="user.detail?.assistant ? 1562 : 1482"
+        :scroll-x="user.detail?.assistant ? 1058 : 966"
         table-layout="fixed"
         @update:sorter="onSorter"
       >
@@ -685,9 +692,9 @@ onMounted(() => {
 .panel :deep(.traffic-total) { font-family: var(--font-mono); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-1); }
 .panel :deep(.traffic-fail) { font-size: 11px; font-weight: 600; color: var(--alert); white-space: nowrap; }
 .panel :deep(.traffic-bar) { height: 4px; margin: 6px 0 5px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
-.panel :deep(.traffic-bar i) { display: block; height: 100%; border-radius: 2px; background: var(--signal); }
+.panel :deep(.traffic-bar i) { display: block; height: 100%; border-radius: 2px; background: var(--text-1); }
 .panel :deep(.traffic-day) { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
-.panel :deep(.live) { display: grid; grid-template-columns: auto 1fr; align-items: start; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; }
+.panel :deep(.live) { display: grid; grid-template-columns: auto 1fr; align-items: start; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; white-space: nowrap; }
 .panel :deep(.live .status-dot) { margin: 5px 10px 0 2px; }
 .panel :deep(.live-conns) { font-weight: 700; color: var(--text-1); }
 .panel :deep(.live-rate) { color: var(--text-2); }

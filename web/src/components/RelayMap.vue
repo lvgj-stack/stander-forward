@@ -193,7 +193,7 @@ svg { display: block; width: 100%; height: auto; overflow: visible; }
 .stn { transition: opacity 0.25s; pointer-events: none; }
 .stn.dim { opacity: 0.25; }
 .stn text { fill: var(--text-1); font-size: 13px; font-weight: 600; }
-.entry circle { fill: var(--signal); stroke: var(--surface); stroke-width: 4; filter: drop-shadow(0 0 8px var(--signal-soft)); }
+.entry circle { fill: var(--text-1); stroke: var(--surface); stroke-width: 4; filter: drop-shadow(0 0 5px var(--signal)); }
 .via { --c: var(--line-tls); }
 .via.tcp { --c: var(--line-tcp); }
 .via rect { fill: var(--surface); stroke: var(--c); stroke-width: 2.5; }

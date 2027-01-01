@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { NIcon } from 'naive-ui'
-import { ArrowUp, ChevronRight, MessagePlus, Messages, Minus, Robot, X } from '@vicons/tabler'
+import { ChevronRight, MessagePlus, Minus, X } from '@vicons/tabler'
+import CowCat, { type CatMood } from '@/components/CowCat.vue'
+import PawIcon from '@/components/PawIcon.vue'
 import { assistantApi, statsApi } from '@/api'
 import { ApiError } from '@/api/http'
 import { makeUUID } from '@/utils/uuid'
@@ -31,6 +33,10 @@ const offline = ref<number[]>([])
 const dismissed = ref('')
 const signature = computed(() => offline.value.join(','))
 const alert = computed(() => signature.value && dismissed.value !== signature.value)
+const hovering = ref(false)
+// 猫的表情就是状态：分析中踩奶，有回复眯眼笑，有离线提醒瞪眼，没事打盹（摸一下会醒）
+const mood = computed<CatMood>(() =>
+  busy.value ? 'busy' : unread.value ? 'happy' : alert.value ? 'alert' : hovering.value ? 'idle' : 'sleep')
 const suggestions = ['哪些节点需要排查？', '哪些规则的流量明显下降？']
 let disposed = false
 let scanning = false
@@ -60,6 +66,7 @@ function scrollEnd() {
 
 function toggle(show: boolean) {
   expanded.value = show
+  hovering.value = false
   if (show) {
     unread.value = false
     dismissed.value = signature.value
@@ -161,102 +168,142 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="assistant-dock" @keydown.esc="toggle(false)">
+  <div class="assistant-dock" :class="{ open: expanded }" @keydown.esc="toggle(false)">
     <template v-if="!expanded">
       <div v-if="alert && !unread && !busy" class="nudge">
-        <button @click="toggle(true)">{{ offline.length }} 个节点离线，要一起排查吗？</button>
-        <button aria-label="忽略本次离线提醒" @click="dismissed = signature"><NIcon :component="X" /></button>
+        <button type="button" @click="toggle(true)">喵，{{ offline.length }} 个节点离线了，一起看看？</button>
+        <button type="button" aria-label="忽略本次离线提醒" @click="dismissed = signature"><NIcon :component="X" /></button>
       </div>
-      <button ref="launcher" class="launcher" aria-label="打开 AI 运维助手" @click="toggle(true)">
-        <NIcon :component="Messages" :size="23" />
-        <span>{{ unread ? '有新回复' : busy ? '分析中' : 'AI 助手' }}</span>
-        <i v-if="unread || alert" />
+      <button
+        ref="launcher" type="button" class="launcher" aria-label="打开 AI 运维助手"
+        @click="toggle(true)" @mouseenter="hovering = true" @mouseleave="hovering = false"
+      >
+        <span class="name-tag" :class="{ show: busy || unread }">{{ unread ? '有新回复' : busy ? '分析中' : 'AI 助手' }}</span>
+        <CowCat :mood="mood" paws />
+        <span v-if="unread || alert" class="red-dot" />
       </button>
     </template>
     <section v-else role="dialog" aria-label="AI 运维助手" class="chat">
-      <header>
-        <div class="avatar"><NIcon :component="Robot" :size="22" /></div>
-        <div class="heading"><strong>运维助手</strong><small>只读 · 当前可见节点与规则</small></div>
-        <button title="新对话" aria-label="新对话" :disabled="busy" @click="reset"><NIcon :component="MessagePlus" /></button>
-        <button title="收起" aria-label="收起助手" @click="toggle(false)"><NIcon :component="Minus" /></button>
-      </header>
-      <div ref="log" class="messages" role="log" aria-live="polite">
-        <div v-if="!turns.length" class="welcome">
-          <strong>{{ offline.length ? '有 ' + offline.length + ' 个节点离线' : '有什么需要排查？' }}</strong>
-          <p>{{ offline.length ? '要我检查最近的上报和流量变化吗？' : '我可以检查节点状态、对比流量变化，帮你判断下一步该查什么。' }}</p>
-          <button v-for="q in suggestions" :key="q" class="suggestion" @click="send(q)">
-            {{ q }}<NIcon :component="ChevronRight" />
-          </button>
+      <svg class="chat-ear left" viewBox="0 0 44 24" aria-hidden="true">
+        <path class="outer" d="M2 24 11 3q2-3 5 0l26 21Z" /><path class="inner" d="m11 22 3-12 14 12Z" />
+      </svg>
+      <svg class="chat-ear right" viewBox="0 0 44 24" aria-hidden="true">
+        <path class="outer" d="M42 24 33 3q-2-3-5 0L2 24Z" /><path class="inner" d="m33 22-3-12-14 12Z" />
+      </svg>
+      <div class="window">
+        <header>
+          <div class="face"><CowCat :mood="busy ? 'busy' : 'idle'" /></div>
+          <div class="heading"><strong>运维助手</strong><small>只读 · 当前可见节点与规则</small></div>
+          <button type="button" title="新对话" aria-label="新对话" :disabled="busy" @click="reset"><NIcon :component="MessagePlus" /></button>
+          <button type="button" title="收起" aria-label="收起助手" @click="toggle(false)"><NIcon :component="Minus" /></button>
+        </header>
+        <div ref="log" class="messages" role="log" aria-live="polite">
+          <div v-if="!turns.length" class="welcome">
+            <strong>{{ offline.length ? '有 ' + offline.length + ' 个节点离线' : '有什么需要排查？' }}</strong>
+            <p>{{ offline.length ? '要我检查最近的上报和流量变化吗？' : '我可以检查节点状态、对比流量变化，帮你判断下一步该查什么。' }}</p>
+            <button v-for="q in suggestions" :key="q" type="button" class="suggestion" @click="send(q)">
+              <PawIcon /><span>{{ q }}</span><NIcon :component="ChevronRight" />
+            </button>
+          </div>
+          <article v-for="(turn, index) in turns" :key="turn.requestId">
+            <div class="question">{{ turn.question }}</div>
+            <div v-if="turn.reply" class="answer">{{ turn.reply }}</div>
+            <p v-else-if="!turn.error" class="progress">{{ turn.progress }}</p>
+            <p v-if="turn.error" class="error">{{ turn.error }}</p>
+            <button v-if="turn.retry && index === turns.length - 1" type="button" class="link" @click="run(turn)">重试</button>
+            <RouterLink v-if="turn.runId" class="link" :to="{ name: 'rules', query: { assistant: 'fleet', run: turn.runId } }" @click="toggle(false)">
+              查看巡检依据 <NIcon :component="ChevronRight" />
+            </RouterLink>
+          </article>
         </div>
-        <article v-for="(turn, index) in turns" :key="turn.requestId">
-          <div class="question">{{ turn.question }}</div>
-          <div v-if="turn.reply" class="answer">{{ turn.reply }}</div>
-          <p v-else-if="!turn.error" class="progress">{{ turn.progress }}</p>
-          <p v-if="turn.error" class="error">{{ turn.error }}</p>
-          <button v-if="turn.retry && index === turns.length - 1" class="link" @click="run(turn)">重试</button>
-          <RouterLink v-if="turn.runId" class="link" :to="{ name: 'rules', query: { assistant: 'fleet', run: turn.runId } }" @click="toggle(false)">
-            查看巡检依据 <NIcon :component="ChevronRight" />
-          </RouterLink>
-        </article>
+        <footer>
+          <div class="composer">
+            <textarea ref="input" v-model="draft" aria-label="向运维助手提问" maxlength="1000" rows="2"
+              :placeholder="turns.length ? '继续追问…' : '描述你遇到的问题…'" @keydown="onKey" />
+            <button type="button" class="send" aria-label="发送" :disabled="busy || !draft.trim()" @click="send()"><PawIcon /></button>
+          </div>
+          <small>问题、近期对话和脱敏观测会发送给模型，请勿输入凭据。</small>
+        </footer>
       </div>
-      <footer>
-        <div class="composer">
-          <textarea ref="input" v-model="draft" aria-label="向运维助手提问" maxlength="1000" rows="2"
-            :placeholder="turns.length ? '继续追问…' : '描述你遇到的问题…'" @keydown="onKey" />
-          <button class="send" aria-label="发送" :disabled="busy || !draft.trim()" @click="send()"><NIcon :component="ArrowUp" /></button>
-        </div>
-        <small>问题、近期对话和脱敏观测会发送给模型，请勿输入凭据。</small>
-      </footer>
     </section>
   </div>
 </template>
 
 <style scoped>
 .assistant-dock {
-  position: fixed; z-index: 100; right: 22px; bottom: max(22px, env(safe-area-inset-bottom));
-  display: flex; align-items: flex-end; flex-direction: column; gap: 10px; color: var(--text-1);
-  --lift: 0 12px 42px color-mix(in srgb, var(--bg) 78%, black 22%), var(--shadow);
+  position: fixed; z-index: 100; right: 20px; bottom: env(safe-area-inset-bottom, 0px);
+  display: flex; align-items: flex-end; flex-direction: column; gap: 6px; color: var(--text-1);
+  --lift: 0 16px 40px -14px rgba(10, 9, 14, 0.45);
 }
+.assistant-dock.open { bottom: max(16px, env(safe-area-inset-bottom)); }
 button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; min-height: 44px; border-radius: 12px; }
-button:disabled { cursor: default; opacity: .5; }
-button:hover:not(:disabled) { background: var(--surface-2); }
-.launcher, .send, .avatar { background: var(--signal); color: #1a1203; }
-.launcher { position: relative; height: 50px; padding: 0 18px; border-radius: 26px; font-weight: 650; box-shadow: var(--shadow); }
-.launcher:hover:not(:disabled), .send:hover:not(:disabled) { background: var(--signal); filter: brightness(1.06); }
-.launcher i { position: absolute; right: 2px; top: 0; width: 13px; height: 13px; border-radius: 50%; background: var(--alert); border: 2px solid var(--surface); }
-.nudge, .chat { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--lift); }
-.nudge { display: flex; font-size: 13px; padding-left: 8px; }
-.nudge button:last-child, header button { width: 44px; color: var(--text-2); font-size: 19px; }
-.chat { display: flex; flex-direction: column; width: min(400px, calc(100vw - 36px)); height: min(580px, calc(100dvh - 94px)); overflow: hidden; }
-header { display: flex; align-items: center; padding: 14px 10px 14px 18px; border-bottom: 1px solid var(--line); }
-.heading { flex: 1; margin-left: 10px; }
+button:disabled { cursor: default; opacity: 0.45; }
+
+/* 扒在屏幕下沿的猫 */
+.launcher { position: relative; display: block; width: 92px; padding: 0; border-radius: 40px 40px 0 0; }
+.launcher .cow-cat { transition: transform 0.18s ease; transform-origin: 50% 100%; }
+.launcher:hover .cow-cat { transform: scale(1.06); }
+.name-tag {
+  position: absolute; right: 100%; bottom: 14px; margin-right: 2px; padding: 3px 10px; white-space: nowrap;
+  font-size: 12px; font-weight: 600; background: var(--surface); border: 1.5px solid var(--line-strong); border-radius: 12px;
+  opacity: 0; pointer-events: none; transition: opacity 0.15s;
+}
+.name-tag.show, .launcher:hover .name-tag, .launcher:focus-visible .name-tag { opacity: 1; }
+.red-dot { position: absolute; right: 8px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--alert); border: 2.5px solid var(--surface); }
+
+.nudge { position: relative; display: flex; align-items: center; margin-right: 6px; padding-left: 6px; font-size: 13px; background: var(--surface); border: 1.5px solid var(--line-strong); border-radius: 16px; box-shadow: var(--lift); }
+.nudge::after { content: ''; position: absolute; right: 36px; bottom: -6px; width: 9px; height: 9px; background: var(--surface); border-right: 1.5px solid var(--line-strong); border-bottom: 1.5px solid var(--line-strong); transform: rotate(45deg); }
+.nudge button:last-child { width: 40px; color: var(--text-3); font-size: 17px; }
+
+/* 对话窗：头顶两只耳朵 */
+.chat { position: relative; width: min(400px, calc(100vw - 32px)); padding-top: 18px; }
+.chat-ear { position: absolute; top: 0; width: 46px; height: 25px; overflow: visible; }
+.chat-ear.left { left: 26px; }
+.chat-ear.right { right: 26px; }
+.chat-ear .outer { fill: var(--ink); stroke: var(--cat-edge); stroke-width: 2; stroke-linejoin: round; }
+.chat-ear .inner { fill: var(--nose); }
+.window { position: relative; display: flex; flex-direction: column; height: min(580px, calc(100dvh - 112px)); overflow: hidden; background: var(--bg); border: 2px solid var(--cat-edge); border-radius: 22px; box-shadow: var(--lift); }
+
+header { display: flex; align-items: center; gap: 2px; padding: 10px 8px 10px 14px; background: var(--ink); color: var(--milk); }
+header button { width: 40px; font-size: 19px; color: #c4c1b9; }
+header button:hover:not(:disabled) { background: rgba(255, 253, 248, 0.12); color: var(--milk); }
+header button:focus-visible { outline-color: var(--signal); }
+.face { display: grid; place-items: center; width: 44px; height: 44px; padding: 3px; border-radius: 50%; background: #efece5; flex: none; --cat-edge: var(--ink); }
+.heading { flex: 1; min-width: 0; margin-left: 8px; }
 .heading strong { font-size: 15px; }
-small { display: block; font-size: 12px; line-height: 1.55; color: var(--text-2); }
-.avatar { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 13px; }
-.messages { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 18px; font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }
-.welcome { padding-top: 10px; }
+.heading small { color: #aba8a0; }
+small { display: block; font-size: 12px; line-height: 1.55; color: var(--text-3); }
+
+.messages { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 18px 16px; font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }
+.welcome { padding-top: 6px; }
 .welcome strong { font-size: 18px; }
-.welcome p { margin: 6px 0 20px; color: var(--text-2); }
-.suggestion { display: flex; width: 100%; justify-content: space-between; padding: 0 14px; border: 1px solid var(--line); margin-top: 10px; text-align: left; }
-.suggestion .n-icon { color: var(--signal-text); }
-article + article { margin-top: 14px; }
+.welcome p { margin: 6px 0 18px; color: var(--text-2); }
+.suggestion { display: flex; width: 100%; justify-content: flex-start; gap: 10px; margin-top: 10px; padding: 0 14px; text-align: left; background: var(--surface); border: 1.5px solid var(--line); }
+.suggestion span { flex: 1; }
+.suggestion:hover { border-color: var(--line-strong); }
+article + article { margin-top: 16px; }
 .question, .answer { white-space: pre-wrap; }
-.question { width: fit-content; max-width: 88%; padding: 9px 14px; background: var(--signal-soft); border-radius: 16px 16px 3px 16px; margin: 0 0 14px auto; }
+.question { width: fit-content; max-width: 88%; margin: 0 0 12px auto; padding: 8px 14px; background: var(--text-1); color: var(--surface); border-radius: 18px 18px 4px 18px; }
+.answer { width: fit-content; max-width: 94%; padding: 10px 14px; background: var(--surface); border: 1.5px solid var(--line); border-radius: 18px 18px 18px 4px; }
 .progress, .error { margin: 0; color: var(--text-2); }
 .error { border-left: 3px solid var(--alert); padding-left: 8px; }
-.link { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; color: var(--signal-text); font-size: 13px; min-height: 44px; text-decoration: none; }
-footer { padding: 0 14px 12px; }
-footer small { margin: 7px 4px 0; }
-.composer { display: flex; align-items: flex-end; padding: 8px; gap: 6px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-2); }
-.composer:focus-within { border-color: var(--signal); }
-textarea { flex: 1; min-width: 0; font: inherit; line-height: 1.6; border: none; padding: 4px 6px; resize: none; color: inherit; background: transparent; outline: none; }
-textarea::placeholder { color: var(--text-2); }
-.send { width: 44px; font-size: 22px; }
+.link { display: inline-flex; align-items: center; gap: 4px; margin-right: 12px; min-height: 40px; font-size: 13px; font-weight: 700; color: var(--text-1); text-decoration: underline; text-decoration-color: var(--signal); text-decoration-thickness: 3px; text-underline-offset: 3px; }
+
+footer { padding: 0 12px 10px; }
+footer small { margin: 7px 6px 0; }
+.composer { display: flex; align-items: flex-end; gap: 6px; padding: 7px 7px 7px 10px; background: var(--surface); border: 1.5px solid var(--line-strong); border-radius: 24px; }
+.composer:focus-within { box-shadow: 0 0 0 3px var(--signal-soft); }
+textarea { flex: 1; min-width: 0; font: inherit; line-height: 1.6; border: none; padding: 5px 4px; resize: none; color: inherit; background: transparent; outline: none; }
+textarea::placeholder { color: var(--text-3); }
+.send { width: 44px; font-size: 21px; background: var(--signal); color: var(--ink); border-radius: 50%; flex: none; }
+.send:hover:not(:disabled) { filter: brightness(1.05); }
+
 @media (max-width: 600px) {
-  .assistant-dock { right: 10px; bottom: max(10px, env(safe-area-inset-bottom)); }
-  .chat { width: calc(100vw - 20px); height: min(590px, calc(100dvh - 32px - env(safe-area-inset-bottom))); }
-  .launcher { width: 50px; padding: 0; }
-  .launcher span { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+  .assistant-dock { right: 6px; }
+  .assistant-dock.open { right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); }
+  .chat { width: calc(100vw - 16px); }
+  .window { height: min(590px, calc(100dvh - 34px - env(safe-area-inset-bottom))); }
+  .launcher { width: 74px; }
   textarea { font-size: 16px; }
 }
 </style>

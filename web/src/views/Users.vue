@@ -11,6 +11,7 @@ import { useTable } from '@/composables/useTable'
 import { formatBytes, formatTime, isValidTime, PERIOD_LABEL, PLAN_STATUS_TAG } from '@/utils/format'
 import { useUserStore } from '@/stores/user'
 import EmptyState from '@/components/EmptyState.vue'
+import RowMenu from '@/components/RowMenu.vue'
 import dayjs from 'dayjs'
 
 const message = useMessage()
@@ -293,15 +294,17 @@ const columns: DataTableColumns<AdminUser> = [
   {
     title: '操作',
     key: 'actions',
-    width: 220,
+    width: 140,
     fixed: 'right',
     render: (u) =>
-      h(NSpace, { size: 4, wrap: false }, () => [
+      h(NSpace, { size: 2, wrap: false }, () => [
         h(NButton, { size: 'small', quaternary: true, onClick: () => openPlan(u) }, { icon: () => h(NIcon, { component: Calendar }), default: () => '套餐' }),
-        h(NButton, { size: 'small', quaternary: true, onClick: () => { pwdUser.value = u; newPwd.value = '' } }, { icon: () => h(NIcon, { component: Key }), default: () => '重置密码' }),
-        h(NPopconfirm, { onPositiveClick: () => remove(u) }, {
-          trigger: () => h(NButton, { size: 'small', quaternary: true, type: 'error', disabled: u.id === me.detail?.id }, { icon: () => h(NIcon, { component: Trash }) }),
-          default: () => `删除用户「${u.username}」？`,
+        h(RowMenu, {
+          name: u.username,
+          actions: [
+            { label: '重置密码', icon: Key, run: () => { pwdUser.value = u; newPwd.value = '' } },
+            { label: '删除', icon: Trash, danger: true, disabled: u.id === me.detail?.id, run: () => remove(u), confirm: `删除用户「${u.username}」？` },
+          ],
         }),
       ]),
   },
@@ -363,7 +366,7 @@ onMounted(async () => {
         <div class="spacer" />
         <NButton quaternary @click="load"><template #icon><NIcon :component="Refresh" /></template></NButton>
       </div>
-      <NDataTable remote :columns="columns" :data="rows" :loading="loading" :pagination="pagination" :row-key="(u: AdminUser) => u.id" :bordered="false" :scroll-x="1100">
+      <NDataTable remote :columns="columns" :data="rows" :loading="loading" :pagination="pagination" :row-key="(u: AdminUser) => u.id" :bordered="false" :scroll-x="1020">
         <template #empty><EmptyState :icon="UsersIcon" title="没有用户" /></template>
       </NDataTable>
     </div>
@@ -451,5 +454,5 @@ onMounted(async () => {
 .plan-add:hover, .plan-add:focus-visible { color: var(--signal-text); border-color: var(--signal); background: var(--signal-soft); outline: none; }
 .big { font-size: 24px; font-weight: 700; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
 .big small { font-size: 13px; color: var(--text-3); font-weight: 500; }
-:deep(.u-avatar) { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-family: var(--font-display); font-size: 13px; font-weight: 700; color: #1a1203; background: var(--signal); flex-shrink: 0; }
+:deep(.u-avatar) { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-family: var(--font-display); font-size: 13px; font-weight: 700; color: var(--surface); background: var(--text-1); flex-shrink: 0; }
 </style>

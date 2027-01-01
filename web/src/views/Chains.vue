@@ -2,7 +2,7 @@
 import { computed, h, onMounted, reactive, ref } from 'vue'
 import {
   NButton, NDataTable, NIcon, NInput, NInputNumber, NModal, NForm, NFormItem, NRadioGroup, NRadioButton, NSelect,
-  NPopconfirm, NSpace, NSwitch, NTooltip, useMessage, type DataTableColumns, type FormInst, type FormRules,
+  NSpace, NSwitch, NTooltip, useMessage, type DataTableColumns, type FormInst, type FormRules,
 } from 'naive-ui'
 import { Plus, Search, Refresh, Pencil, Trash, Link, Users } from '@vicons/tabler'
 import { chainApi, nodeApi, roleApi } from '@/api'
@@ -13,6 +13,7 @@ import { formatTime, fromNow, nodeAddress } from '@/utils/format'
 import { grantRoleOptions, roleName } from '@/utils/grants'
 import CopyText from '@/components/CopyText.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import RowMenu from '@/components/RowMenu.vue'
 
 const message = useMessage()
 const user = useUserStore()
@@ -189,17 +190,19 @@ const columns = computed<DataTableColumns<Chain>>(() => [
   {
     title: '操作',
     key: 'actions',
-    width: showGrants.value ? 210 : 140,
+    width: showGrants.value ? 140 : 80,
     fixed: 'right',
     render: (r) =>
-      h(NSpace, { size: 4, wrap: false }, () => [
-        h(NButton, { size: 'small', quaternary: true, onClick: () => openRename(r) }, { icon: () => h(NIcon, { component: Pencil }), default: () => '重命名' }),
+      h(NSpace, { size: 2, wrap: false }, () => [
         showGrants.value
           ? h(NButton, { size: 'small', quaternary: true, onClick: () => openGrant(r) }, { icon: () => h(NIcon, { component: Users }), default: () => '授权' })
           : null,
-        h(NPopconfirm, { onPositiveClick: () => remove(r) }, {
-          trigger: () => h(NButton, { size: 'small', quaternary: true, type: 'error' }, { icon: () => h(NIcon, { component: Trash }) }),
-          default: () => `删除隧道「${r.chainName}」？使用它的规则将中断`,
+        h(RowMenu, {
+          name: r.chainName || `#${r.id}`,
+          actions: [
+            { label: '重命名', icon: Pencil, run: () => openRename(r) },
+            { label: '删除', icon: Trash, danger: true, run: () => remove(r), confirm: `删除隧道「${r.chainName}」？使用它的规则将中断` },
+          ],
         }),
       ]),
   },
@@ -234,7 +237,7 @@ onMounted(() => {
         <div class="spacer" />
         <NButton quaternary @click="refresh"><template #icon><NIcon :component="Refresh" /></template></NButton>
       </div>
-      <NDataTable remote :columns="columns" :data="rows" :loading="loading" :pagination="pagination" :row-key="(r: Chain) => r.id" :bordered="false" :scroll-x="showGrants ? 1210 : 960">
+      <NDataTable remote :columns="columns" :data="rows" :loading="loading" :pagination="pagination" :row-key="(r: Chain) => r.id" :bordered="false" :scroll-x="showGrants ? 1140 : 900">
         <template #empty>
           <EmptyState :icon="Link" title="还没有隧道" desc="先添加出口节点，再在其上创建隧道">
             <NButton type="primary" size="small" @click="openCreate">新建隧道</NButton>

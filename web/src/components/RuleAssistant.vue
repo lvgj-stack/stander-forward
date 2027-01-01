@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NDrawer, NDrawerContent, NIcon, NInput, NSelect, NSpace, NTag, NTooltip } from 'naive-ui'
+import CowCat from '@/components/CowCat.vue'
 import {
   Activity,
   AlertTriangle,
@@ -18,7 +19,6 @@ import {
   PlayerPause,
   PlayerPlay,
   Refresh,
-  Robot,
   Route,
   Search,
   Send,
@@ -595,7 +595,7 @@ onBeforeUnmount(() => {
         <div class="drawer-head">
           <div class="drawer-title">
             <span class="agent-badge" aria-hidden="true">
-              <NIcon :component="Robot" :size="17" />
+              <CowCat />
             </span>
             <div>
               <div class="title-row">
@@ -1007,15 +1007,14 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 .agent-badge {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--signal-soft);
-  color: var(--signal-text);
-  border: 1px solid color-mix(in srgb, var(--signal) 35%, transparent);
+  --cat-edge: var(--ink);
+  width: 38px;
+  height: 38px;
+  padding: 2px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  background: #efece5;
   flex: none;
 }
 .title-row {
@@ -1553,7 +1552,7 @@ onBeforeUnmount(() => {
 }
 .milestone-dot.m-waiting,
 .milestone-dot.m-executing {
-  background: var(--signal);
+  background: var(--signal-text);
 }
 .milestone-dot.m-approved,
 .milestone-dot.m-verifying {
@@ -1669,7 +1668,7 @@ onBeforeUnmount(() => {
 }
 .countdown-fill {
   height: 100%;
-  background: var(--signal);
+  background: var(--signal-text);
   transition: width 1s linear;
 }
 .proposal-card.urgent .countdown-fill {

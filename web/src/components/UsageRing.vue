@@ -5,7 +5,7 @@ const pct = computed(() => (props.total > 0 ? Math.min(props.used / props.total,
 const r = 52
 const c = 2 * Math.PI * r
 // 用量越高越接近告警色
-const tone = computed(() => (pct.value >= 0.9 ? 'var(--alert)' : pct.value >= 0.7 ? '#ff8a3d' : 'var(--signal)'))
+const tone = computed(() => (pct.value >= 0.9 ? 'var(--alert)' : pct.value >= 0.7 ? 'var(--warn)' : 'var(--text-1)'))
 </script>
 <template>
   <div class="ring" :style="{ width: (size || 140) + 'px', height: (size || 140) + 'px' }" role="img" :aria-label="`已用 ${Math.round(pct * 100)}%`">

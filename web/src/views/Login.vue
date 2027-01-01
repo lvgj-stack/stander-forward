@@ -7,6 +7,7 @@ import { authApi } from '@/api'
 import { useUserStore } from '@/stores/user'
 import { darkOverrides } from '@/styles/theme'
 import RelayMap, { type MapRoute } from '@/components/RelayMap.vue'
+import CowCat from '@/components/CowCat.vue'
 
 const user = useUserStore()
 const router = useRouter()
@@ -19,6 +20,8 @@ const captchaSrc = ref('')
 const captchaId = ref('')
 const captchaLoading = ref(false)
 const remember = ref(true)
+// 输密码时猫闭上眼，不偷看
+const secret = ref(false)
 
 function loadRemembered() {
   try { return localStorage.getItem('stander_last_user') || '' } catch { return '' }
@@ -80,8 +83,15 @@ const demo: MapRoute[] = [
 
 <template>
   <NConfigProvider :theme="darkTheme" :theme-overrides="darkOverrides" abstract>
-  <div class="login night">
-    <section class="hero">
+  <div class="login">
+    <section class="hero daylight">
+      <svg class="spot top" viewBox="0 0 240 200" aria-hidden="true">
+        <path d="M40 20C70-4 130 0 170 12c38 12 72 36 68 78-3 34-36 34-50 58-16 28-20 48-56 44-32-3-30-34-50-54-22-20-62-16-70-52-6-28 4-50 28-66Z" />
+        <path d="M26 150c10-8 26-2 26 10s-14 20-25 15-10-17-1-25Z" />
+      </svg>
+      <svg class="spot bottom" viewBox="0 0 240 180" aria-hidden="true">
+        <path d="M14 60c18-30 58-24 86-40 30-16 72-22 92 6 18 26-6 46 6 72 14 30 40 34 30 58-12 30-60 22-100 22-46 0-104 8-118-28-10-28-10-62 4-90Z" />
+      </svg>
       <div class="logo-row">
         <img src="/logo.svg" alt="" />
         <span>Stander</span>
@@ -93,36 +103,42 @@ const demo: MapRoute[] = [
       </div>
     </section>
 
-    <section class="form-side">
+    <section class="form-side night">
       <div class="card">
-        <h2>登录控制台</h2>
-        <p class="muted">使用管理员分配的账号</p>
-        <NForm ref="formRef" :model="form" :rules="rules" size="large" :show-label="false" @keyup.enter="submit">
-          <NFormItem path="username">
-            <NInput v-model:value="form.username" placeholder="用户名" :input-props="{ autocomplete: 'username', 'aria-label': '用户名' }">
-              <template #prefix><NIcon :component="User" /></template>
-            </NInput>
-          </NFormItem>
-          <NFormItem path="password">
-            <NInput v-model:value="form.password" type="password" show-password-on="click" placeholder="密码" :input-props="{ autocomplete: 'current-password', 'aria-label': '密码' }">
-              <template #prefix><NIcon :component="Lock" /></template>
-            </NInput>
-          </NFormItem>
-          <NFormItem path="captcha">
-            <div class="captcha-row">
-              <NInput v-model:value="form.captcha" placeholder="验证码" :maxlength="8" :input-props="{ 'aria-label': '验证码' }">
-                <template #prefix><NIcon :component="ShieldLock" /></template>
+        <div class="peek"><CowCat :mood="secret ? 'happy' : 'idle'" paws /></div>
+        <div class="box">
+          <h2>登录控制台</h2>
+          <p class="muted">使用管理员分配的账号</p>
+          <NForm ref="formRef" :model="form" :rules="rules" size="large" :show-label="false" @keyup.enter="submit">
+            <NFormItem path="username">
+              <NInput v-model:value="form.username" placeholder="用户名" :input-props="{ autocomplete: 'username', 'aria-label': '用户名' }">
+                <template #prefix><NIcon :component="User" /></template>
               </NInput>
-              <img v-if="captchaSrc" :src="captchaSrc" class="captcha" title="看不清？点击换一张" alt="验证码，点击换一张" @click="refreshCaptcha" />
-              <button v-else type="button" class="captcha captcha-retry" @click="refreshCaptcha">{{ captchaLoading ? '加载中…' : '加载验证码' }}</button>
+            </NFormItem>
+            <NFormItem path="password">
+              <NInput
+                v-model:value="form.password" type="password" show-password-on="click" placeholder="密码"
+                :input-props="{ autocomplete: 'current-password', 'aria-label': '密码' }" @focus="secret = true" @blur="secret = false"
+              >
+                <template #prefix><NIcon :component="Lock" /></template>
+              </NInput>
+            </NFormItem>
+            <NFormItem path="captcha">
+              <div class="captcha-row">
+                <NInput v-model:value="form.captcha" placeholder="验证码" :maxlength="8" :input-props="{ 'aria-label': '验证码' }">
+                  <template #prefix><NIcon :component="ShieldLock" /></template>
+                </NInput>
+                <img v-if="captchaSrc" :src="captchaSrc" class="captcha" title="看不清？点击换一张" alt="验证码，点击换一张" @click="refreshCaptcha" />
+                <button v-else type="button" class="captcha captcha-retry" @click="refreshCaptcha">{{ captchaLoading ? '加载中…' : '加载验证码' }}</button>
+              </div>
+            </NFormItem>
+            <div class="row-between">
+              <NCheckbox v-model:checked="remember">记住用户名</NCheckbox>
+              <button type="button" class="link" @click="refreshCaptcha">换一张验证码</button>
             </div>
-          </NFormItem>
-          <div class="row-between">
-            <NCheckbox v-model:checked="remember">记住用户名</NCheckbox>
-            <button type="button" class="link" @click="refreshCaptcha">换一张验证码</button>
-          </div>
-          <NButton type="primary" block size="large" :loading="loading" class="submit" @click="submit">登录</NButton>
-        </NForm>
+            <NButton type="primary" block size="large" :loading="loading" class="submit" @click="submit">登录</NButton>
+          </NForm>
+        </div>
       </div>
     </section>
   </div>
@@ -130,32 +146,46 @@ const demo: MapRoute[] = [
 </template>
 
 <style scoped>
-.login { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(380px, 1fr); background: var(--bg); color: var(--text-1); }
-.hero { position: relative; overflow: hidden; display: flex; flex-direction: column; padding: 40px 48px 48px; background-image: radial-gradient(var(--map-dot) 1.2px, transparent 1.2px); background-size: 24px 24px; }
+/* 半奶白半墨黑，固定配色，不随控制台主题切换 */
+.login { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(400px, 1fr); }
+.hero, .form-side { background: var(--bg); color: var(--text-1); }
+.hero { position: relative; overflow: hidden; display: flex; flex-direction: column; padding: 40px 48px 48px; }
+.hero > :not(.spot) { position: relative; }
+.spot { position: absolute; fill: var(--ink); pointer-events: none; }
+.spot.top { top: -46px; right: -40px; width: 320px; }
+.spot.bottom { left: -56px; bottom: -80px; width: 260px; }
 .logo-row { display: flex; align-items: center; gap: 12px; font-family: var(--font-display); font-weight: 700; font-size: 18px; }
-.logo-row img { width: 36px; height: 36px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
+.logo-row img { width: 40px; height: 40px; border-radius: 12px; }
 .hero-body { margin: auto 0; padding: 40px 0 24px; }
 .hero h1 { font-size: clamp(32px, 3.6vw, 48px); line-height: 1.18; margin: 0 0 16px; font-weight: 800; letter-spacing: -0.01em; }
 .hero p { color: var(--text-2); font-size: 15px; line-height: 1.7; margin: 0; max-width: 30em; }
 .map { margin-top: 40px; max-width: 820px; }
 
-.form-side { display: flex; align-items: center; justify-content: center; padding: 40px 32px; background: var(--surface); border-left: 1px solid var(--line); }
-.card { width: 100%; max-width: 360px; }
-.card h2 { font-size: 24px; margin: 0 0 6px; font-weight: 800; }
-.card > p { margin: 0 0 28px; font-size: 13.5px; }
+.form-side { display: flex; align-items: center; justify-content: center; padding: 40px 32px; }
+.card { width: 100%; max-width: 380px; }
+.peek { position: relative; z-index: 1; width: 128px; margin: 0 auto -13px; }
+.box { padding: 30px 28px 28px; background: var(--surface); border: 1.5px solid var(--line-strong); border-radius: 22px; }
+.box h2 { font-size: 24px; margin: 0 0 6px; font-weight: 800; text-align: center; }
+.box > p { margin: 0 0 26px; font-size: 13.5px; text-align: center; }
 .captcha-row { display: flex; gap: 10px; width: 100%; }
-.captcha { height: 40px; width: 120px; border-radius: 8px; cursor: pointer; border: 1px solid var(--line); background: #fff; object-fit: cover; flex-shrink: 0; }
-.captcha-retry { font-size: 12px; color: #44506e; font-family: inherit; }
+.captcha { height: 40px; width: 120px; border-radius: 10px; cursor: pointer; border: 1px solid var(--line); background: #fff; object-fit: cover; flex-shrink: 0; }
+.captcha-retry { font-size: 12px; color: var(--ink); font-family: inherit; }
 .row-between { display: flex; justify-content: space-between; align-items: center; margin: -4px 0 20px; font-size: 13px; }
 .link { border: none; background: none; padding: 0; font: inherit; font-size: 13px; color: var(--signal-text); cursor: pointer; }
 .link:hover { text-decoration: underline; }
 .submit { height: 46px; font-size: 15px; }
+@media (max-height: 820px) {
+  .spot.bottom { display: none; }
+}
 @media (max-width: 960px) {
-  .login { grid-template-columns: 1fr; }
-  .hero { padding: 28px 20px 8px; }
+  .login { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .hero { padding: 24px 20px 28px; }
   .hero-body { padding: 28px 0 0; }
   .hero h1 { font-size: 28px; }
   .map { display: none; }
-  .form-side { border-left: none; align-items: flex-start; padding: 28px 20px 48px; background: var(--bg); }
+  .spot.top { width: 170px; top: -40px; right: -34px; }
+  .spot.bottom { display: none; }
+  .form-side { align-items: flex-start; padding: 24px 16px 40px; }
+  .box { padding: 24px 18px 22px; }
 }
 </style>

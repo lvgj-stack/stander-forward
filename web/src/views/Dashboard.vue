@@ -408,7 +408,8 @@ onMounted(load)
 .rate { font-size: 12px; width: 40px; text-align: right; }
 .when { font-size: 12px; width: 72px; text-align: right; }
 @media (max-width: 1200px) {
-  .grid-2 { grid-template-columns: 1fr; }
+  /* 下限取 0：单列时不让卡片里不换行的文字把列撑出手机屏幕 */
+  .grid-2 { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 900px) {
   .day-body { grid-template-columns: 1fr; }

@@ -5,13 +5,14 @@ import {
   NButton, NDataTable, NFormItem, NIcon, NInput, NModal, NRadioButton, NRadioGroup, NSpace,
   useDialog, useMessage, type DataTableColumns,
 } from 'naive-ui'
-import { Plus, Refresh, Search, World } from '@vicons/tabler'
+import { Pencil, Plus, Refresh, Search, Trash, World } from '@vicons/tabler'
 import { domainApi } from '@/api'
 import type { Domain, DomainMode, RuleDomain } from '@/api/types'
 import CopyText from '@/components/CopyText.vue'
 import DNSLookupModal from '@/components/DNSLookupModal.vue'
 import DNSRecordsDrawer from '@/components/DNSRecordsDrawer.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import RowMenu from '@/components/RowMenu.vue'
 import { formatTime } from '@/utils/format'
 
 const message = useMessage()
@@ -127,8 +128,13 @@ function renderActions(d: Domain) {
         }, () => '解析记录')
       : null,
     h(NButton, { size: 'small', quaternary: true, onClick: () => router.push({ name: 'nginx', query: { domain: d.name } }) }, () => 'Nginx'),
-    h(NButton, { size: 'small', quaternary: true, onClick: () => openForm(d) }, () => '编辑'),
-    h(NButton, { size: 'small', type: 'error', quaternary: true, onClick: () => confirmRemoval(d) }, () => '移除'),
+    h(RowMenu, {
+      name: d.name,
+      actions: [
+        { label: '编辑', icon: Pencil, run: () => openForm(d) },
+        { label: '移除', icon: Trash, danger: true, run: () => confirmRemoval(d) },
+      ],
+    }),
   ])
 }
 
@@ -154,7 +160,7 @@ const columns: DataTableColumns<Domain> = [
   },
   { title: '备注', key: 'remark', minWidth: 150, ellipsis: { tooltip: true }, render: (d) => d.remark || '—' },
   { title: '添加时间', key: 'createdAt', width: 165, render: (d) => h('span', { class: 'text-2' }, formatTime(d.createdAt)) },
-  { title: '操作', key: 'actions', width: 348, fixed: 'right', render: renderActions },
+  { title: '操作', key: 'actions', width: 300, fixed: 'right', render: renderActions },
 ]
 onMounted(load)
 </script>
@@ -181,7 +187,7 @@ onMounted(load)
         </NButton>
       </div>
       <NDataTable :columns="narrow ? compactColumns : columns" :data="filtered" :loading="loading" :bordered="false"
-        :row-key="(d: Domain) => d.id" :scroll-x="narrow ? undefined : 1018" :pagination="{ pageSize: 10 }" :paginate-single-page="false">
+        :row-key="(d: Domain) => d.id" :scroll-x="narrow ? undefined : 970" :pagination="{ pageSize: 10 }" :paginate-single-page="false">
         <template #empty>
           <EmptyState v-if="!loading" :icon="World" :title="keyword ? '没有匹配的域名' : '还没有域名'"
             :desc="keyword ? '尝试其他域名或备注' : '添加已有域名后，即可查询根域名和子域名。'" />
