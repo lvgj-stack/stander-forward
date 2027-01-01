@@ -7,6 +7,7 @@ import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/compon
 import { CanvasRenderer } from 'echarts/renderers'
 import dayjs from 'dayjs'
 import { useAppStore } from '@/stores/app'
+import { chartColors } from '@/styles/theme'
 import type { TrafficPoint } from '@/api/types'
 import { formatBytes } from '@/utils/format'
 
@@ -21,13 +22,8 @@ const props = defineProps<{ points: TrafficPoint[]; daily?: boolean; hideBilled?
 const app = useAppStore()
 
 const option = computed(() => {
-  const dark = app.dark
-  const up = dark ? '#FFB43C' : '#E8970F'
-  const down = dark ? 'rgba(143,168,255,0.75)' : 'rgba(63,91,216,0.7)'
-  const other = dark ? 'rgba(147,161,194,0.35)' : 'rgba(12,22,48,0.18)'
-  const conn = dark ? '#5FD3A6' : '#1F9D6E'
-  const axis = dark ? '#5D6C90' : '#7D89A6'
-  const grid = dark ? 'rgba(147,161,194,0.12)' : 'rgba(12,22,48,0.07)'
+  const c = chartColors(app.dark)
+  const { up, down, other, conn, axis, grid } = c
   const pts = props.points
   const unsplit = pts.map((p) => Math.max(p.Raw - p.Up - p.Down, 0))
   const hasUnsplit = unsplit.some((v) => v > 0)
@@ -39,9 +35,9 @@ const option = computed(() => {
     legend: { top: 0, right: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: axis, fontSize: 12 } },
     tooltip: {
       trigger: 'axis',
-      backgroundColor: dark ? '#13213C' : '#fff',
-      borderColor: dark ? '#1C2A47' : '#D9E0EC',
-      textStyle: { color: dark ? '#E9EEFA' : '#0C1630', fontSize: 12 },
+      backgroundColor: c.tipBg,
+      borderColor: c.tipLine,
+      textStyle: { color: c.tipText, fontSize: 12 },
       formatter: (ps: any[]) => {
         const p = pts[ps[0].dataIndex]
         const rows = [

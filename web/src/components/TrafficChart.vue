@@ -6,19 +6,17 @@ import { BarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { useAppStore } from '@/stores/app'
+import { chartColors } from '@/styles/theme'
 
 use([BarChart, GridComponent, TooltipComponent, CanvasRenderer])
 
-/** 每日计费流量柱状图；最后一根（今天）用钠灯色点亮，历史日为冷色。传 format 时按它格式化数值（如字节），否则显示「数值 unit」 */
+/** 每日计费流量柱状图；最后一根（今天）点成猫眼黄，历史日是墨色。传 format 时按它格式化数值（如字节），否则显示「数值 unit」 */
 const props = defineProps<{ data: { date: string; value: number }[]; unit?: string; format?: (v: number) => string }>()
 const app = useAppStore()
 
 const option = computed(() => {
-  const dark = app.dark
-  const signal = dark ? '#FFB43C' : '#E8970F'
-  const past = dark ? 'rgba(143,168,255,0.32)' : 'rgba(63,91,216,0.28)'
-  const axis = dark ? '#5D6C90' : '#7D89A6'
-  const grid = dark ? 'rgba(147,161,194,0.12)' : 'rgba(12,22,48,0.07)'
+  const c = chartColors(app.dark)
+  const { today: signal, past, axis, grid } = c
   const unit = props.unit ?? 'GB'
   const fmt = props.format ?? ((v: number) => `${v} ${unit}`)
   const last = props.data.length - 1
@@ -26,10 +24,10 @@ const option = computed(() => {
     grid: { left: 4, right: 8, top: 12, bottom: 4, containLabel: true },
     tooltip: {
       trigger: 'axis',
-      axisPointer: { type: 'shadow', shadowStyle: { color: dark ? 'rgba(143,168,255,0.06)' : 'rgba(12,22,48,0.04)' } },
-      backgroundColor: dark ? '#13213C' : '#fff',
-      borderColor: dark ? '#1C2A47' : '#D9E0EC',
-      textStyle: { color: dark ? '#E9EEFA' : '#0C1630', fontSize: 12 },
+      axisPointer: { type: 'shadow', shadowStyle: { color: c.hover } },
+      backgroundColor: c.tipBg,
+      borderColor: c.tipLine,
+      textStyle: { color: c.tipText, fontSize: 12 },
       formatter: (ps: any[]) => {
         const p = ps[0]
         return `<div style="font-size:12px;opacity:.7">${p.axisValue}</div><div style="font-weight:600;margin-top:2px">${fmt(p.value)}</div>`

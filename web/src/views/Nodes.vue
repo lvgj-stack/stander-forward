@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref, watch } from 'vue'
+import { computed, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NButton, NDataTable, NIcon, NInput, NInputNumber, NModal, NForm, NFormItem, NRadioGroup, NRadioButton,
-  NPopconfirm, NSelect, NSpace, NTooltip, NSpin, useMessage, type DataTableColumns, type FormInst, type SelectOption,
+  NSelect, NSpace, NTooltip, NSpin, useMessage, type DataTableColumns, type FormInst, type SelectOption,
 } from 'naive-ui'
 import { Plus, Search, Refresh, Terminal2, Pencil, Trash, Server, ChartBar } from '@vicons/tabler'
 import { nodeApi, roleApi, statsApi } from '@/api'
@@ -16,6 +16,7 @@ import { grantRoleOptions, roleName } from '@/utils/grants'
 import CopyText from '@/components/CopyText.vue'
 import InstallGuide from '@/components/InstallGuide.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import RowMenu from '@/components/RowMenu.vue'
 import NodeTrafficDrawer from '@/components/NodeTrafficDrawer.vue'
 
 const message = useMessage()
@@ -82,7 +83,7 @@ function refresh() {
 }
 
 function meter(label: string, pct: number, text: string) {
-  const tone = pct >= 90 ? 'var(--alert)' : pct >= 70 ? '#ff8a3d' : 'var(--ok)'
+  const tone = pct >= 90 ? 'var(--alert)' : pct >= 70 ? 'var(--warn)' : 'var(--ok)'
   return h('div', { class: 'meter' }, [
     h('span', { class: 'meter-k' }, label),
     h('span', { class: 'meter-bar' }, [h('i', { style: { width: `${Math.min(pct, 100)}%`, background: tone } })]),
@@ -211,7 +212,14 @@ async function loadChains(id: number) {
   }
 }
 
-const columns: DataTableColumns<StanderNode> = [
+// 手机上固定的操作列会盖住大半张表，窄屏时让它跟着横向滚动（与规则页一致）
+const narrow = window.matchMedia('(max-width: 650px)')
+const compact = ref(narrow.matches)
+const syncWidth = () => { compact.value = narrow.matches }
+narrow.addEventListener('change', syncWidth)
+onBeforeUnmount(() => narrow.removeEventListener('change', syncWidth))
+
+const columns = computed<DataTableColumns<StanderNode>>(() => [
   {
     type: 'expand',
     // 出口节点只有超级管理员能展开（查看授权角色）
@@ -260,7 +268,7 @@ const columns: DataTableColumns<StanderNode> = [
   {
     title: '节点',
     key: 'nodeName',
-    minWidth: 200,
+    minWidth: 210,
     render: (r) => {
       const st = stateOf(r)
       const sub = h('div', { class: 'cell-sub' }, st.text)
@@ -276,14 +284,14 @@ const columns: DataTableColumns<StanderNode> = [
   {
     title: '类型',
     key: 'nodeType',
-    width: 90,
+    width: 80,
     render: (r) =>
       h('span', { class: ['stop-tag', r.nodeType] }, r.nodeType === 'inbound' ? '入口' : '出口'),
   },
   {
     title: '流量（近 24h）',
     key: 'traffic',
-    width: 190,
+    width: 180,
     render: (r) => {
       const t = traffic.value?.get(r.id)
       if (!t) return h('span', { class: 'muted' }, '—')
@@ -302,7 +310,7 @@ const columns: DataTableColumns<StanderNode> = [
   {
     title: '地址',
     key: 'ipv4',
-    minWidth: 220,
+    minWidth: 210,
     render: (r) => {
       const items = []
       if (r.ipv4) items.push(h('div', [h(CopyText, { text: r.ipv4 })]))
@@ -314,7 +322,7 @@ const columns: DataTableColumns<StanderNode> = [
   {
     title: '负载',
     key: 'load',
-    minWidth: 190,
+    minWidth: 170,
     render: (r) => {
       const s = status.value.get(r.id)
       if (s?.Status !== 'online') return h('span', { class: 'muted' }, '—')
@@ -333,7 +341,7 @@ const columns: DataTableColumns<StanderNode> = [
   {
     title: '网卡 / 连接',
     key: 'net',
-    minWidth: 200,
+    minWidth: 180,
     render: (r) => {
       const s = status.value.get(r.id)
       if (s?.Status !== 'online') return h('span', { class: 'muted' }, '—')
@@ -346,25 +354,25 @@ const columns: DataTableColumns<StanderNode> = [
   {
     title: '管理端口',
     key: 'port',
-    width: 100,
+    width: 90,
     render: (r) => h('span', { class: 'mono' }, r.port ? String(r.port) : '—'),
   },
   {
     title: '流量倍率',
     key: 'rate',
-    width: 100,
+    width: 90,
     render: (r) => h('span', { class: 'mono' }, `×${r.rate ?? 1}`),
   },
   {
     title: '版本',
     key: 'agentVersion',
-    width: 120,
+    width: 100,
     render: (r) => (r.agentVersion ? h('span', { class: 'mono' }, r.agentVersion) : h('span', { class: 'muted' }, '未知')),
   },
   {
     title: '更新',
     key: 'updatedAt',
-    width: 120,
+    width: 100,
     render: (r) =>
       h(NTooltip, null, {
         trigger: () => h('span', { class: 'muted' }, fromNow(r.updatedAt)),
@@ -374,24 +382,25 @@ const columns: DataTableColumns<StanderNode> = [
   {
     title: '操作',
     key: 'actions',
-    width: 270,
-    fixed: 'right',
+    width: 208,
+    fixed: compact.value ? undefined : 'right',
     render: (r) =>
-      h(NSpace, { size: 4, wrap: false }, () => [
+      h(NSpace, { size: 2, wrap: false }, () => [
         h(NButton, { size: 'small', quaternary: true, type: 'primary', disabled: !r.key, onClick: () => (install.value = { key: r.key!, name: r.nodeName }) },
           { icon: () => h(NIcon, { component: Terminal2 }), default: () => '安装' }),
         // 流量按规则所在节点统计（spec 0015）；出口节点上也可以有直连规则
         h(NButton, { size: 'small', quaternary: true, onClick: () => router.push({ name: 'traffic', query: { node: r.id } }) },
           { icon: () => h(NIcon, { component: ChartBar }), default: () => '流量' }),
-        h(NButton, { size: 'small', quaternary: true, onClick: () => openEdit(r) },
-          { icon: () => h(NIcon, { component: Pencil }), default: () => '编辑' }),
-        h(NPopconfirm, { onPositiveClick: () => remove(r) }, {
-          trigger: () => h(NButton, { size: 'small', quaternary: true, type: 'error' }, { icon: () => h(NIcon, { component: Trash }) }),
-          default: () => `删除节点「${r.nodeName}」？其上的隧道/规则将无法使用`,
+        h(RowMenu, {
+          name: r.nodeName || `#${r.id}`,
+          actions: [
+            { label: '编辑', icon: Pencil, run: () => openEdit(r) },
+            { label: '删除', icon: Trash, danger: true, run: () => remove(r), confirm: `删除节点「${r.nodeName}」？其上的隧道/规则将无法使用` },
+          ],
         }),
       ]),
   },
-]
+])
 
 onMounted(() => {
   load()
@@ -440,7 +449,7 @@ onMounted(() => {
         :pagination="pagination"
         :row-key="(r: StanderNode) => r.id"
         :bordered="false"
-        :scroll-x="1740"
+        :scroll-x="1658"
       >
         <template #empty>
           <EmptyState :icon="Server" title="还没有节点" desc="添加一个入口或出口节点开始使用">
@@ -524,9 +533,9 @@ onMounted(() => {
 /* 近 24h 流量列（spec 0017） */
 :deep(.traffic) { display: flex; flex-direction: column; width: 100%; max-width: 160px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 :deep(.traffic-total) { font-family: var(--font-mono); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-1); }
-:deep(.traffic:hover .traffic-total) { color: var(--signal); }
+:deep(.traffic:hover .traffic-total) { color: var(--signal-text); }
 :deep(.traffic-bar) { display: block; height: 4px; margin: 6px 0 5px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
-:deep(.traffic-bar i) { display: block; height: 100%; border-radius: 2px; background: var(--signal); }
+:deep(.traffic-bar i) { display: block; height: 100%; border-radius: 2px; background: var(--text-1); }
 :deep(.traffic-day) { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
 /* 数据来源（spec 0016） */
 .live-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); padding: 2px 10px; border: 1px solid var(--line); border-radius: 12px; white-space: nowrap; cursor: default; }

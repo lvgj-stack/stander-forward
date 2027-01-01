@@ -11,6 +11,7 @@ import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 import { getToken } from '@/utils/auth'
 import { renderIcon } from '@/components/AppIcon'
+import CowCat from '@/components/CowCat.vue'
 import FloatingAssistant from '@/components/FloatingAssistant.vue'
 import SideNav from '@/components/SideNav.vue'
 
@@ -29,6 +30,8 @@ onMounted(() => window.addEventListener('storage', checkSession))
 onBeforeUnmount(() => window.removeEventListener('storage', checkSession))
 
 const title = computed(() => route.meta.title || '')
+// 有助手时页面底部多留白，别让猫压住分页和按钮
+const hasAssistant = computed(() => !!user.detail?.assistant && sessionMatches.value)
 
 const roleOptions = computed(() =>
   (user.detail?.roles || []).filter((r) => r.enable).map((r) => ({
@@ -75,15 +78,15 @@ const avatarText = computed(() => (user.displayName || 'U').slice(0, 1).toUpperC
   <NLayout has-sider class="shell" position="absolute">
     <NLayoutSider
       class="sider hide-mobile"
-      bordered
       collapse-mode="width"
       :collapsed-width="72"
       :width="228"
       :collapsed="app.collapsed"
       :native-scrollbar="false"
+      content-style="min-height: 100%; display: flex; flex-direction: column"
     >
       <div class="brand" :class="{ collapsed: app.collapsed }">
-        <img src="/logo.svg" alt="" />
+        <CowCat class="brand-cat" />
         <div v-if="!app.collapsed" class="brand-text">
           <strong>Stander</strong>
           <span>转发控制台</span>
@@ -98,10 +101,10 @@ const avatarText = computed(() => (user.displayName || 'U').slice(0, 1).toUpperC
       </div>
     </NLayoutSider>
 
-    <NDrawer v-model:show="mobileOpen" placement="left" :width="248">
+    <NDrawer v-model:show="mobileOpen" placement="left" :width="248" class="side-drawer">
       <NDrawerContent body-content-style="padding: 0">
         <div class="brand">
-          <img src="/logo.svg" alt="" />
+          <CowCat class="brand-cat" />
           <div class="brand-text"><strong>Stander</strong><span>转发控制台</span></div>
         </div>
         <SideNav @navigate="mobileOpen = false" />
@@ -152,7 +155,7 @@ const avatarText = computed(() => (user.displayName || 'U').slice(0, 1).toUpperC
         </NDropdown>
       </NLayoutHeader>
 
-      <NLayoutContent class="content">
+      <NLayoutContent class="content" :class="{ 'has-assistant': hasAssistant }">
         <RouterView v-slot="{ Component }">
           <Transition name="fade" mode="out-in">
             <component :is="Component" :key="route.fullPath" />
@@ -170,22 +173,28 @@ const avatarText = computed(() => (user.displayName || 'U').slice(0, 1).toUpperC
 
 <style scoped>
 .shell { height: 100vh; background: var(--bg); }
-.brand { display: flex; align-items: center; gap: 12px; height: 68px; padding: 0 20px; }
+.sider { position: relative; --cat-edge: #807d89; color: var(--side-text); }
+.sider :deep(.n-scrollbar) { z-index: 1; }
+.brand { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; height: 72px; padding: 0 18px; }
 .brand.collapsed { justify-content: center; padding: 0; }
-.brand img { width: 34px; height: 34px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
+.brand .brand-cat { width: 42px; flex: none; }
 .brand-text { display: flex; flex-direction: column; line-height: 1.2; }
-.brand-text strong { font-family: var(--font-display); font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
-.brand-text span { font-size: 12px; color: var(--text-3); }
-.sider :deep(.n-layout-sider-scroll-container) { display: flex; flex-direction: column; }
-.sider-foot { margin-top: auto; padding: 16px 20px 20px; font-size: 12.5px; color: var(--text-2); border-top: 1px solid var(--line); }
-.sider-foot .version { margin-top: 4px; font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.header { position: sticky; top: 0; z-index: 10; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 20px; background: color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter: saturate(160%) blur(14px); border-bottom: 1px solid var(--line); }
+.brand-text strong { font-family: var(--font-display); font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--milk); }
+.brand-text span { font-size: 12px; color: var(--side-muted); }
+.sider-foot { margin-top: auto; padding: 16px 20px 20px; font-size: 12.5px; border-top: 1px solid var(--side-line); }
+.sider-foot .version { margin-top: 4px; font-size: 11.5px; color: var(--side-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 侧栏底部的两块奶牛斑 */
+.sider::after {
+  content: ''; position: absolute; left: 0; bottom: 0; width: 100%; height: 190px; pointer-events: none; opacity: 0.09;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 228 190' fill='%23fffdf8'%3E%3Cpath d='M0 40c34-14 70 4 74 34 3 22-17 32-9 54 6 17 27 20 22 40-2 10-9 17-17 22H0Z'/%3E%3Cpath d='M138 112c24-19 66-10 72 17 5 22-21 24-33 39-13 16-43 17-51-4-6-19-1-40 12-52Z'/%3E%3C/svg%3E") left bottom / 228px 190px no-repeat;
+}
+.header { position: sticky; top: 0; z-index: 10; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 20px; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: saturate(160%) blur(14px); border-bottom: 1px solid var(--line); }
 .crumb { font-weight: 650; font-size: 15px; margin-left: 4px; }
 .spacer { flex: 1; }
 .role { font-size: 12.5px; color: var(--text-2); padding: 0 8px; }
 .user-btn { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 4px 10px 4px 4px; border-radius: 999px; border: none; background: transparent; color: var(--text-1); font: inherit; font-size: 13.5px; transition: background 0.2s; }
 .user-btn:hover { background: var(--surface-2); }
-.avatar { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-family: var(--font-display); font-size: 13px; font-weight: 700; background: var(--signal); color: #1a1203; }
+.avatar { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-family: var(--font-display); font-size: 13px; font-weight: 700; background: var(--text-1); color: var(--surface); box-shadow: 0 0 0 2px var(--signal); }
 .content { min-height: calc(100vh - 60px); }
 .show-mobile { display: none; }
 @media (max-width: 768px) {
@@ -198,4 +207,6 @@ const avatarText = computed(() => (user.displayName || 'U').slice(0, 1).toUpperC
 <style>
 .fade-enter-active, .fade-leave-active { transition: opacity 0.16s ease; }
 .fade-enter-from, .fade-leave-to { opacity: 0; }
+/* 移动端菜单抽屉与侧栏同色 */
+.side-drawer.n-drawer { background: var(--side-bg); color: var(--side-text); --cat-edge: #807d89; }
 </style>

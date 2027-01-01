@@ -53,3 +53,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0028](0028-agent-runtime.md) | 运维 Agent Runtime、技能、工具与多节点巡检 | 已完成 |
 | [0029](0029-runtime-reliability.md) | 运维助手审查修复与规则写入可靠性 | 已完成 |
 | [0030](0030-floating-assistant.md) | 全局悬浮对话与节点离线提醒 | 已完成 |
+| [0031](0031-cow-cat-redesign.md) | 控制台视觉改版「黑白奶牛」与奶牛猫助手 | 已完成 |

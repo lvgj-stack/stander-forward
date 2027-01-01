@@ -188,6 +188,6 @@ const columns = computed<DataTableColumns<NodeRuleTraffic>>(() => [
 .note { font-size: 12px; margin: 14px 0 0; line-height: 1.6; }
 :deep(.share) { display: grid; grid-template-columns: 1fr 40px; align-items: center; gap: 8px; }
 :deep(.share-bar) { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
-:deep(.share-bar i) { display: block; height: 100%; border-radius: 3px; background: var(--signal); }
+:deep(.share-bar i) { display: block; height: 100%; border-radius: 3px; background: var(--text-1); }
 :deep(.share-v) { text-align: right; font-size: 12px; }
 </style>

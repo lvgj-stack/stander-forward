@@ -6,7 +6,7 @@ import { menuRoutes } from '@/router'
 import { useUserStore } from '@/stores/user'
 import { iconOf } from '@/components/AppIcon'
 
-/** 侧栏菜单画成一条竖向线路：每个页面是一个站，当前页点亮 */
+/** 墨黑侧栏上的菜单：当前页用猫眼黄点亮 */
 defineProps<{ collapsed?: boolean }>()
 const emit = defineEmits<{ navigate: [] }>()
 
@@ -27,19 +27,19 @@ const groups = computed(() => {
 </script>
 
 <template>
-  <nav class="line" :class="{ collapsed }" aria-label="主导航">
+  <nav class="menu" :class="{ collapsed }" aria-label="主导航">
     <div v-for="g in groups" :key="g.label" class="grp">
       <div class="grp-label">{{ g.label }}</div>
       <NTooltip v-for="it in g.items" :key="it.name" placement="right" :disabled="!collapsed">
         <template #trigger>
           <RouterLink
             :to="{ name: it.name }"
-            class="stop"
+            class="item"
             :class="{ active: route.name === it.name }"
             :aria-current="route.name === it.name ? 'page' : undefined"
             @click="emit('navigate')"
           >
-            <span class="station"><NIcon :component="it.icon" :size="16" /></span>
+            <NIcon :component="it.icon" :size="18" />
             <span class="lbl">{{ it.title }}</span>
           </RouterLink>
         </template>
@@ -50,21 +50,16 @@ const groups = computed(() => {
 </template>
 
 <style scoped>
-.line { position: relative; padding: 8px 12px 16px; }
-/* 贯穿所有站点的轨道 */
-.line::before { content: ''; position: absolute; left: 31px; top: 59px; bottom: 37px; width: 2px; border-radius: 2px; background: var(--line); }
-.line.collapsed::before { left: 35px; top: 43px; }
+.menu { padding: 4px 12px 16px; }
 .grp + .grp { margin-top: 6px; }
-.grp-label { font-size: 12px; color: var(--text-3); padding: 10px 0 4px 48px; height: 30px; }
-.collapsed .grp-label { visibility: hidden; height: 14px; padding: 0; }
+.grp-label { font-size: 12px; color: var(--side-muted); padding: 10px 0 4px 12px; height: 30px; }
+.collapsed .grp-label { visibility: hidden; height: 12px; padding: 0; }
 
-.stop { position: relative; display: flex; align-items: center; gap: 14px; height: 42px; padding: 0 8px; border-radius: 10px; color: var(--text-2); text-decoration: none; font-size: 14px; transition: color 0.15s, background 0.15s; }
-.collapsed .stop { padding: 0 12px; }
-.stop:hover { color: var(--text-1); background: var(--surface-2); }
-.station { position: relative; z-index: 1; flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 2px solid var(--line); color: var(--text-3); transition: border-color 0.2s, color 0.2s, box-shadow 0.2s; }
-.stop:hover .station { border-color: var(--text-3); color: var(--text-2); }
-.stop.active { color: var(--text-1); font-weight: 650; }
-.stop.active .station { border-color: var(--signal); background: var(--signal); color: #1a1203; box-shadow: 0 0 0 4px var(--signal-soft), 0 0 18px -2px var(--signal); }
+.item { display: flex; align-items: center; gap: 12px; height: 40px; margin-bottom: 2px; padding: 0 12px; border-radius: 12px; color: var(--side-text); text-decoration: none; font-size: 14px; transition: color 0.15s, background 0.15s; }
+.item:hover { color: var(--milk); background: var(--side-hover); }
+.item:focus-visible { outline-color: var(--signal); }
+.item.active { color: var(--ink); background: var(--signal); font-weight: 700; }
+.collapsed .item { justify-content: center; padding: 0; }
 .lbl { white-space: nowrap; overflow: hidden; }
 .collapsed .lbl { display: none; }
 </style>

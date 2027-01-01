@@ -44,7 +44,7 @@ const tone = (ms?: number) => (ms === undefined || ms === null ? 'na' : ms < 60 
 .ping { display: flex; align-items: flex-start; padding: 22px 4px 10px; overflow-x: auto; }
 .hop { display: flex; flex-direction: column; align-items: center; min-width: 92px; text-align: center; }
 .dot { width: 16px; height: 16px; border-radius: 50%; margin-bottom: 8px; }
-.dot.entry { background: var(--signal); box-shadow: 0 0 0 4px var(--signal-soft); }
+.dot.entry { background: var(--text-1); box-shadow: 0 0 0 4px var(--signal-soft); }
 .dot.via { width: 26px; border-radius: 8px; border: 3px solid var(--line-tls); background: var(--surface); }
 .dot.target { border: 3px solid var(--text-2); background: var(--surface); }
 .name { font-weight: 600; font-size: 13px; }
@@ -55,7 +55,7 @@ const tone = (ms?: number) => (ms === undefined || ms === null ? 'na' : ms < 60 
 .line { height: 4px; width: 100%; border-radius: 2px; margin: 5px 0; background: var(--tone); }
 .to { font-size: 11px; color: var(--text-3); }
 .good { --tone: var(--ok); }
-.mid { --tone: #ff8a3d; }
+.mid { --tone: var(--warn); }
 .bad { --tone: var(--alert); }
 .na { --tone: var(--line); }
 .total { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 13px; padding: 12px 14px; background: var(--surface-2); border-radius: 10px; border: 1px solid var(--line); }

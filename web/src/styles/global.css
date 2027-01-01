@@ -1,60 +1,84 @@
 /*
- * 「夜间线路图」视觉体系
- * 转发规则 = 线路（入口站 → 隧道换乘站 → 目标站），协议 = 线路颜色，钠灯琥珀 = 动作与实时流量。
- * 颜色只在这里定义；组件里用变量，不写死色值。
+ * 「黑白奶牛」视觉体系（spec 0031）
+ * 墨黑 + 奶白是毛色，猫眼黄只用来点亮「当前 / 实时」，鼻头粉只长在猫身上。
+ * 转发规则仍是线路，协议即线路颜色（TLS 蓝 / TCP 青）。
+ * 颜色只在这里定义；组件里用变量，不写死色值。与 theme.ts 保持一致。
  */
 :root {
   --font-ui: 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
   --font-display: 'Unbounded Variable', 'PingFang SC', 'HarmonyOS Sans SC', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'SFMono-Regular', Menlo, Consolas, monospace;
 
-  /* 纸质地图（浅色） */
-  --bg: #ebeff6;
-  --surface: #ffffff;
-  --surface-2: #f3f5fa;
-  --line: #d9e0ec;
-  --text-1: #0c1630;
-  --text-2: #44506e;
-  --text-3: #7d89a6;
-  --signal: #e8970f;
-  --signal-text: #a35f00;
-  --signal-soft: rgba(232, 151, 15, 0.14);
-  --line-tls: #3f5bd8;
-  --line-tcp: #0b9c84;
-  --line-direct: #8a97b4;
-  --ok: #17a34a;
-  --alert: #e0344f;
-  --map-dot: rgba(12, 22, 48, 0.09);
-  --shadow: 0 1px 0 rgba(12, 22, 48, 0.04), 0 10px 30px -18px rgba(12, 22, 48, 0.25);
+  /* 猫：毛色两套主题不变 */
+  --ink: #1c1b20;
+  --milk: #fffdf8;
+  --nose: #f28ba0;
+  --signal: #f6cc4d;
+
+  /* 侧栏两套主题都是墨黑 */
+  --side-bg: #1c1b20;
+  --side-line: rgba(255, 253, 248, 0.12);
+  --side-text: #d8d5cc;
+  --side-muted: #96928a;
+  --side-hover: rgba(255, 253, 248, 0.08);
 }
 
-/* 夜间线路图（深色）；.night 用于登录页等始终深色的区域 */
+/* 奶白（浅色）；.daylight 用于登录页里固定为浅色的半边 */
+:root,
+.daylight {
+  --bg: #f6f4ee;
+  --surface: #ffffff;
+  --surface-2: #f3f1ea;
+  --line: #e6e2d8;
+  --line-strong: var(--ink);
+  --text-1: #1c1b20;
+  --text-2: #55525b;
+  --text-3: #76726a;
+  --signal-text: #7a5900;
+  --signal-soft: rgba(246, 204, 77, 0.26);
+  --focus: var(--ink);
+  --line-tls: #3f5bd8;
+  --line-tcp: #0b8f79;
+  --line-direct: #9c988e;
+  --ok: #178a45;
+  --warn: #c25a00;
+  --alert: #d42e4a;
+  --cat-edge: var(--ink);
+  --map-dot: rgba(28, 27, 32, 0.09);
+  --shadow: 0 12px 28px -24px rgba(28, 27, 32, 0.55);
+}
+
+/* 墨黑（深色）；.night 用于固定为深色的区域 */
 :root[data-theme='dark'],
 .night {
-  --bg: #08101f;
-  --surface: #0d172c;
-  --surface-2: #122039;
-  --line: #1c2a47;
-  --text-1: #e9eefa;
-  --text-2: #93a1c2;
-  --text-3: #5d6c90;
-  --signal: #ffb43c;
-  --signal-text: #ffb43c;
-  --signal-soft: rgba(255, 180, 60, 0.14);
+  --bg: #111114;
+  --surface: #19191e;
+  --surface-2: #222229;
+  --line: #2c2c35;
+  --line-strong: #42414c;
+  --text-1: #f3f1ea;
+  --text-2: #bab7b0;
+  --text-3: #908d86;
+  --signal-text: #f6cc4d;
+  --signal-soft: rgba(246, 204, 77, 0.16);
+  --focus: #f6cc4d;
   --line-tls: #8fa8ff;
   --line-tcp: #3fe0c5;
-  --line-direct: #b7c3de;
+  --line-direct: #aaa69d;
   --ok: #4ade80;
-  --alert: #ff5c7a;
-  --map-dot: rgba(147, 161, 194, 0.12);
-  --shadow: 0 1px 0 rgba(255, 255, 255, 0.02) inset, 0 18px 40px -24px rgba(0, 0, 0, 0.7);
+  --warn: #ff9d4d;
+  --alert: #ff6b84;
+  --cat-edge: #807d89;
+  --map-dot: rgba(243, 241, 234, 0.08);
+  --shadow: 0 18px 40px -28px rgba(0, 0, 0, 0.85);
 }
+:root[data-theme='dark'] { --side-bg: #0a0a0c; }
 
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text-1); font-family: var(--font-ui); -webkit-font-smoothing: antialiased; }
-::selection { background: var(--signal); color: #1a1203; }
-:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+::selection { background: var(--signal); color: var(--ink); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .mono { font-family: var(--font-mono); font-size: 12.5px; }
 .num { font-family: var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
@@ -62,11 +86,13 @@ body { background: var(--bg); color: var(--text-1); font-family: var(--font-ui);
 .text-2 { color: var(--text-2); }
 
 .page { padding: 28px 32px 48px; max-width: 1480px; margin: 0 auto; }
+/* 右下角扒着猫时多留一截，分页和底部按钮能滚到猫上面 */
+.has-assistant .page { padding-bottom: 116px; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
 .page-head h1 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.01em; }
 .page-head p { margin: 6px 0 0; color: var(--text-2); font-size: 13.5px; max-width: 64ch; line-height: 1.6; }
 
-.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+.panel { background: var(--surface); border: 1.5px solid var(--line-strong); border-radius: 16px; box-shadow: var(--shadow); }
 .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 16px; border-bottom: 1px solid var(--line); }
 .toolbar .spacer { flex: 1; }
 
@@ -74,7 +100,7 @@ body { background: var(--bg); color: var(--text-1); font-family: var(--font-ui);
 .cell-sub { font-size: 12px; color: var(--text-3); margin-top: 2px; }
 
 .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
-.status-dot.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent), 0 0 10px var(--ok); }
+.status-dot.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
 .status-dot.off { background: var(--text-3); box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-3) 18%, transparent); }
 /* 已接入但状态未知：旧版 agent 不上报运行指标（spec 0011） */
 .status-dot.unknown { background: transparent; border: 1.5px dashed var(--text-3); box-sizing: border-box; }
@@ -83,12 +109,12 @@ body { background: var(--bg); color: var(--text-1); font-family: var(--font-ui);
 @keyframes status-dot-wait { 50% { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .status-dot.pending { animation: none; } }
 
-/* 站点小标：入口 / 出口 */
-.stop-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
-.stop-tag::before { content: ''; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--c, var(--line-direct)); background: var(--surface); }
-.stop-tag.inbound { --c: var(--signal); }
+/* 站点小标：入口是实心黑斑，出口是空心圈 */
+.stop-tag { --c: var(--line-direct); display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.stop-tag::before { content: ''; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--c); background: var(--surface); }
+.stop-tag.inbound { --c: var(--text-1); }
 .stop-tag.inbound::before { background: var(--c); }
-.stop-tag.outbound { --c: var(--line-tls); }
+.stop-tag.outbound { --c: var(--text-1); }
 
 /* 协议标：颜色与线路图一致 */
 .proto-chip { --c: var(--line-tls); display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 10px; border: 1.5px solid var(--c); color: var(--c); font-family: var(--font-display); font-size: 10px; font-weight: 700; letter-spacing: 0.02em; line-height: 1; white-space: nowrap; }
@@ -97,9 +123,19 @@ body { background: var(--bg); color: var(--text-1); font-family: var(--font-ui);
 .n-data-table .n-data-table-td { vertical-align: middle; }
 /* 面板里的表格分页：与面板边缘留出呼吸空间 */
 .panel .n-data-table .n-data-table__pagination { margin: 0; padding: 14px 16px 16px; }
+/* 面板圆角内的表头不要露出直角 */
+.panel > .n-data-table:first-child, .panel > .toolbar:first-child { border-top-left-radius: 14px; border-top-right-radius: 14px; }
+
+/* 弹窗与确认框和面板一个描边 */
+.n-modal.n-card, .n-modal.n-dialog { border: 1.5px solid var(--line-strong); }
+
+/* 行菜单里的破坏性操作 */
+.row-menu-danger .n-dropdown-option-body__label,
+.row-menu-danger .n-dropdown-option-body__prefix { color: var(--alert); }
 
 @media (max-width: 768px) {
   .page { padding: 18px 16px 32px; }
+  .has-assistant .page { padding-bottom: 104px; }
   .page-head h1 { font-size: 21px; }
 }
 
