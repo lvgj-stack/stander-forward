@@ -158,6 +158,19 @@ func TestTurnstileVerifyReportsErrorCodes(t *testing.T) {
 	}
 }
 
+// 验证码库对不存在的 id 返回空串：随便编一个 id 再把答案留空，不能因为 "" == "" 放行。
+func TestLoginCaptchaRejectsEmptyAnswer(t *testing.T) {
+	e, _ := newLoginEngine(t, "", "", "")
+	for name, proof := range map[string]map[string]string{
+		"empty answer": {"captchaId": "no-such-id", "captcha": ""},
+		"no answer":    {"captchaId": "no-such-id"},
+	} {
+		if msg := loginMessage(t, e, proof); msg != "验证码不正确" {
+			t.Errorf("%s: %q", name, msg)
+		}
+	}
+}
+
 func TestLoginCaptchaWithoutTurnstile(t *testing.T) {
 	for name, conf := range map[string][3]string{
 		"no keys":      {"", "", ""},

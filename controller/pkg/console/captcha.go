@@ -40,7 +40,8 @@ func newCaptcha() (id string, mime string, img []byte, err error) {
 }
 
 func verifyCaptcha(id, answer string) bool {
-	return id != "" && captchaStore.Verify(id, strings.ToLower(answer), true)
+	// 库对不存在的 id 返回空串，空答案会和它相等，必须先拦掉
+	return id != "" && answer != "" && captchaStore.Verify(id, strings.ToLower(answer), true)
 }
 
 // captcha 返回验证码图片，验证码 id 放在响应头 X-Captcha-Id 中（无状态，不依赖 cookie）。

@@ -30,6 +30,7 @@ Cloudflare Turnstile 多数情况下自动通过，不用用户做任何事。
 | R9 | 当控制面是旧版本（没有 `/auth/options`）时，新版前端仍用图片验证码登录 | 浏览器（接口返回 404） |
 | R10 | 当核验结果的 `hostname` 不在白名单、或 `action` 不是 `login` 时，应拒绝；官方测试密钥的结果不带 `action`，只对它放过这一项 | 单测 `TestLoginTurnstile` |
 | R11 | 当令牌超过 2048 字节时，应直接拒绝，不请求 Cloudflare | 单测 `TestLoginTurnstile` |
+| R12 | 当图片验证码答案为空时，应拒绝，不论验证码 id 是否存在 | 单测 `TestLoginCaptchaRejectsEmptyAnswer` |
 
 ## 接口变更
 
@@ -68,7 +69,10 @@ Cloudflare Turnstile 多数情况下自动通过，不用用户做任何事。
 - 启用后，控制面访问不到 Cloudflare 时没人能新登录（已登录的不受影响）。回退：删掉密钥并重启控制面。
 - 中国大陆网络下 Turnstile 组件可能加载慢或失败。
 
-顺带修正：图片验证码原来出图 80×40，页面按 120×40 铺满显示，上下各被裁掉约 10px。改为出图 120×40。
+顺带修正：
+
+- 图片验证码原来出图 80×40，页面按 120×40 铺满显示，上下各被裁掉约 10px。改为出图 120×40。
+- 图片验证码的空答案现在直接拒绝：验证码库对不存在的 id 返回空串，和空答案相等时原来会放行。
 
 ## 任务
 
@@ -103,6 +107,7 @@ Cloudflare Turnstile 多数情况下自动通过，不用用户做任何事。
 | R9 | 通过：让 `/auth/options` 返回 404，页面用图片验证码，且不请求 Cloudflare |
 | R10 | 通过：`TestLoginTurnstile`；另用测试密钥对真实 `siteverify` 临时跑过，白名单含 `example.com` 放行、只含 `sf.byte.gs` 拒绝 |
 | R11 | 通过：`TestLoginTurnstile` |
+| R12 | 通过：`TestLoginCaptchaRejectsEmptyAnswer`（修复前失败） |
 
 加上 `action` 和域名校验后重新跑过：浏览器里组件以 `action=login` 渲染，用测试密钥登录成功进入控制台。
 
