@@ -31,6 +31,10 @@ make dev-web
 没有数据库时，可以用内置 mock 后端预览前端：`cd web && pnpm mock & pnpm dev`，账号 `admin` / `123456`，验证码任意。
 README 里的截图就是这样生成的。
 
+本地试 Turnstile 登录用 Cloudflare 官方测试密钥：控制面设置 `STANDER_TURNSTILE_SITE_KEY=1x00000000000000000000AA`、
+`STANDER_TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA`（总是通过；服务端密钥换成 `2x0000000000000000000000000000000AA` 则总是拒绝）
+和 `STANDER_TURNSTILE_HOSTNAMES=example.com`（测试密钥的核验结果固定返回这个域名）。
+
 `etc/stander.yaml` 和 `.env` 含密钥，已被忽略，不要提交。
 
 本地运维助手可在 `~/.config/stander/assistant.env` 中用 `export` 设置 `STANDER_ASSISTANT=1`、`STANDER_ASSISTANT_URL`（完整 Chat Completions 地址）、`STANDER_ASSISTANT_MODEL` 和 `STANDER_ASSISTANT_KEY`。仅在这四个变量均未设置时，`make dev-controller` 才会用 shell 加载该文件。只使用本人维护的配置，并将配置和密钥文件权限设为 `600`。默认仅开放诊断。临时关闭可运行 `STANDER_ASSISTANT=0 make dev-controller`。

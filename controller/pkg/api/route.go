@@ -44,11 +44,14 @@ func InitConsoleRoute(h *server.Hertz) {
 		h.Use(m)
 	}
 	s, err := console.New(console.Options{
-		SigningKey:    os.Getenv(console.SigningKeyEnv),
-		Handlers:      service.ControllerHandlers(),
-		DB:            model.GetDb,
-		AssociatePlan: service.AssociatePlan,
-		Streams:       service.ConsoleStreams(),
+		SigningKey:         os.Getenv(console.SigningKeyEnv),
+		Handlers:           service.ControllerHandlers(),
+		DB:                 model.GetDb,
+		AssociatePlan:      service.AssociatePlan,
+		Streams:            service.ConsoleStreams(),
+		TurnstileSiteKey:   os.Getenv(console.TurnstileSiteKeyEnv),
+		TurnstileSecretKey: os.Getenv(console.TurnstileSecretKeyEnv),
+		TurnstileHostnames: os.Getenv(console.TurnstileHostnamesEnv),
 	})
 	if err != nil {
 		panic(err)

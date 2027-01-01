@@ -17,7 +17,7 @@ var captchaStore = base64Captcha.DefaultMemStore
 var captchaDriver = &base64Captcha.DriverString{
 	Length:          4,
 	Height:          40,
-	Width:           80,
+	Width:           120,
 	ShowLineOptions: base64Captcha.OptionShowHollowLine,
 	Source:          "1234567890qwertyuioplkjhgfdsazxcvbnm",
 }

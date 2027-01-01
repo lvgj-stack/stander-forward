@@ -29,6 +29,22 @@ docker build -t stander-web web
 - 前端走控制台接口（`/api/{auth,user,role,stander}`，JWT 鉴权，`JWT_SIGNING_KEY` 用随机值），web 镜像的 nginx 已拒绝 `/api/api/*`。
 - 控制面只能单副本运行（验证码存在进程内存里）。
 
+## 登录人机验证（Cloudflare Turnstile）
+
+默认登录用图片验证码。改用 Turnstile：
+
+1. Cloudflare 控制台 → Turnstile → 添加组件，模式选 Managed，主机名填控制台的域名。
+2. 给控制面设置三个环境变量并重启：
+   - `STANDER_TURNSTILE_SITE_KEY`：站点密钥（公开值）
+   - `STANDER_TURNSTILE_SECRET_KEY`：服务端密钥
+   - `STANDER_TURNSTILE_HOSTNAMES`：访问控制台用的域名，逗号分隔（如 `sf.example.com`）。从列表外的域名登录会被拒绝；生产环境不要写 `localhost`
+
+   三个都设置才生效，启动日志会出现「控制台登录使用 Cloudflare Turnstile 人机验证」。
+
+- **先升级 web 镜像，再设置密钥**：旧版页面没有 Turnstile 组件，配了密钥后无法登录。
+- 控制面要能访问 `challenges.cloudflare.com`。访问不到时没人能新登录（已登录的不受影响）。
+- 回退：删掉这些环境变量并重启控制面，恢复图片验证码。
+
 ## 域名管理与 DNS
 
 控制面启动时会自动创建 `domains` 表。超级管理员打开「转发 → 域名管理」，添加已有域名，选择「仅查询」即可通过控制面所在主机的解析器查询 DNS。主机记录填 `@` 表示根域，填 `edge` 表示 `edge.example.com`。查询结果受该解析器缓存和所在网络影响。

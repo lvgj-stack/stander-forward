@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { authApi, userApi } from '@/api'
-import type { UserDetail } from '@/api/types'
+import type { LoginProof, UserDetail } from '@/api/types'
 import { clearToken, getToken, setToken } from '@/utils/auth'
 
 export const useUserStore = defineStore('user', () => {
@@ -13,8 +13,8 @@ export const useUserStore = defineStore('user', () => {
     () => detail.value?.profile?.nickName || detail.value?.profile?.NickName || detail.value?.username || '用户',
   )
 
-  async function login(username: string, password: string, captcha: string, captchaId: string) {
-    const res = await authApi.login({ username, password, captcha, captchaId })
+  async function login(username: string, password: string, proof: LoginProof) {
+    const res = await authApi.login({ username, password, ...proof })
     token.value = res.accessToken
     setToken(res.accessToken)
     await fetchDetail()

@@ -3,16 +3,18 @@ import type {
   AssistantRun, AdminUser, Chain, ChainGroup, ChainGroupMember, NodeRuleTraffic, NodeStatus, NodeTraffic, PageData, PlanInfo, Role, Rule, RuleStats,
   StanderNode, StanderUser, TestRuleResult, TrafficPlan, TrafficPoint, UserDetail, NodeType, NodeExits, Grant,
   Domain, DomainMode, DNSLookup, DNSRecord, DNSRecordInput, NginxChange, NginxSnapshot,
-  RuleDomain, RuleDomainInput, RuleDomainPlan,
+  RuleDomain, RuleDomainInput, RuleDomainPlan, LoginProof,
 } from './types'
 
 export const authApi = {
+  /** 登录页用哪种人机验证：turnstileSiteKey 为空表示图片验证码（spec 0032） */
+  options: () => http.get<{ turnstileSiteKey: string }>('/auth/options'),
   /** 获取验证码：图片转为 blob URL，验证码 id 来自响应头 X-Captcha-Id（无需 cookie） */
   captcha: async () => {
     const res = await instance.get<Blob>('/auth/captcha', { params: { _t: Date.now() }, responseType: 'blob' })
     return { id: String(res.headers['x-captcha-id'] || ''), url: URL.createObjectURL(res.data) }
   },
-  login: (body: { username: string; password: string; captcha: string; captchaId: string }) =>
+  login: (body: { username: string; password: string } & LoginProof) =>
     http.post<{ accessToken: string }>('/auth/login', body),
   logout: () => http.post<boolean>('/auth/logout'),
   switchRole: (code: string) => http.post<{ accessToken: string }>(`/auth/current-role/switch/${code}`),

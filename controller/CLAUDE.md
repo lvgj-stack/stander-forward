@@ -9,7 +9,7 @@
 | `pkg/api/spec/` | **接口清单**（`actions.go`）+ 文档 / TS 生成（`doc.go`）。改接口从这里开始 |
 | `pkg/rpc/` | 类型化 handler（`rpc.H`）、按 `?Action=` 分发、spec ⇔ 实现校验（`rpc.Mount` / `rpc.Check`） |
 | `pkg/api/route.go`、`auth.go` | 把 spec 挂到控制面 / agent 的 Hertz 上（`/api/v1` 内部令牌、身份注入、agent 的 `X-Key` 校验），并挂载控制台 |
-| `pkg/console/` | 控制台（前端）接口：登录 / 验证码 / JWT、用户 / 角色、`POST /stander/{group}`（只放行 `From: Web`，经 `rpc.Invoke` 进程内执行并按 `View` 整形），响应 `{code, message, data}`。原 naive-admin-go，见 spec 0003 |
+| `pkg/console/` | 控制台（前端）接口：登录（Turnstile 或图片验证码，spec 0032）/ JWT、用户 / 角色、`POST /stander/{group}`（只放行 `From: Web`，经 `rpc.Invoke` 进程内执行并按 `View` 整形），响应 `{code, message, data}`。原 naive-admin-go，见 spec 0003 |
 | `pkg/service/` | action 实现。`handlers.go` 是实现表；`agent.go` 是 agent 侧实现；其余按资源分文件 |
 | `pkg/service/req`、`resp` | 请求 / 响应结构体（也是文档引用的类型） |
 | `pkg/model/` | gorm gen 生成的 `entity`（表结构）与 `dal`（类型安全查询），**勿手改**，用 `make dal` 生成 |

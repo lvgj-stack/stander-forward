@@ -8,7 +8,7 @@ stander 转发控制台前端，后端为同仓库的 [controller](../controller
 
 | 页面 | 说明 |
 | --- | --- |
-| 登录 | 用户名 / 密码 / 图形验证码，记住用户名，深浅色切换 |
+| 登录 | 用户名 / 密码 + 人机验证（Cloudflare Turnstile，未配置时为图片验证码），记住用户名 |
 | 概览 | 规则/节点/隧道/流量统计、近 30 天流量曲线、套餐用量环、流量排行、节点状态 |
 | 转发规则 | 链路可视化（入口:端口 → 隧道 → 目标）、按流量排序、新建/编辑（实时链路预览）、分段测速 |
 | 节点 | 入口/出口筛选、接入状态、IPv4/IPv6 一键复制、流量倍率、可用隧道展开、一键安装命令 |
@@ -28,6 +28,8 @@ pnpm dev            # http://localhost:3200
 
 # 没有数据库时可用内置 mock 后端预览（账号 admin / 123456，验证码任意）
 pnpm mock & pnpm dev
+# 预览 Turnstile 登录页（Cloudflare 官方测试站点密钥）
+MOCK_TURNSTILE_SITE_KEY=1x00000000000000000000AA pnpm mock & pnpm dev
 ```
 
 ## 访问后端的两种方式
@@ -36,7 +38,8 @@ pnpm mock & pnpm dev
 2. **直接跨域**：构建时设置 `VITE_API_BASE_URL=https://api.example.com`，前端直接请求控制面。
    需要在控制面设置环境变量 `CORS_ORIGINS=https://console.example.com`（逗号分隔，`*` 表示任意来源；留空不启用 CORS）。
 
-验证码不再依赖 cookie：`GET /auth/captcha` 在响应头 `X-Captcha-Id` 中返回 id，登录时随 `captchaId` 一起提交。
+登录页先请求 `GET /auth/options`：返回了 `turnstileSiteKey` 就显示 Cloudflare Turnstile 组件，登录时提交 `turnstileToken`；
+否则用图片验证码（不依赖 cookie：`GET /auth/captcha` 在响应头 `X-Captcha-Id` 中返回 id，随 `captchaId` 一起提交）。
 
 ## 部署
 
