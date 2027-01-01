@@ -219,20 +219,52 @@ server {
     { name: 'proxy_headers.inc', editable: false, hosts: [], content: 'proxy_http_version 1.1;\nproxy_set_header Host $host;\n' },
   ],
 }
+const edgePresets = [
+  { id: 'standard', label: '标准 Web', description: '通用 HTTP/HTTPS 反向代理，适合常规网站和管理面板' },
+  { id: 'stream', label: '流式 / 长连接', description: '关闭代理缓冲、1h 长超时、128m 请求体，适合 SSE、WebSocket 与远程桌面' },
+  { id: 'ai-gateway', label: 'AI 网关（Magpie）', description: '流式长连接 + 关闭访问日志 + HSTS + /v1 与 /v1beta 剥离 Cookie' },
+]
+const edgeStores = {
+  hk: {
+    summary: { id: 'hk', name: '香港边缘', ip: '192.0.2.10', driver: 'k8s', tlsMode: 'wildcard', domains: nginx.Domains, originCerts: [], writable: true, default: true },
+    state: nginx,
+  },
+  nl: {
+    summary: { id: 'nl', name: '荷兰边缘', ip: '198.51.100.23', driver: 'remote', tlsMode: 'acme', domains: ['example.com'], originCerts: ['uk-origin'], writable: true, default: false },
+    state: {
+      Version: '21',
+      Writable: true,
+      Domains: ['example.com'],
+      Targets: ['198.51.100.91:3443'],
+      Previous: null,
+      Files: [
+        { name: 'proxy_headers.inc', editable: false, hosts: [], content: 'proxy_http_version 1.1;\nproxy_set_header Host $host;\n' },
+      ],
+    },
+  },
+}
+const edgeSummaries = () => Object.values(edgeStores).map(e => e.summary)
+const edgeOf = (id) => edgeStores[id || 'hk'] || (() => { throw new Error('边缘节点不存在') })()
+const snapshotOf = (id) => {
+  const e = edgeOf(id)
+  return { ...e.state, EdgeId: e.summary.id, TLSMode: e.summary.tlsMode, OriginCerts: e.summary.originCerts, Edges: edgeSummaries() }
+}
 function nginxChange(b, publish) {
+  const e = edgeOf(b.EdgeId)
+  const st = e.state
   if (b.Name.startsWith('zz-stander-rule-')) throw new Error('请从转发规则管理该站点')
-  if (b.Version !== nginx.Version) throw new Error('入口配置已变更，请刷新后重新核对')
+  if (b.Version !== st.Version) throw new Error('入口配置已变更，请刷新后重新核对')
   if (!/^zz-[a-z0-9.-]+\.conf$/.test(b.Name)) throw new Error('配置只读')
-  const prev = nginx.Files.find((f) => f.name === b.Name)
+  const prev = st.Files.find((f) => f.name === b.Name)
   const hosts = [...b.Content.matchAll(/\bserver_name\s+([^;]+);/g)].flatMap((v) => v[1].split(/\s+/))
-  if (!b.Delete && (!hosts.length || !b.Content.includes('listen 443 ssl;') || !b.Content.trim().endsWith('}'))) throw new Error('请检查 server 块')
-  if (nginx.Files.some((f) => f !== prev && f.hosts.some((h) => hosts.includes(h)))) throw new Error('站点域名重复')
+  if (!b.Delete && (!hosts.length || !b.Content.includes('listen 443 ssl') || !b.Content.trim().endsWith('}'))) throw new Error('请检查 server 块')
+  if (st.Files.some((f) => f !== prev && f.hosts.some((h) => hosts.includes(h)))) throw new Error('站点域名重复')
   if (!publish) return null
-  nginx.Previous = { name: b.Name, content: prev?.content || '', existed: !!prev, userId: 1, time: iso() }
-  nginx.Version = String(Number(nginx.Version) + 1)
-  nginx.Files = nginx.Files.filter((f) => f !== prev)
-  if (!b.Delete) nginx.Files.unshift({ name: b.Name, content: b.Content, hosts, editable: true })
-  return nginx
+  st.Previous = { name: b.Name, content: prev?.content || '', existed: !!prev, userId: 1, time: iso() }
+  st.Version = String(Number(st.Version) + 1)
+  st.Files = st.Files.filter((f) => f !== prev)
+  if (!b.Delete) st.Files.unshift({ name: b.Name, content: b.Content, hosts, editable: true })
+  return snapshotOf(e.summary.id)
 }
 
 const bindings = []
@@ -241,7 +273,7 @@ const hash = data => createHash('sha256').update(data).digest('hex')
 function bound(predicate) {
   if (bindings.some(predicate)) throw new Error('已有域名绑定，请先在转发规则中解绑')
 }
-function previewBinding({ DomainId, RuleId, Mode, Host }) {
+function previewBinding({ DomainId, RuleId, Mode, Host, EdgeId, Preset, OriginCert }) {
   const d = domainOf(DomainId)
   const rule = rules.find(r => r.id === RuleId)
   if (!rule || rule.paused) throw new Error('请先启动转发规则')
@@ -252,23 +284,39 @@ function previewBinding({ DomainId, RuleId, Mode, Host }) {
   const Name = recordName(d.name, Host)
   bound(b => b.Name === Name)
   const web = Mode !== 'dns'
-  if (web && !nginx.Domains.includes(d.name)) throw new Error('当前域名仅支持 DNS')
-  if (web && nginx.Files.some(f => f.hosts.includes(Name))) throw new Error('域名已在其他站点中使用')
+  const edge = web ? edgeOf(EdgeId || 'hk') : null
+  if (web && !edge.summary.domains.includes(d.name)) throw new Error('当前边缘未覆盖该域名')
+  if (web && edge.state.Files.some(f => f.hosts.includes(Name))) throw new Error('域名已在其他站点中使用')
+  const preset = web ? (Preset || 'standard') : ''
+  const originCert = Mode === 'https' ? (OriginCert || '') : ''
   const Target = ip + ':' + rule.listenPort
-  const Address = web ? edgeIP : ip
+  const Address = web ? edge.summary.ip : ip
   const matches = recordsOf(DomainId).filter(r => r.name === Name && ['A', 'AAAA', 'CNAME'].includes(r.type))
   if (matches.length > 1 || matches.some(r => r.proxied || r.type !== 'A' || r.content !== Address)) throw new Error('同名解析冲突，未覆盖原记录')
   const File = web ? 'zz-stander-rule-' + RuleId + '-' + hash(Name).slice(0, 20) + '.conf' : ''
-  const Binding = { ID: 0, DomainId, RuleId, Name, Mode, Address, Target, File, Reused: !!matches.length, State: 'pending', Stale: false }
-  const tls = Mode === 'https' ? '        proxy_ssl_server_name on;\n        proxy_ssl_name $host;\n        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;\n        proxy_ssl_verify on;\n' : ''
+  const Binding = {
+    ID: 0, DomainId, RuleId, Name, Mode, EdgeId: edge?.summary.id || '', EdgeName: edge?.summary.name || '',
+    Preset: preset, OriginCert: originCert, Address, Target, File, Reused: !!matches.length, State: 'pending', Stale: false,
+  }
+  const tls = Mode === 'https'
+    ? (originCert
+        ? '        proxy_ssl_server_name on;\n        proxy_ssl_name ' + ip + ';\n        proxy_ssl_trusted_certificate /etc/nginx/ssl/' + originCert + '.crt;\n        proxy_ssl_verify on;\n        proxy_ssl_verify_depth 1;\n'
+        : '        proxy_ssl_server_name on;\n        proxy_ssl_name $host;\n        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;\n        proxy_ssl_verify on;\n')
+    : ''
+  const streamLines = preset === 'stream' || preset === 'ai-gateway'
+    ? '    client_max_body_size 128m;\n    proxy_buffering off;\n    proxy_request_buffering off;\n    proxy_read_timeout 1h;\n    proxy_send_timeout 1h;\n'
+    : ''
   const Config = web ? 'server {\n    listen 443 ssl;\n    http2 on;\n    server_name ' + Name +
-    ';\n    location / {\n        include /etc/nginx/conf.d/proxy_headers.inc;\n' + tls + '        proxy_pass ' + Mode + '://' + Target + ';\n    }\n}\n' : ''
-  const plan = { Binding, Config, RemoteAddr: rule.remoteAddr, ChainName: chain.chainName || '', CreateSite: web, CreateRecord: !matches.length }
-  return { ...plan, Revision: hash(JSON.stringify([plan, nginx.Version, matches])) }
+    ';\n' + streamLines + '    location / {\n        include /etc/nginx/conf.d/proxy_headers.inc;\n' + tls + '        proxy_pass ' + Mode + '://' + Target + ';\n    }\n}\n' : ''
+  const plan = {
+    Binding, EdgeName: edge?.summary.name || '', TLSMode: edge?.summary.tlsMode || '', Config,
+    RemoteAddr: rule.remoteAddr, ChainName: chain.chainName || '', CreateSite: web, CreateRecord: !matches.length,
+  }
+  return { ...plan, Revision: hash(JSON.stringify([plan, edge?.state.Version || '', matches])) }
 }
 const handlers = {
   domain: {
-    ListRuleDomains: () => ({ Bindings: bindings, EdgeIP: edgeIP, Domains: nginx.Domains }),
+    ListRuleDomains: () => ({ Bindings: bindings, EdgeIP: edgeIP, Domains: nginx.Domains, Edges: edgeSummaries(), Presets: edgePresets }),
     PreviewRuleDomain: previewBinding,
     BindRuleDomain: (b) => {
       const { Binding: item, Config, Revision } = previewBinding(b)
@@ -277,8 +325,9 @@ const handlers = {
       item.State = 'active'
       if (!item.Reused) recordsOf(item.DomainId).unshift({ id: 'bind' + item.ID, name: item.Name, type: 'A', content: item.Address, proxied: false, ttl: 1 })
       if (item.File) {
-        nginx.Files.unshift({ name: item.File, content: Config, hosts: [item.Name], editable: false })
-        nginx.Version = String(Number(nginx.Version) + 1)
+        const st = edgeOf(item.EdgeId).state
+        st.Files.unshift({ name: item.File, content: Config, hosts: [item.Name], editable: false })
+        st.Version = String(Number(st.Version) + 1)
       }
       bindings.unshift(item)
       return item
@@ -290,13 +339,14 @@ const handlers = {
       const i = records.findIndex(r => r.id === 'bind' + ID)
       if (i >= 0) records.splice(i, 1)
       if (item.File) {
-        nginx.Files = nginx.Files.filter(f => f.name !== item.File)
-        nginx.Version = String(Number(nginx.Version) + 1)
+        const st = edgeOf(item.EdgeId).state
+        st.Files = st.Files.filter(f => f.name !== item.File)
+        st.Version = String(Number(st.Version) + 1)
       }
       bindings.splice(bindings.indexOf(item), 1)
       return null
     },
-    ListNginxConfigs: () => nginx,
+    ListNginxConfigs: (b = {}) => snapshotOf(b?.EdgeId),
     CheckNginxConfig: (b) => nginxChange(b, false),
     PublishNginxConfig: (b) => nginxChange(b, true),
     ListDomains: () => ({ Domains: domains, CloudflareConfigured: true }),

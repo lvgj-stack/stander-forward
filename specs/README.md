@@ -55,3 +55,4 @@ spec 是人和 agent 之间的契约：人审需求与设计，agent 按任务�
 | [0030](0030-floating-assistant.md) | 全局悬浮对话与节点离线提醒 | 已完成 |
 | [0031](0031-cow-cat-redesign.md) | 控制台视觉改版「黑白奶牛」与奶牛猫助手 | 已完成 |
 | [0032](0032-login-turnstile.md) | 登录改用 Cloudflare Turnstile 人机验证 | 已完成 |
+| [0033](0033-multi-edge-and-proxy-presets.md) | 多边缘 Nginx 节点托管与反代预设（流式 / AI 网关 / 固定回源证书） | 已完成 |

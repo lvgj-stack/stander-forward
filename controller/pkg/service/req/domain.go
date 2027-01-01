@@ -2,14 +2,21 @@ package req
 
 import "github.com/Mr-LvGJ/stander/pkg/nginx"
 
+type ListNginxConfigsReq struct {
+	EdgeId string `json:"EdgeId"`
+}
+
 type NginxConfigReq nginx.Change
 
 type RuleDomainReq struct {
-	RuleId   int64  `json:"RuleId,required"`
-	DomainId int64  `json:"DomainId,required"`
-	Host     string `json:"Host,required"`
-	Mode     string `json:"Mode,required"`
-	Revision string `json:"Revision"`
+	RuleId     int64  `json:"RuleId,required"`
+	DomainId   int64  `json:"DomainId,required"`
+	Host       string `json:"Host,required"`
+	Mode       string `json:"Mode,required"`
+	EdgeId     string `json:"EdgeId"`
+	Preset     string `json:"Preset"`
+	OriginCert string `json:"OriginCert"`
+	Revision   string `json:"Revision"`
 }
 
 type UnbindRuleDomainReq struct {

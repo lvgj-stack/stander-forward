@@ -2,7 +2,7 @@ import { http, instance } from './http'
 import type {
   AssistantRun, AdminUser, Chain, ChainGroup, ChainGroupMember, NodeRuleTraffic, NodeStatus, NodeTraffic, PageData, PlanInfo, Role, Rule, RuleStats,
   StanderNode, StanderUser, TestRuleResult, TrafficPlan, TrafficPoint, UserDetail, NodeType, NodeExits, Grant,
-  Domain, DomainMode, DNSLookup, DNSRecord, DNSRecordInput, NginxChange, NginxSnapshot,
+  Domain, DomainMode, DNSLookup, DNSRecord, DNSRecordInput, EdgeSummary, NginxChange, NginxSnapshot, PresetInfo,
   RuleDomain, RuleDomainInput, RuleDomainPlan, LoginProof,
 } from './types'
 
@@ -63,13 +63,13 @@ export const nodeApi = {
 }
 
 export const domainApi = {
-  bindings: () => http.action<{ Bindings: RuleDomain[]; EdgeIP: string; Domains: string[] | null }>('domain', 'ListRuleDomains'),
+  bindings: () => http.action<{ Bindings: RuleDomain[]; EdgeIP: string; Domains: string[] | null; Edges?: EdgeSummary[] | null; Presets?: PresetInfo[] | null }>('domain', 'ListRuleDomains'),
   preview: (body: RuleDomainInput) => http.action<RuleDomainPlan>('domain', 'PreviewRuleDomain', body, 60000),
-  bind: (body: RuleDomainInput & { Revision: string }) => http.action<RuleDomain>('domain', 'BindRuleDomain', body, 60000),
+  bind: (body: RuleDomainInput & { Revision: string }) => http.action<RuleDomain>('domain', 'BindRuleDomain', body, 90000),
   unbind: (ID: number) => http.action('domain', 'UnbindRuleDomain', { ID }, 60000),
-  nginx: () => http.action<NginxSnapshot>('domain', 'ListNginxConfigs'),
+  nginx: (EdgeId = '') => http.action<NginxSnapshot>('domain', 'ListNginxConfigs', EdgeId ? { EdgeId } : {}),
   checkNginx: (body: NginxChange) => http.action('domain', 'CheckNginxConfig', body),
-  publishNginx: (body: NginxChange) => http.action<NginxSnapshot>('domain', 'PublishNginxConfig', body),
+  publishNginx: (body: NginxChange) => http.action<NginxSnapshot>('domain', 'PublishNginxConfig', body, 90000),
   list: () => http.action<{ Domains: Domain[]; CloudflareConfigured: boolean }>('domain', 'ListDomains'),
   add: (body: { Name: string; Remark: string; Mode: DomainMode }) => http.action<number>('domain', 'AddDomain', body),
   edit: (body: { ID: number; Remark: string; Mode: DomainMode }) => http.action('domain', 'EditDomain', body),

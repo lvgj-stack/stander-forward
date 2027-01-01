@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { onBeforeRouteLeave, useRoute } from 'vue-router'
-import { NButton, NIcon, NInput, NModal, NSpace, NSpin, useDialog, useMessage } from 'naive-ui'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { NButton, NIcon, NInput, NModal, NSelect, NSpace, NSpin, useDialog, useMessage } from 'naive-ui'
 import { FileCode, History, Plus, Refresh, Search } from '@vicons/tabler'
 import { createPatch, OMIT_HEADERS } from 'diff'
 import { domainApi } from '@/api'
@@ -16,9 +16,17 @@ const user = useUserStore()
 const message = useMessage()
 const dialog = useDialog()
 const route = useRoute()
+const router = useRouter()
 const domain = String(route.query.domain || '')
 const query = ref(domain)
+const edgeId = ref(String(route.query.edge || ''))
 const snapshot = ref<NginxSnapshot>()
+const edges = computed(() => snapshot.value?.Edges || [])
+const edgeOptions = computed(() => edges.value.map((e) => ({
+  value: e.id,
+  label: `${e.name}${e.ip ? ` (${e.ip})` : ''} · ${e.tlsMode === 'acme' ? 'ACME' : '泛证书'}`,
+})))
+const activeEdge = computed(() => edges.value.find((e) => e.id === (snapshot.value?.EdgeId || edgeId.value)))
 const files = computed(() => snapshot.value?.Files || [])
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -97,18 +105,29 @@ async function resetDraft() {
   if (await discard()) open(file.value?.name || filtered.value[0]?.name || '')
 }
 
-async function load() {
+async function load(targetEdge?: string) {
   if (busy.value || !(await discard())) return
+  const nextEdge = targetEdge !== undefined ? targetEdge : edgeId.value
   busy.value = 'load'
   resetStatus()
   try {
-    snapshot.value = await domainApi.nginx()
+    snapshot.value = await domainApi.nginx(nextEdge)
+    if (snapshot.value.EdgeId) edgeId.value = snapshot.value.EdgeId
     open(file.value?.name || filtered.value[0]?.name || '')
   } catch (e: any) {
     error.value = e.message
   } finally {
     busy.value = ''
   }
+}
+
+async function switchEdge(next: string) {
+  if (next === edgeId.value) return
+  if (!(await discard())) return
+  selected.value = ''
+  content.value = ''
+  await load(next)
+  router.replace({ name: 'nginx', query: { ...route.query, edge: next } })
 }
 
 async function startSite() {
@@ -134,7 +153,13 @@ async function restore() {
 
 async function check(review = false, remove = false) {
   if (busy.value || !editable.value || !selected.value) return
-  const change = { Name: selected.value, Version: snapshot.value!.Version, Content: remove ? '' : content.value, Delete: remove }
+  const change: NginxChange = {
+    EdgeId: snapshot.value?.EdgeId || edgeId.value || undefined,
+    Name: selected.value,
+    Version: snapshot.value!.Version,
+    Content: remove ? '' : content.value,
+    Delete: remove,
+  }
   busy.value = 'check'
   resetStatus()
   try {
@@ -177,10 +202,18 @@ async function copy() {
     <div class="page-head">
       <div>
         <h1>Nginx 配置</h1>
-        <p>直接管理边缘入口的站点文件。证书和公共规则由入口统一维护。</p>
+        <p>
+          直接管理边缘入口的站点文件。
+          <template v-if="activeEdge">
+            当前边缘：{{ activeEdge.name }}（{{ activeEdge.tlsMode === 'acme' ? '独立节点 · ACME 按站点自动签发证书' : '集群边缘 · 泛域名证书统一维护' }}）
+          </template>
+          <template v-else>证书和公共规则由入口统一维护。</template>
+        </p>
       </div>
-      <NSpace>
-        <NButton :loading="busy === 'load'" :disabled="!!busy" aria-label="刷新配置" @click="load">
+      <NSpace align="center">
+        <NSelect v-if="edges.length > 1" :value="edgeId" :options="edgeOptions" :disabled="!!busy"
+          style="width: 240px" aria-label="选择边缘节点" @update:value="switchEdge" />
+        <NButton :loading="busy === 'load'" :disabled="!!busy" aria-label="刷新配置" @click="load()">
           <template #icon><NIcon :component="Refresh" /></template>
         </NButton>
         <NButton v-if="previous" :disabled="!!busy" @click="history = true">
@@ -231,7 +264,7 @@ async function copy() {
           <NginxEditor ref="editor" :key="revision" :initial="content" :readonly="!editable || !!busy" @change="(v) => { content = v; resetStatus() }" />
           <div class="foot">
             <RouterLink v-if="managedRuleId" :to="{ name: 'rules', query: { bindRule: managedRuleId } }">由转发规则 #{{ managedRuleId }} 管理，查看域名绑定</RouterLink>
-            <span v-else-if="!editable">{{ snapshot.Writable ? '公共配置只读，由部署仓库维护。' : '当前入口为只读模式。' }}</span>
+            <span v-else-if="!editable">{{ snapshot.Writable ? '公共配置只读，由部署仓库或边缘宿主机维护。' : '当前入口为只读模式。' }}</span>
             <span v-else>发布将更新整个文件，入口通过校验后自动热重载。</span>
             <NButton v-if="file && editable" size="small" quaternary type="error" :disabled="dirty || !!busy" @click="check(true, true)">删除文件</NButton>
           </div>
@@ -240,11 +273,11 @@ async function copy() {
       </div>
       <div v-else class="panel">
         <EmptyState v-if="!busy" :icon="FileCode" :title="error ? '读取入口配置失败' : '尚未接入 Nginx'"
-          :desc="error ? '请检查控制面和入口的连接后重试。' : '在控制面配置 STANDER_NGINX_CONFIGMAP 即可查看入口文件。'" />
+          :desc="error ? '请检查控制面和入口的连接后重试。' : '在控制面配置 STANDER_NGINX_CONFIGMAP 或 STANDER_NGINX_EDGES 即可查看入口文件。'" />
       </div>
     </NSpin>
     <NginxSiteForm v-if="createForm" :domains="snapshot?.Domains || []" :targets="snapshot?.Targets || []" :files="files"
-      :preferred="domain" @close="createForm = false" @create="draft" />
+      :preferred="domain" :tls-mode="snapshot?.TLSMode" @close="createForm = false" @create="draft" />
     <NModal :show="showDialog" preset="card" :title="history ? '最近一次变更' : preview?.Delete ? '确认删除整个配置文件' : '确认发布配置'"
       style="width: 880px; max-width: 94vw" :closable="!busy" :mask-closable="!busy" :close-on-esc="!busy"
       @update:show="() => { preview = undefined; history = false }">

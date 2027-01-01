@@ -38,6 +38,9 @@ func newRuleDomain(db *gorm.DB, opts ...gen.DOOption) ruleDomain {
 	_ruleDomain.RecordID = field.NewString(tableName, "record_id")
 	_ruleDomain.Owner = field.NewString(tableName, "owner")
 	_ruleDomain.State = field.NewString(tableName, "state")
+	_ruleDomain.EdgeID = field.NewString(tableName, "edge_id")
+	_ruleDomain.Preset = field.NewString(tableName, "preset")
+	_ruleDomain.OriginCert = field.NewString(tableName, "origin_cert")
 	_ruleDomain.CreatedAt = field.NewTime(tableName, "created_at")
 
 	_ruleDomain.fillFieldMap()
@@ -48,19 +51,22 @@ func newRuleDomain(db *gorm.DB, opts ...gen.DOOption) ruleDomain {
 type ruleDomain struct {
 	ruleDomainDo ruleDomainDo
 
-	ALL       field.Asterisk
-	ID        field.Int64
-	RuleID    field.Int64
-	DomainID  field.Int64
-	NodeID    field.Int64
-	Name      field.String
-	Mode      field.String
-	Address   field.String
-	Target    field.String
-	RecordID  field.String
-	Owner     field.String
-	State     field.String
-	CreatedAt field.Time
+	ALL        field.Asterisk
+	ID         field.Int64
+	RuleID     field.Int64
+	DomainID   field.Int64
+	NodeID     field.Int64
+	Name       field.String
+	Mode       field.String
+	Address    field.String
+	Target     field.String
+	RecordID   field.String
+	Owner      field.String
+	State      field.String
+	EdgeID     field.String
+	Preset     field.String
+	OriginCert field.String
+	CreatedAt  field.Time
 
 	fieldMap map[string]field.Expr
 }
@@ -88,6 +94,9 @@ func (r *ruleDomain) updateTableName(table string) *ruleDomain {
 	r.RecordID = field.NewString(table, "record_id")
 	r.Owner = field.NewString(table, "owner")
 	r.State = field.NewString(table, "state")
+	r.EdgeID = field.NewString(table, "edge_id")
+	r.Preset = field.NewString(table, "preset")
+	r.OriginCert = field.NewString(table, "origin_cert")
 	r.CreatedAt = field.NewTime(table, "created_at")
 
 	r.fillFieldMap()
@@ -115,7 +124,7 @@ func (r *ruleDomain) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (r *ruleDomain) fillFieldMap() {
-	r.fieldMap = make(map[string]field.Expr, 12)
+	r.fieldMap = make(map[string]field.Expr, 15)
 	r.fieldMap["id"] = r.ID
 	r.fieldMap["rule_id"] = r.RuleID
 	r.fieldMap["domain_id"] = r.DomainID
@@ -127,6 +136,9 @@ func (r *ruleDomain) fillFieldMap() {
 	r.fieldMap["record_id"] = r.RecordID
 	r.fieldMap["owner"] = r.Owner
 	r.fieldMap["state"] = r.State
+	r.fieldMap["edge_id"] = r.EdgeID
+	r.fieldMap["preset"] = r.Preset
+	r.fieldMap["origin_cert"] = r.OriginCert
 	r.fieldMap["created_at"] = r.CreatedAt
 }
 

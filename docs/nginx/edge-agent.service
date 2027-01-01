@@ -1,0 +1,23 @@
+[Unit]
+Description=Stander Edge Nginx Agent
+After=network-online.target nginx.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/stander-edge-agent \
+  --listen 0.0.0.0:18443 \
+  --conf-dir /etc/nginx/conf.d \
+  --cert-dir /etc/nginx/ssl \
+  --acme-webroot /var/www/acme-challenge \
+  --state-dir /var/lib/stander-edge \
+  --token-file /etc/stander-edge/token \
+  --tls-cert /etc/stander-edge/tls.crt \
+  --tls-key /etc/stander-edge/tls.key \
+  --reload-cmd "systemctl reload nginx"
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
