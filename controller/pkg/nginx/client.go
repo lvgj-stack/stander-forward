@@ -28,28 +28,59 @@ var (
 	conflict = errors.New("入口配置已变更，请保留草稿并刷新后重新核对")
 )
 
+type rawState struct {
+	Version string
+	Files   map[string]string
+	Backup  *Backup
+}
+
+type store interface {
+	get(ctx context.Context) (*rawState, error)
+	check(ctx context.Context, version, name, content string, del bool, candidate map[string]string) error
+	publish(ctx context.Context, version, name, content string, del bool, candidate map[string]string, ensureCerts []string, userID int32) (*rawState, error)
+}
+
+type EdgeSummary struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	IP          string   `json:"ip"`
+	Driver      string   `json:"driver"`
+	TLSMode     string   `json:"tlsMode"`
+	Domains     []string `json:"domains"`
+	OriginCerts []string `json:"originCerts"`
+	Writable    bool     `json:"writable"`
+	Default     bool     `json:"default"`
+}
+
 type Client struct {
-	api    string
-	http   *http.Client
-	token  string
+	info   EdgeSummary
+	edges  []EdgeSummary
 	policy Policy
-	check  func(context.Context, map[string]string) error
+	store  store
+
+	// Legacy inline k8s fields kept for direct struct construction in tests.
+	api   string
+	http  *http.Client
+	token string
+	check func(context.Context, map[string]string) error
 }
 
 func csv(key string) []string {
 	return strings.FieldsFunc(os.Getenv(key), func(r rune) bool { return r == ',' || r == ' ' || r == '\n' })
 }
 
+// InCluster returns the default configured edge client. When STANDER_NGINX_EDGES
+// is configured, it returns that registry's default edge; otherwise it falls
+// back to the legacy single-edge environment variables.
 func InCluster() (*Client, error) {
-	id := os.Getenv("STANDER_NGINX_CONFIGMAP")
-	if id == "" {
-		return &Client{}, nil
+	reg, err := LoadRegistry()
+	if err != nil {
+		return nil, err
 	}
-	// The legacy /api/v1 route accepts role headers when its shared token is
-	// absent. Never grant that compatibility mode access to an ingress.
-	if strings.TrimSpace(os.Getenv("STANDER_INTERNAL_TOKEN")) == "" {
-		return nil, errors.New("接入 Nginx 前请先设置 STANDER_INTERNAL_TOKEN")
-	}
+	return reg.Default(), nil
+}
+
+func newK8sStore(id, customCheckURL string) (*k8sStore, error) {
 	if !resource.MatchString(id) {
 		return nil, errors.New("STANDER_NGINX_CONFIGMAP 应为命名空间/名称")
 	}
@@ -65,12 +96,17 @@ func InCluster() (*Client, error) {
 		return nil, errors.New("无法读取入口管理凭据")
 	}
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, DisableKeepAlives: true}
-	return &Client{
-		api:    "https://kubernetes.default.svc/api/v1/namespaces/" + namespace + "/configmaps/" + name,
-		http:   &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: noRedirect},
-		token:  strings.TrimSpace(string(token)),
-		policy: Policy{Domains: csv("STANDER_NGINX_DOMAINS"), Targets: csv("STANDER_NGINX_TARGETS")},
-		check:  checkNginx,
+	url := checkURL
+	if strings.TrimSpace(customCheckURL) != "" {
+		url = strings.TrimSpace(customCheckURL)
+	}
+	return &k8sStore{
+		api:   "https://kubernetes.default.svc/api/v1/namespaces/" + namespace + "/configmaps/" + name,
+		http:  &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: noRedirect},
+		token: strings.TrimSpace(string(token)),
+		checkFn: func(ctx context.Context, files map[string]string) error {
+			return checkNginxAt(ctx, url, files)
+		},
 	}, nil
 }
 
@@ -85,16 +121,23 @@ type configMap struct {
 	BinaryData map[string]string `json:"binaryData"`
 }
 
-func (c *Client) request(ctx context.Context, method string, body []byte) (*configMap, error) {
-	r, err := http.NewRequestWithContext(ctx, method, c.api, bytes.NewReader(body))
+type k8sStore struct {
+	api     string
+	http    *http.Client
+	token   string
+	checkFn func(context.Context, map[string]string) error
+}
+
+func (k *k8sStore) request(ctx context.Context, method string, body []byte) (*configMap, error) {
+	r, err := http.NewRequestWithContext(ctx, method, k.api, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
-	r.Header.Set("Authorization", "Bearer "+c.token)
+	r.Header.Set("Authorization", "Bearer "+k.token)
 	if method == http.MethodPatch {
 		r.Header.Set("Content-Type", "application/merge-patch+json")
 	}
-	res, err := c.http.Do(r)
+	res, err := k.http.Do(r)
 	if err != nil {
 		return nil, errors.New("无法连接集群，请刷新核对入口版本")
 	}
@@ -118,6 +161,61 @@ func (c *Client) request(ctx context.Context, method string, body []byte) (*conf
 	return &cm, nil
 }
 
+func (k *k8sStore) toRaw(cm *configMap) *rawState {
+	st := &rawState{Version: cm.Metadata.Version, Files: cm.Data}
+	var backup Backup
+	if json.Unmarshal([]byte(cm.Metadata.Annotations[backupKey]), &backup) == nil && siteFile.MatchString(backup.Name) {
+		st.Backup = &backup
+	}
+	return st
+}
+
+func (k *k8sStore) get(ctx context.Context) (*rawState, error) {
+	cm, err := k.request(ctx, http.MethodGet, nil)
+	if err != nil {
+		return nil, err
+	}
+	return k.toRaw(cm), nil
+}
+
+func (k *k8sStore) check(ctx context.Context, _, _, _ string, _ bool, candidate map[string]string) error {
+	return k.checkFn(ctx, candidate)
+}
+
+func (k *k8sStore) publish(ctx context.Context, version, name, content string, del bool, candidate map[string]string, _ []string, userID int32) (*rawState, error) {
+	if err := k.checkFn(ctx, candidate); err != nil {
+		return nil, err
+	}
+	// Reconstruct previous content from the pre-change snapshot via GET check already done in Client.apply;
+	// candidate holds post-change files, so pass old via backup metadata computed here? No — Client.apply
+	// passes old cleanly via k8sPatch. Keep publish self-contained by re-reading old only in Client.apply?
+	// Better: store.publish receives backup info via dedicated method or old value.
+	return nil, errors.New("internal: publishWithBackup required")
+}
+
+func (k *k8sStore) patch(ctx context.Context, version, name string, value any, backup Backup) (*rawState, error) {
+	b, _ := json.Marshal(backup)
+	body, _ := json.Marshal(map[string]any{
+		"metadata": map[string]any{"resourceVersion": version, "annotations": map[string]string{backupKey: string(b)}},
+		"data":     map[string]any{name: value},
+	})
+	updated, err := k.request(ctx, http.MethodPatch, body)
+	if err != nil {
+		return nil, err
+	}
+	return k.toRaw(updated), nil
+}
+
+func (c *Client) backend() store {
+	if c.store != nil {
+		return c.store
+	}
+	if c.api != "" {
+		return &k8sStore{api: c.api, http: c.http, token: c.token, checkFn: c.check}
+	}
+	return nil
+}
+
 type File struct {
 	Name     string   `json:"name"`
 	Content  string   `json:"content"`
@@ -134,21 +232,36 @@ type Backup struct {
 }
 
 type Snapshot struct {
-	Version  string
-	Files    []File
-	Domains  []string
-	Targets  []string
-	Previous *Backup
-	Writable bool
+	EdgeId      string
+	TLSMode     string
+	Version     string
+	Files       []File
+	Domains     []string
+	Targets     []string
+	OriginCerts []string
+	Edges       []EdgeSummary
+	Previous    *Backup
+	Writable    bool
 }
 
 func (c *Client) snapshot(cm *configMap) *Snapshot {
-	s := &Snapshot{Version: cm.Metadata.Version, Files: []File{}, Domains: c.policy.Domains, Targets: c.policy.Targets, Writable: c.policy.writable()}
-	var backup Backup
-	if json.Unmarshal([]byte(cm.Metadata.Annotations[backupKey]), &backup) == nil && siteFile.MatchString(backup.Name) {
-		s.Previous = &backup
+	return c.snapshotFromRaw((&k8sStore{}).toRaw(cm))
+}
+
+func (c *Client) snapshotFromRaw(st *rawState) *Snapshot {
+	s := &Snapshot{
+		EdgeId:      c.info.ID,
+		TLSMode:     c.policy.tlsMode(),
+		Version:     st.Version,
+		Files:       []File{},
+		Domains:     c.policy.Domains,
+		Targets:     c.policy.Targets,
+		OriginCerts: c.policy.OriginCertNames(),
+		Edges:       c.edges,
+		Previous:    st.Backup,
+		Writable:    c.policy.writable(),
 	}
-	for name, content := range cm.Data {
+	for name, content := range st.Files {
 		if !configFile.MatchString(name) {
 			continue
 		}
@@ -175,17 +288,19 @@ func (c *Client) snapshot(cm *configMap) *Snapshot {
 }
 
 func (c *Client) List(ctx context.Context) (*Snapshot, error) {
-	if c.api == "" {
-		return &Snapshot{}, nil
+	st := c.backend()
+	if st == nil {
+		return &Snapshot{Edges: c.edges}, nil
 	}
-	cm, err := c.request(ctx, http.MethodGet, nil)
+	raw, err := st.get(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return c.snapshot(cm), nil
+	return c.snapshotFromRaw(raw), nil
 }
 
 type Change struct {
+	EdgeId  string `json:"EdgeId"`
 	Version string `json:"Version,required"`
 	Name    string `json:"Name,required"`
 	Content string `json:"Content"`
@@ -211,53 +326,77 @@ func (c *Client) apply(ctx context.Context, r Change, userID int32, publish bool
 	} else if r.Content != "" {
 		return nil, errors.New("移除站点文件不能附带内容")
 	}
-	cm, err := c.request(ctx, http.MethodGet, nil)
+	st := c.backend()
+	if st == nil {
+		return nil, errors.New("当前边缘未配置可写入口")
+	}
+	raw, err := st.get(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if cm.Metadata.Version != r.Version {
+	if raw.Version != r.Version {
 		return nil, conflict
 	}
-	old, exists := cm.Data[r.Name]
+	candidate := make(map[string]string, len(raw.Files)+1)
+	for k, v := range raw.Files {
+		candidate[k] = v
+	}
+	old, exists := raw.Files[r.Name]
 	var value any
 	if r.Delete {
 		if !exists {
 			return nil, conflict
 		}
-		delete(cm.Data, r.Name)
+		delete(candidate, r.Name)
 	} else {
 		if publish && old == r.Content {
 			return nil, errors.New("文件内容没有变化")
 		}
 		value = r.Content
-		cm.Data[r.Name] = r.Content
+		candidate[r.Name] = r.Content
 	}
-	if err := c.check(ctx, cm.Data); err != nil {
-		return nil, err
-	}
+
 	if !publish {
+		if err := st.check(ctx, r.Version, r.Name, r.Content, r.Delete, candidate); err != nil {
+			return nil, err
+		}
 		return nil, nil
 	}
 
-	// Merge just the changed key and its backup. The apiserver rejects stale
-	// resourceVersions, including a concurrent write during nginx -t.
-	backup, _ := json.Marshal(Backup{Name: r.Name, Content: old, Existed: exists, UserID: userID, Time: time.Now().UTC()})
-	body, _ := json.Marshal(map[string]any{
-		"metadata": map[string]any{"resourceVersion": r.Version, "annotations": map[string]string{backupKey: string(backup)}},
-		"data":     map[string]any{r.Name: value},
-	})
-	updated, err := c.request(ctx, http.MethodPatch, body)
+	if ks, ok := st.(*k8sStore); ok {
+		if err := ks.check(ctx, r.Version, r.Name, r.Content, r.Delete, candidate); err != nil {
+			return nil, err
+		}
+		// Merge just the changed key and its backup. The apiserver rejects stale
+		// resourceVersions, including a concurrent write during nginx -t.
+		backup := Backup{Name: r.Name, Content: old, Existed: exists, UserID: userID, Time: time.Now().UTC()}
+		updated, err := ks.patch(ctx, r.Version, r.Name, value, backup)
+		if err != nil {
+			return nil, err
+		}
+		return c.snapshotFromRaw(updated), nil
+	}
+
+	var certs []string
+	if !r.Delete && c.policy.tlsMode() == TLSModeACME {
+		certs = ensureCertHosts(r.Content)
+	}
+	updated, err := st.publish(ctx, r.Version, r.Name, r.Content, r.Delete, candidate, certs, userID)
 	if err != nil {
 		return nil, err
 	}
-	return c.snapshot(updated), nil
+	return c.snapshotFromRaw(updated), nil
 }
 
 var checker = &http.Client{Transport: &http.Transport{}, Timeout: 16 * time.Second, CheckRedirect: noRedirect}
 
 func checkNginx(ctx context.Context, files map[string]string) error {
+	return checkNginxAt(ctx, checkURL, files)
+}
+
+func checkNginxAt(ctx context.Context, url string, files map[string]string) error {
 	data, _ := json.Marshal(files)
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, checkURL, bytes.NewReader(data))
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(data))
 	if err != nil {
 		return err
 	}

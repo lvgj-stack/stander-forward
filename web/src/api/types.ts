@@ -53,6 +53,26 @@ export interface AdminUser {
 }
 
 export type DomainMode = 'lookup' | 'cloudflare'
+export type ProxyPreset = 'standard' | 'stream' | 'ai-gateway'
+export type EdgeTLSMode = 'wildcard' | 'acme'
+
+export interface EdgeSummary {
+  id: string
+  name: string
+  ip: string
+  driver: 'k8s' | 'remote' | string
+  tlsMode: EdgeTLSMode
+  domains: string[] | null
+  originCerts: string[] | null
+  writable: boolean
+  default: boolean
+}
+
+export interface PresetInfo {
+  id: ProxyPreset
+  label: string
+  description: string
+}
 
 export interface NginxFile {
   name: string
@@ -62,15 +82,20 @@ export interface NginxFile {
 }
 
 export interface NginxSnapshot {
+  EdgeId?: string
+  TLSMode?: EdgeTLSMode
   Version: string
   Files: NginxFile[] | null
   Domains: string[] | null
   Targets: string[] | null
+  OriginCerts?: string[] | null
+  Edges?: EdgeSummary[] | null
   Writable: boolean
   Previous: { name: string; content: string; existed: boolean; userId: number; time: string } | null
 }
 
 export interface NginxChange {
+  EdgeId?: string
   Version: string
   Name: string
   Content: string
@@ -90,11 +115,15 @@ export interface RuleDomainInput {
   DomainId: number
   Host: string
   Mode: 'http' | 'https' | 'dns'
+  EdgeId?: string
+  Preset?: ProxyPreset | ''
+  OriginCert?: string
 }
 
 export interface RuleDomain extends Omit<RuleDomainInput, 'Host'> {
   ID: number
   Name: string
+  EdgeName?: string
   Address: string
   Target: string
   File: string
@@ -105,6 +134,8 @@ export interface RuleDomain extends Omit<RuleDomainInput, 'Host'> {
 
 export interface RuleDomainPlan {
   Binding: RuleDomain
+  EdgeName?: string
+  TLSMode?: EdgeTLSMode
   Config: string
   Revision: string
   RemoteAddr: string

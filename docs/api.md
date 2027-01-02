@@ -42,12 +42,12 @@
 | domain | [AddDNSRecord](#adddnsrecord-controller) | web → controller | `null` | 在 Cloudflare 新建 A、AAAA、CNAME、MX 或 TXT 记录。Host 填相对主机名，@ 表示根域，TTL 为 1 表示自动（仅超级管理员）。 |
 | domain | [EditDNSRecord](#editdnsrecord-controller) | web → controller | `null` | 按 RecordId 修改 Cloudflare 解析记录，字段同新建（仅超级管理员）。 |
 | domain | [DeleteDNSRecord](#deletednsrecord-controller) | web → controller | `null` | 按 RecordId 删除 Cloudflare 的线上解析记录（仅超级管理员）。 |
-| domain | [ListNginxConfigs](#listnginxconfigs-controller) | web → controller | `Result` | 读取边缘 Nginx 配置原文、可写范围及最近一次备份。Version 为空表示未接入（仅超级管理员）。 |
-| domain | [CheckNginxConfig](#checknginxconfig-controller) | web → controller | `null` | 按 Version 预检单个站点文件的变更，对完整候选配置执行 nginx -t，不写入（仅超级管理员）。 |
-| domain | [PublishNginxConfig](#publishnginxconfig-controller) | web → controller | `Result` | 复检并按 Version 提交一个 zz-*.conf 文件，Delete 为 true 时删除整个文件。返回新版本，边缘异步热重载（仅超级管理员）。 |
-| domain | [ListRuleDomains](#listruledomains-controller) | web → controller | `Result` | 列出转发规则绑定、HTTPS 入口地址及可用泛域名（仅超级管理员）。 |
-| domain | [PreviewRuleDomain](#previewruledomain-controller) | web → controller | `Result` | 预检规则绑定，Host 为一级子域，Mode 为 http、https（回源协议）或 dns（仅解析）。返回配置和确认版本，不写入（仅超级管理员）。 |
-| domain | [BindRuleDomain](#bindruledomain-controller) | web → controller | `Result` | 提交预览返回的 Revision，按需创建 HTTPS 站点并创建或复用同址解析。未完成可重新预览重试（仅超级管理员）。 |
+| domain | [ListNginxConfigs](#listnginxconfigs-controller) | web → controller | `Result` | 读取指定或默认边缘的 Nginx 配置原文、可写范围、可用边缘列表及最近一次备份。Version 为空表示未接入（仅超级管理员）。 |
+| domain | [CheckNginxConfig](#checknginxconfig-controller) | web → controller | `null` | 按 Version 预检指定边缘上单个站点文件的变更，对完整候选配置执行 nginx -t，不写入（仅超级管理员）。 |
+| domain | [PublishNginxConfig](#publishnginxconfig-controller) | web → controller | `Result` | 复检并按 Version 提交指定边缘上的一个 zz-*.conf 文件，Delete 为 true 时删除整个文件。返回新版本（仅超级管理员）。 |
+| domain | [ListRuleDomains](#listruledomains-controller) | web → controller | `Result` | 列出转发规则绑定、可用边缘节点、反代预设、HTTPS 入口地址及覆盖域名（仅超级管理员）。 |
+| domain | [PreviewRuleDomain](#previewruledomain-controller) | web → controller | `Result` | 预检规则绑定，Host 为一级子域，Mode 为 http、https 或 dns，可选 EdgeId、Preset（standard/stream/ai-gateway）与 OriginCert。返回配置和确认版本，不写入（仅超级管理员）。 |
+| domain | [BindRuleDomain](#bindruledomain-controller) | web → controller | `Result` | 提交预览返回的 Revision，按边缘证书模式（wildcard 先站点后解析，acme 先解析再签发证书与站点）执行绑定。未完成可重新预览重试（仅超级管理员）。 |
 | domain | [UnbindRuleDomain](#unbindruledomain-controller) | web → controller | `null` | 按绑定 ID 解除关联，仅清理本绑定创建且仍匹配的资源，保留原有解析（仅超级管理员）。 |
 | chain | [ListChains](#listchains-controller) | web → controller | `{pageData: Result.Chains, total: Result.TotalCount}` | 分页查询当前用户可见的中转链。 |
 | chain | [AddChain](#addchain-controller) | web → controller | `Result` | 在节点上新建中转链（同节点同端口首次创建时通知 agent 监听）。 |
@@ -636,21 +636,28 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 
 `POST /api/v1/domain?Action=ListNginxConfigs` · web → controller
 
-读取边缘 Nginx 配置原文、可写范围及最近一次备份。Version 为空表示未接入（仅超级管理员）。
+读取指定或默认边缘的 Nginx 配置原文、可写范围、可用边缘列表及最近一次备份。Version 为空表示未接入（仅超级管理员）。
 
 前端返回：`Result`
 
-**请求** `req.EmptyReq`
+**请求** `req.ListNginxConfigsReq`
 
+| 字段 | 类型 | 约束 |
+| --- | --- | --- |
+| `EdgeId` | `string` |  |
 
 **响应 Result** `resp.ListNginxConfigsResp`
 
 | 字段 | 类型 | 约束 |
 | --- | --- | --- |
+| `EdgeId` | `string` |  |
+| `TLSMode` | `string` |  |
 | `Version` | `string` |  |
 | `Files` | `[]nginx.File` |  |
 | `Domains` | `[]string` |  |
 | `Targets` | `[]string` |  |
+| `OriginCerts` | `[]string` |  |
+| `Edges` | `[]nginx.EdgeSummary` |  |
 | `Previous` | `*nginx.Backup` |  |
 | `Writable` | `bool` |  |
 
@@ -658,7 +665,7 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 
 `POST /api/v1/domain?Action=CheckNginxConfig` · web → controller
 
-按 Version 预检单个站点文件的变更，对完整候选配置执行 nginx -t，不写入（仅超级管理员）。
+按 Version 预检指定边缘上单个站点文件的变更，对完整候选配置执行 nginx -t，不写入（仅超级管理员）。
 
 前端返回：`null`
 
@@ -666,6 +673,7 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 
 | 字段 | 类型 | 约束 |
 | --- | --- | --- |
+| `EdgeId` | `string` |  |
 | `Version` | `string` | 必填 |
 | `Name` | `string` | 必填 |
 | `Content` | `string` |  |
@@ -678,7 +686,7 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 
 `POST /api/v1/domain?Action=PublishNginxConfig` · web → controller
 
-复检并按 Version 提交一个 zz-*.conf 文件，Delete 为 true 时删除整个文件。返回新版本，边缘异步热重载（仅超级管理员）。
+复检并按 Version 提交指定边缘上的一个 zz-*.conf 文件，Delete 为 true 时删除整个文件。返回新版本（仅超级管理员）。
 
 前端返回：`Result`
 
@@ -686,6 +694,7 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 
 | 字段 | 类型 | 约束 |
 | --- | --- | --- |
+| `EdgeId` | `string` |  |
 | `Version` | `string` | 必填 |
 | `Name` | `string` | 必填 |
 | `Content` | `string` |  |
@@ -695,10 +704,14 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 
 | 字段 | 类型 | 约束 |
 | --- | --- | --- |
+| `EdgeId` | `string` |  |
+| `TLSMode` | `string` |  |
 | `Version` | `string` |  |
 | `Files` | `[]nginx.File` |  |
 | `Domains` | `[]string` |  |
 | `Targets` | `[]string` |  |
+| `OriginCerts` | `[]string` |  |
+| `Edges` | `[]nginx.EdgeSummary` |  |
 | `Previous` | `*nginx.Backup` |  |
 | `Writable` | `bool` |  |
 
@@ -706,7 +719,7 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 
 `POST /api/v1/domain?Action=ListRuleDomains` · web → controller
 
-列出转发规则绑定、HTTPS 入口地址及可用泛域名（仅超级管理员）。
+列出转发规则绑定、可用边缘节点、反代预设、HTTPS 入口地址及覆盖域名（仅超级管理员）。
 
 前端返回：`Result`
 
@@ -720,12 +733,14 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 | `Bindings` | `[]resp.RuleDomainVO` |  |
 | `EdgeIP` | `string` |  |
 | `Domains` | `[]string` |  |
+| `Edges` | `[]nginx.EdgeSummary` |  |
+| `Presets` | `[]nginx.PresetInfo` |  |
 
 ### PreviewRuleDomain (controller)
 
 `POST /api/v1/domain?Action=PreviewRuleDomain` · web → controller
 
-预检规则绑定，Host 为一级子域，Mode 为 http、https（回源协议）或 dns（仅解析）。返回配置和确认版本，不写入（仅超级管理员）。
+预检规则绑定，Host 为一级子域，Mode 为 http、https 或 dns，可选 EdgeId、Preset（standard/stream/ai-gateway）与 OriginCert。返回配置和确认版本，不写入（仅超级管理员）。
 
 前端返回：`Result`
 
@@ -737,6 +752,9 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 | `DomainId` | `int64` | 必填 |
 | `Host` | `string` | 必填 |
 | `Mode` | `string` | 必填 |
+| `EdgeId` | `string` |  |
+| `Preset` | `string` |  |
+| `OriginCert` | `string` |  |
 | `Revision` | `string` |  |
 
 **响应 Result** `resp.RuleDomainPlan`
@@ -744,6 +762,8 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 | 字段 | 类型 | 约束 |
 | --- | --- | --- |
 | `Binding` | `resp.RuleDomainVO` |  |
+| `EdgeName` | `string` |  |
+| `TLSMode` | `string` |  |
 | `RemoteAddr` | `string` |  |
 | `ChainName` | `string` |  |
 | `CreateSite` | `bool` |  |
@@ -755,7 +775,7 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 
 `POST /api/v1/domain?Action=BindRuleDomain` · web → controller
 
-提交预览返回的 Revision，按需创建 HTTPS 站点并创建或复用同址解析。未完成可重新预览重试（仅超级管理员）。
+提交预览返回的 Revision，按边缘证书模式（wildcard 先站点后解析，acme 先解析再签发证书与站点）执行绑定。未完成可重新预览重试（仅超级管理员）。
 
 前端返回：`Result`
 
@@ -767,6 +787,9 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 | `DomainId` | `int64` | 必填 |
 | `Host` | `string` | 必填 |
 | `Mode` | `string` | 必填 |
+| `EdgeId` | `string` |  |
+| `Preset` | `string` |  |
+| `OriginCert` | `string` |  |
 | `Revision` | `string` |  |
 
 **响应 Result** `resp.RuleDomainVO`
@@ -778,6 +801,10 @@ agent 启动时注册：按 X-Key 找到节点，回写节点地址，返回该�
 | `DomainId` | `int64` |  |
 | `Name` | `string` |  |
 | `Mode` | `string` |  |
+| `EdgeId` | `string` |  |
+| `EdgeName` | `string` |  |
+| `Preset` | `string` |  |
+| `OriginCert` | `string` |  |
 | `Address` | `string` |  |
 | `Target` | `string` |  |
 | `File` | `string` |  |

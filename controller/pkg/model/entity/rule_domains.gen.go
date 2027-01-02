@@ -12,18 +12,21 @@ const TableNameRuleDomain = "rule_domains"
 
 // RuleDomain mapped from table <rule_domains>
 type RuleDomain struct {
-	ID        int64     `gorm:"column:id;type:bigint unsigned;primaryKey;autoIncrement:true" json:"id"`
-	RuleID    int64     `gorm:"column:rule_id;type:bigint unsigned;not null;index:idx_rule_domains_rule,priority:1" json:"ruleId"`
-	DomainID  int64     `gorm:"column:domain_id;type:bigint unsigned;not null;index:idx_rule_domains_domain,priority:1" json:"domainId"`
-	NodeID    int64     `gorm:"column:node_id;type:bigint unsigned;not null;index:idx_rule_domains_node,priority:1" json:"nodeId"`
-	Name      string    `gorm:"column:name;type:varchar(253);not null;uniqueIndex:uk_rule_domains_name,priority:1" json:"name"`
-	Mode      string    `gorm:"column:mode;type:varchar(8);not null" json:"mode"`
-	Address   string    `gorm:"column:address;type:varchar(45);not null" json:"address"`
-	Target    string    `gorm:"column:target;type:varchar(64);not null" json:"target"`
-	RecordID  string    `gorm:"column:record_id;type:varchar(32);not null" json:"recordId"`
-	Owner     string    `gorm:"column:owner;type:varchar(36);not null" json:"owner"`
-	State     string    `gorm:"column:state;type:varchar(16);not null" json:"state"`
-	CreatedAt time.Time `gorm:"column:created_at;type:datetime(3);not null" json:"createdAt"`
+	ID         int64     `gorm:"column:id;type:bigint unsigned;primaryKey;autoIncrement:true" json:"id"`
+	RuleID     int64     `gorm:"column:rule_id;type:bigint unsigned;not null;index:idx_rule_domains_rule,priority:1" json:"ruleId"`
+	DomainID   int64     `gorm:"column:domain_id;type:bigint unsigned;not null;index:idx_rule_domains_domain,priority:1" json:"domainId"`
+	NodeID     int64     `gorm:"column:node_id;type:bigint unsigned;not null;index:idx_rule_domains_node,priority:1" json:"nodeId"`
+	Name       string    `gorm:"column:name;type:varchar(253);not null;uniqueIndex:uk_rule_domains_name,priority:1" json:"name"`
+	Mode       string    `gorm:"column:mode;type:varchar(8);not null" json:"mode"`
+	Address    string    `gorm:"column:address;type:varchar(45);not null" json:"address"`
+	Target     string    `gorm:"column:target;type:varchar(64);not null" json:"target"`
+	RecordID   string    `gorm:"column:record_id;type:varchar(32);not null" json:"recordId"`
+	Owner      string    `gorm:"column:owner;type:varchar(36);not null" json:"owner"`
+	State      string    `gorm:"column:state;type:varchar(16);not null" json:"state"`
+	EdgeID     string    `gorm:"column:edge_id;type:varchar(32);not null" json:"edgeId"`
+	Preset     string    `gorm:"column:preset;type:varchar(24);not null" json:"preset"`
+	OriginCert string    `gorm:"column:origin_cert;type:varchar(64);not null" json:"originCert"`
+	CreatedAt  time.Time `gorm:"column:created_at;type:datetime(3);not null" json:"createdAt"`
 }
 
 // TableName RuleDomain's table name

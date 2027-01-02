@@ -10,16 +10,20 @@ import (
 	"github.com/Mr-LvGJ/stander/pkg/service/resp"
 )
 
-func nginxClient(c *app.RequestContext) (*nginx.Client, error) {
+func nginxClient(c *app.RequestContext, edgeID string) (*nginx.Client, error) {
 	if !callerOf(c).superAdmin() {
 		return nil, permissionDenyError
 	}
 	c.Response.Header.Set("Cache-Control", "no-store")
-	return nginx.InCluster()
+	reg, err := nginx.LoadRegistry()
+	if err != nil {
+		return nil, err
+	}
+	return reg.Edge(edgeID)
 }
 
-func listNginxConfigs(ctx context.Context, c *app.RequestContext, _ *req.EmptyReq) (*resp.ListNginxConfigsResp, error) {
-	client, err := nginxClient(c)
+func listNginxConfigs(ctx context.Context, c *app.RequestContext, r *req.ListNginxConfigsReq) (*resp.ListNginxConfigsResp, error) {
+	client, err := nginxClient(c, r.EdgeId)
 	if err != nil {
 		return nil, err
 	}
@@ -28,7 +32,7 @@ func listNginxConfigs(ctx context.Context, c *app.RequestContext, _ *req.EmptyRe
 }
 
 func checkNginxConfig(ctx context.Context, c *app.RequestContext, r *req.NginxConfigReq) (*resp.EmptyResp, error) {
-	client, err := nginxClient(c)
+	client, err := nginxClient(c, r.EdgeId)
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +41,7 @@ func checkNginxConfig(ctx context.Context, c *app.RequestContext, r *req.NginxCo
 }
 
 func publishNginxConfig(ctx context.Context, c *app.RequestContext, r *req.NginxConfigReq) (*resp.ListNginxConfigsResp, error) {
-	client, err := nginxClient(c)
+	client, err := nginxClient(c, r.EdgeId)
 	if err != nil {
 		return nil, err
 	}

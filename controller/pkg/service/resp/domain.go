@@ -10,27 +10,35 @@ import (
 type ListNginxConfigsResp nginx.Snapshot
 
 type RuleDomainVO struct {
-	ID       int64
-	RuleId   int64
-	DomainId int64
-	Name     string
-	Mode     string
-	Address  string
-	Target   string
-	File     string
-	State    string
-	Reused   bool
-	Stale    bool
+	ID         int64
+	RuleId     int64
+	DomainId   int64
+	Name       string
+	Mode       string
+	EdgeId     string
+	EdgeName   string
+	Preset     string
+	OriginCert string
+	Address    string
+	Target     string
+	File       string
+	State      string
+	Reused     bool
+	Stale      bool
 }
 
 type ListRuleDomainsResp struct {
 	Bindings []RuleDomainVO
 	EdgeIP   string
 	Domains  []string
+	Edges    []nginx.EdgeSummary
+	Presets  []nginx.PresetInfo
 }
 
 type RuleDomainPlan struct {
 	Binding      RuleDomainVO
+	EdgeName     string
+	TLSMode      string
 	RemoteAddr   string
 	ChainName    string
 	CreateSite   bool

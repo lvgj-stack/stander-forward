@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { NAlert, NButton, NInput, NModal, NRadioButton, NRadioGroup, NSelect, NSpace, NSpin, NTag, useDialog, useMessage } from 'naive-ui'
 import { domainApi } from '@/api'
-import type { Domain, Rule, RuleDomain, RuleDomainInput, RuleDomainPlan } from '@/api/types'
+import type { Domain, EdgeSummary, PresetInfo, ProxyPreset, Rule, RuleDomain, RuleDomainInput, RuleDomainPlan } from '@/api/types'
 import CopyText from './CopyText.vue'
 
 const props = defineProps<{ rule: Rule }>()
@@ -12,35 +12,97 @@ const dialog = useDialog()
 const domains = ref<Domain[]>([])
 const bindings = ref<RuleDomain[]>([])
 const covered = ref<string[]>([])
+const edges = ref<EdgeSummary[]>([])
+const presets = ref<PresetInfo[]>([
+  { id: 'standard', label: '标准 Web', description: '通用 HTTP/HTTPS 反向代理，适合常规网站和管理面板' },
+  { id: 'stream', label: '流式 / 长连接', description: '关闭代理缓冲、1h 长超时、128m 请求体，适合 SSE、WebSocket 与远程桌面' },
+  { id: 'ai-gateway', label: 'AI 网关（Magpie）', description: '流式长连接 + 关闭访问日志 + HSTS + /v1 与 /v1beta 剥离 Cookie' },
+])
 const domainId = ref<number | null>(null)
+const edgeId = ref<string>('')
 const mode = ref<RuleDomain['Mode']>('http')
+const preset = ref<ProxyPreset>('standard')
+const originCert = ref<string>('')
 const host = ref('')
 const busy = ref<'' | 'load' | 'preview' | 'bind' | 'unbind'>('')
 const error = ref('')
 const preview = ref<RuleDomainPlan>()
 const current = computed(() => preview.value?.Binding)
 const selected = computed(() => domains.value.find(d => d.id === domainId.value))
-const web = computed(() => !!selected.value && covered.value.includes(selected.value.name))
+const matchingEdges = computed(() => {
+  const name = selected.value?.name
+  if (!name) return []
+  return edges.value.filter(e => e.writable && !!e.ip && (e.domains || []).includes(name))
+})
+const selectedEdge = computed(() => matchingEdges.value.find(e => e.id === edgeId.value) || matchingEdges.value[0])
+const web = computed(() => !!selected.value && (matchingEdges.value.length > 0 || covered.value.includes(selected.value.name)))
+const originCertOptions = computed(() => [
+  { label: '系统 CA（默认，校验域名）', value: '' },
+  ...(selectedEdge.value?.originCerts || []).map(c => ({ label: `固定回源证书 · ${c}`, value: c })),
+])
 const options = computed(() => domains.value.map(d => ({
   label: d.name + (covered.value.includes(d.name) ? '' : ' · 仅 DNS'), value: d.id,
 })))
+const edgeOptions = computed(() => matchingEdges.value.map(e => ({
+  label: `${e.name} (${e.ip} · ${e.tlsMode === 'acme' ? '自动证书' : '泛证书'})`, value: e.id,
+})))
+const presetLabels: Record<string, string> = { standard: '标准 Web', stream: '流式', 'ai-gateway': 'AI 网关' }
 const labels = { http: 'HTTP 回源', https: 'HTTPS 回源', dns: '仅 DNS' }
 const states = { pending: '待完成', active: '已提交', removing: '待解绑' }
-const input = (): RuleDomainInput => ({ RuleId: props.rule.id, DomainId: domainId.value!, Host: host.value.trim(), Mode: mode.value })
+const activePreset = computed(() => presets.value.find(p => p.id === preset.value))
+
+const input = (): RuleDomainInput => {
+  const base: RuleDomainInput = { RuleId: props.rule.id, DomainId: domainId.value!, Host: host.value.trim(), Mode: mode.value }
+  if (mode.value !== 'dns') {
+    if (selectedEdge.value) base.EdgeId = selectedEdge.value.id
+    if (preset.value !== 'standard') base.Preset = preset.value
+    if (mode.value === 'https' && originCert.value) base.OriginCert = originCert.value
+  }
+  return base
+}
 const address = (b: RuleDomain) => b.Mode === 'dns' ? b.Name + b.Target.slice(b.Target.lastIndexOf(':')) : 'https://' + b.Name
+
+function syncEdgeSelection() {
+  const list = matchingEdges.value
+  if (!list.length) {
+    edgeId.value = ''
+    originCert.value = ''
+    return
+  }
+  if (!list.some(e => e.id === edgeId.value)) {
+    const def = list.find(e => e.default) || list[0]
+    edgeId.value = def.id
+  }
+  const certs = selectedEdge.value?.originCerts || []
+  if (originCert.value && !certs.includes(originCert.value)) originCert.value = ''
+}
 
 function selectDomain(id: number) {
   domainId.value = id
+  syncEdgeSelection()
   mode.value = web.value ? 'http' : 'dns'
 }
+
+watch(edgeId, () => {
+  const certs = selectedEdge.value?.originCerts || []
+  if (originCert.value && !certs.includes(originCert.value)) originCert.value = ''
+})
+
+watch(mode, (m) => {
+  if (m !== 'https') originCert.value = ''
+})
 
 async function reload(initial = false) {
   const [list, settings] = await Promise.all([domainApi.list(), domainApi.bindings()])
   bindings.value = settings.Bindings.filter(b => b.RuleId === props.rule.id)
-  covered.value = settings.EdgeIP ? settings.Domains || [] : []
+  edges.value = settings.Edges || []
+  if (settings.Presets?.length) presets.value = settings.Presets
+  const edgeDomains = edges.value.filter(e => e.writable && e.ip).flatMap(e => e.domains || [])
+  covered.value = edgeDomains.length ? [...new Set(edgeDomains)] : (settings.EdgeIP ? settings.Domains || [] : [])
   domains.value = list.CloudflareConfigured ? list.Domains.filter(d => d.mode === 'cloudflare') : []
   const first = domains.value.find(d => covered.value.includes(d.name)) || domains.value[0]
   if (first && (initial || !selected.value || (!web.value && mode.value !== 'dns'))) selectDomain(first.id)
+  else syncEdgeSelection()
 }
 
 async function load() {
@@ -63,6 +125,10 @@ async function check(retry?: RuleDomain) {
     domainId.value = retry.DomainId
     host.value = retry.Name.split('.')[0]
     mode.value = retry.Mode
+    edgeId.value = retry.EdgeId || ''
+    preset.value = (retry.Preset as ProxyPreset) || 'standard'
+    originCert.value = retry.OriginCert || ''
+    syncEdgeSelection()
   }
   if (!selected.value || !host.value.trim()) return
   busy.value = 'preview'
@@ -112,7 +178,7 @@ function confirmRemoval(b: RuleDomain) {
 </script>
 
 <template>
-  <NModal show preset="card" :title="preview ? '确认域名绑定' : '绑定域名'" style="width: 580px; max-width: 94vw"
+  <NModal show preset="card" :title="preview ? '确认域名绑定' : '绑定域名'" style="width: 600px; max-width: 94vw"
     :mask-closable="!busy" :closable="!busy" :close-on-esc="!busy" @update:show="v => !v && emit('close')">
     <div class="rule-context">
       <strong>{{ rule.ruleName || '#' + rule.id }}</strong>
@@ -125,8 +191,17 @@ function confirmRemoval(b: RuleDomain) {
           <dt>Cloudflare</dt>
           <dd>{{ preview.CreateRecord ? '新增' : current.Reused ? '复用已有' : '保留' }} {{ current.Address.includes(':') ? 'AAAA' : 'A' }} 记录 · 仅 DNS<br><span class="mono">{{ current.Name }} → {{ current.Address }}</span></dd>
           <template v-if="current.File">
+            <dt>边缘节点</dt>
+            <dd>
+              {{ preview.EdgeName || current.EdgeName || current.EdgeId || '默认边缘' }}
+              · {{ preview.TLSMode === 'acme' ? '按站点 ACME 自动签发证书（先写解析再签发）' : '复用入口泛域名证书' }}
+            </dd>
             <dt>Nginx</dt>
-            <dd>{{ preview.CreateSite ? '新增' : '保留' }} HTTPS 站点 · {{ labels[current.Mode] }}<br><span class="mono">{{ current.File }}</span></dd>
+            <dd>
+              {{ preview.CreateSite ? '新增' : '保留' }} HTTPS 站点 · {{ labels[current.Mode] }} · {{ presetLabels[current.Preset || 'standard'] || current.Preset }}
+              <template v-if="current.OriginCert"> · 回源证书 {{ current.OriginCert }}</template>
+              <br><span class="mono">{{ current.File }}</span>
+            </dd>
           </template>
           <dt>转发路径</dt>
           <dd class="mono">{{ current.File ? 'HTTPS 入口 → ' : '' }}{{ current.Target }} → {{ preview.ChainName || '直连' }} → {{ preview.RemoteAddr }}</dd>
@@ -135,7 +210,9 @@ function confirmRemoval(b: RuleDomain) {
           <summary>查看 Nginx 配置</summary>
           <pre>{{ preview.Config }}</pre>
         </details>
-        <NAlert type="info" :bordered="false">确认后提交配置。{{ current.File ? '入口同步和 ' : '' }}DNS 生效需要时间。</NAlert>
+        <NAlert type="info" :bordered="false">
+          确认后提交配置。{{ preview.TLSMode === 'acme' ? '将先写入 DNS 记录再由边缘节点签发证书，如遇传播延迟可在绑定列表一键重试。' : (current.File ? '入口同步和 ' : '') + 'DNS 生效需要时间。' }}
+        </NAlert>
       </div>
       <div v-else class="stack">
         <div v-for="b in bindings" :key="b.ID" class="bound">
@@ -144,8 +221,14 @@ function confirmRemoval(b: RuleDomain) {
             <NTag size="small" :type="b.Stale || b.State !== 'active' ? 'warning' : 'success'" :bordered="false">
               {{ b.Stale ? '入口已变化，请解绑后重绑' : states[b.State] }}
             </NTag>
-            <span class="muted">{{ labels[b.Mode] }} · {{ b.Target }}</span>
-            <RouterLink v-if="b.File" :to="{ name: 'nginx', query: { domain: b.Name } }">查看站点</RouterLink>
+            <span class="muted">
+              {{ labels[b.Mode] }}
+              <template v-if="b.EdgeName"> · {{ b.EdgeName }}</template>
+              <template v-if="b.Preset && b.Preset !== 'standard'"> · {{ presetLabels[b.Preset] || b.Preset }}</template>
+              <template v-if="b.OriginCert"> · 证书 {{ b.OriginCert }}</template>
+              · {{ b.Target }}
+            </span>
+            <RouterLink v-if="b.File" :to="{ name: 'nginx', query: { domain: b.Name, ...(b.EdgeId ? { edge: b.EdgeId } : {}) } }">查看站点</RouterLink>
             <NButton v-if="b.State === 'pending' && !b.Stale && !rule.paused && domains.length" text type="primary" :disabled="!!busy" @click="check(b)">重试</NButton>
             <NButton text type="error" :disabled="!!busy" @click="confirmRemoval(b)">{{ b.State === 'removing' ? '重试解绑' : '解绑' }}</NButton>
           </NSpace>
@@ -168,10 +251,32 @@ function confirmRemoval(b: RuleDomain) {
               <NRadioButton value="dns">仅 DNS</NRadioButton>
             </NRadioGroup>
           </div>
+          <template v-if="mode !== 'dns'">
+            <div v-if="matchingEdges.length > 1" class="field-row">
+              <label>边缘入口节点
+                <NSelect v-model:value="edgeId" :options="edgeOptions" :disabled="!!busy" />
+              </label>
+            </div>
+            <div>
+              <div class="caption">反代预设</div>
+              <NRadioGroup v-model:value="preset" :disabled="!!busy" size="small">
+                <NRadioButton v-for="p in presets" :key="p.id" :value="p.id">{{ p.label }}</NRadioButton>
+              </NRadioGroup>
+            </div>
+            <div v-if="mode === 'https' && (selectedEdge?.originCerts?.length || 0) > 0" class="field-row">
+              <label>HTTPS 回源证书校验
+                <NSelect v-model:value="originCert" :options="originCertOptions" :disabled="!!busy" />
+              </label>
+            </div>
+          </template>
           <div class="hint">
             <strong class="mono">{{ mode === 'dns' ? '' : 'https://' }}{{ host.trim() || '子域名' }}.{{ selected?.name }}{{ mode === 'dns' ? ':' + rule.listenPort : '' }}</strong>
-            <div v-if="mode === 'http'">用户通过 HTTPS 访问，Nginx 通过公网明文 HTTP 连接转发端口。适用于提供 HTTP 的目标服务。</div>
-            <div v-else-if="mode === 'https'">访问和回源都使用 HTTPS。目标服务需提供受信任且覆盖此域名的证书。</div>
+            <div v-if="mode === 'http'">
+              用户通过 HTTPS 访问，经 {{ selectedEdge?.name || '边缘入口' }}（{{ selectedEdge?.tlsMode === 'acme' ? '自动签发证书' : '泛域名证书' }}）以 HTTP 回源转发端口。{{ activePreset?.description }}
+            </div>
+            <div v-else-if="mode === 'https'">
+              访问和回源都使用 HTTPS。{{ originCert ? `回源固定校验已登记证书「${originCert}」。` : '目标服务需提供受信任且覆盖此域名的证书。' }}{{ activePreset?.description }}
+            </div>
             <div v-else>{{ !web ? '此域名未配置 HTTPS 入口。' : '' }}直接解析到节点公网 IP，使用原监听端口，适用于 SSH、游戏等服务。</div>
           </div>
         </template>
@@ -191,9 +296,9 @@ function confirmRemoval(b: RuleDomain) {
 
 <style scoped>
 .rule-context { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 18px; overflow-wrap: anywhere; }
-.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; overflow-wrap: anywhere; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; overflow-wrap: anywhere; }
 .fields { display: grid; grid-template-columns: 1fr 1.25fr; gap: 14px; }
-.fields label { display: grid; gap: 6px; min-width: 0; }
+.fields label, .field-row label { display: grid; gap: 6px; min-width: 0; }
 .caption { margin-bottom: 6px; }
 .hint, pre { padding: 12px 14px; background: var(--surface-2); border-radius: 10px; }
 .hint, .muted, dt { font-size: 13px; color: var(--text-2); }

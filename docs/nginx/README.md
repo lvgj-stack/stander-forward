@@ -59,6 +59,76 @@ images:
 
 ## 可编辑的指令范围
 
-每个文件最多 64 KiB。支持静态 upstream、限流区、多个 HTTPS server、location、变量条件、return、请求大小、限流、常用代理和头部指令。每个 server 使用一条 `listen 443 ssl;` 和一条 `server_name`。代理目标限本文件的 upstream 或允许的主机与端口。HTTPS 模板启用 SNI 和系统 CA 验证。
+每个文件最多 64 KiB。支持静态 upstream、限流区、多个 HTTPS server、location、变量条件、return、请求大小、限流、常用代理和头部指令。每个 server 使用一条 `listen 443 ssl;`（或 `http2Mode: "listen"` 时的 `listen 443 ssl http2;`）和一条 `server_name`。代理目标限本文件的 upstream 或允许的主机与端口。HTTPS 模板默认启用 SNI 和系统 CA 验证；若边缘登记了 `originCerts`，允许将 `proxy_ssl_trusted_certificate` 指向已登记路径并配置 `proxy_ssl_verify_depth`（1–5）。
 
-仅可 include 公共的 `proxy_headers.inc`、`proxy_headers_cf.inc`、`cloudflare.inc`、`admin_allow.inc`。站点不能指定任意文件、日志路径、证书、监听端口或动态代理目标。编辑器保留原文，后端仅接受明确支持的指令与引号形式，遇到转义、跨行字符串等无法确认的语法会拒绝发布。完整范围见 [policy.go](../../controller/pkg/nginx/policy.go)。
+仅可 include 公共的 `proxy_headers.inc`、`proxy_headers_cf.inc`、`cloudflare.inc`、`admin_allow.inc`（以及边缘配置的 `proxyHeadersInc`）。站点不能指定任意文件、日志路径、证书、监听端口或动态代理目标。`tlsMode: "acme"` 边缘额外开放单个站点对应的 `listen 80`（仅限 ACME HTTP-01 验证目录与 `308 https://$host$request_uri` 跳转）以及指向 `<certDir>/<host>.{pem,key}` 的 TLS 证书指令。完整范围见 [policy.go](../../controller/pkg/nginx/policy.go)。
+
+## 多边缘节点与反代预设（spec 0033）
+
+### 1. 反代预设
+
+规则绑定域名与「新建 HTTPS 站点」均支持三种反代预设：
+
+| 预设 | 标识 | 行为 |
+| --- | --- | --- |
+| 标准 Web | `standard`（默认） | 通用反代模板，与 spec 0026 一致 |
+| 流式 / 长连接 | `stream` | 追加 `client_max_body_size 128m`、`proxy_buffering off`、`proxy_request_buffering off`、`proxy_read_timeout 1h`、`proxy_send_timeout 1h` |
+| AI 网关（Magpie） | `ai-gateway` | 在 `stream` 基础上增加 `access_log off`、`error_log /dev/null crit`、HSTS / `Referrer-Policy`、`/v1` 与 `/v1beta` 剥离 `Cookie`、`/` 强制安全 Cookie 标记 |
+
+### 2. 多边缘配置（`STANDER_NGINX_EDGES` / `STANDER_NGINX_EDGES_FILE`）
+
+控制面支持通过 `STANDER_NGINX_EDGES`（JSON 数组）或 `STANDER_NGINX_EDGES_FILE`（JSON 文件路径）同时托管多个边缘节点；两者均未设置时自动兼容原单边缘 4 个环境变量（`STANDER_NGINX_CONFIGMAP` 等）。
+
+```json
+[
+  {
+    "id": "edge-a",
+    "name": "集群边缘 A",
+    "ip": "192.0.2.10",
+    "driver": "k8s",
+    "default": true,
+    "configMap": "edge/edge-nginx",
+    "tlsMode": "wildcard",
+    "http2Mode": "directive",
+    "domains": ["example.com", "example.org"],
+    "targets": ["app.apps.svc.cluster.local:3000"]
+  },
+  {
+    "id": "edge-eu",
+    "name": "欧洲独立边缘",
+    "ip": "198.51.100.23",
+    "driver": "remote",
+    "endpoint": "https://198.51.100.23:18443",
+    "tokenEnv": "STANDER_EDGE_EU_TOKEN",
+    "caFile": "/etc/stander/edge-eu-ca.crt",
+    "tlsMode": "acme",
+    "certDir": "/etc/nginx/ssl",
+    "acmeWebroot": "/var/www/acme-challenge",
+    "http2Mode": "listen",
+    "domains": ["example.com"],
+    "targets": ["203.0.113.91:3443"],
+    "originCerts": {
+      "backend-selfsigned": {
+        "path": "/etc/nginx/ssl/backend-origin.crt",
+        "name": "203.0.113.91"
+      }
+    }
+  }
+]
+```
+
+- 认证令牌**必须**通过 `tokenEnv` 引用环境变量名，不要在 JSON 中直接写明文令牌。
+- `originCerts` 只登记运维预先放置到该边缘机上的**公钥证书**（如自签名源站证书），不降低 `proxy_ssl_verify on` 校验强度。
+- `tlsMode: "acme"` 边缘在执行规则绑定时会自动采用「先写 Cloudflare A/AAAA 记录并持久化 `record_id` → 再调用 `edge-agent` 按需用 `acme.sh` 签发 EC-256 证书并重载 Nginx」的顺序；若因 DNS 传播延迟导致签发失败，可在绑定列表直接点击「重试」。
+
+### 3. 独立 VPS 部署 `stander-edge-agent`
+
+1. 编译或下载 `cmd/edge-agent` 到独立边缘机 `/usr/local/bin/stander-edge-agent`。
+2. 初始化共享配置片段（已存在时不覆盖）：
+   ```bash
+   /usr/local/bin/stander-edge-agent --init-common \
+     --conf-dir /etc/nginx/conf.d --cert-dir /etc/nginx/ssl --acme-webroot /var/www/acme-challenge
+   ```
+3. 生成 ≥ 32 字符随机令牌存入 `/etc/stander-edge/token`（`0600`），并为控制面访问端口（如 `:18443`）签发服务端 TLS 证书（建议配合防火墙仅放行控制面 IP）。
+4. 参考 [edge-agent.service](edge-agent.service) 启动 systemd 服务，并在控制面通过 `STANDER_NGINX_EDGES` 登记该节点即可在控制台统一管理。
+
